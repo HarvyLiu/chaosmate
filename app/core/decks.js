@@ -1,0 +1,97 @@
+'use strict';
+// CM.decks: deck rules and storage, ported from v2 binder.js/ui.js.
+// Storage: localStorage.cmDecks = {"preset|format|worlds|seat": [ids]} (same keys as v2).
+(function () {
+  const LIMITS = {Bullet: [3, 2, 2, 1, 1, 1], Blitz: [5, 4, 3, 2, 1, 2], Rapid: [7, 5, 4, 3, 2, 2]};
+  const SEATS = ['White', 'Black'];
+  let saved = {};
+  function reload() {
+    try { saved = JSON.parse(localStorage.getItem('cmDecks') || '{}') || {}; } catch { saved = {}; }
+    if (typeof saved !== 'object' || Array.isArray(saved)) saved = {};
+  }
+  function store() { try { localStorage.setItem('cmDecks', JSON.stringify(saved)); } catch {} }
+  const cfg = () => CM.settings;
+  const size = () => formats[cfg().format][2];
+  const cap = id => cards[id][0] >= 4 ? 1 : 2;
+  const key = seat => [cfg().preset, cfg().format, cfg().worlds.join(','), seat].join('|');
+  function pool() {
+    const {preset, worlds} = cfg();
+    return Object.keys(cards).filter(k => preset === 'Quiet Table' ? cards[k][0] < 3
+      : preset === 'House Rules' && cards[k][0] === 5 ? worlds.includes(k) : true);
+  }
+  function quotas() {
+    const q = LIMITS[cfg().format].slice();
+    if (cfg().preset === 'Quiet Table') {
+      q.fill(0, 3);
+      if (cfg().format === 'Rapid') [q[0], q[1]] = [8, 6];
+    } else if (cfg().preset === 'House Rules') {
+      q[5] = Math.min(q[5], pool().filter(id => cards[id][0] === 5).length);
+    }
+    return q;
+  }
+  const copies = (list, id) => list.filter(k => k === id).length;
+  const used = (list, r) => list.filter(k => cards[k][0] === r).length;
+  function reason(list, id) {
+    if (!cards[id] || !pool().includes(id)) return 'Outside preset';
+    if (copies(list, id) >= cap(id)) return 'Copy limit';
+    const r = cards[id][0];
+    if (used(list, r) >= quotas()[r]) return `${ranks[r]} limit`;
+    return list.length >= size() ? 'Deck full' : '';
+  }
+  function valid(list) {
+    if (!Array.isArray(list) || list.length > size()) return false;
+    const prefix = [];
+    for (const id of list) {
+      if (reason(prefix, id)) return false;
+      prefix.push(id);
+    }
+    return true; // An unfinished deck is a valid saved draft; setup checks its size.
+  }
+  function starter() {
+    const list = [], ids = pool();
+    // Alternate ranks and exhaust unique faces before filling with second copies.
+    const groups = ranks.map((_, r) => ids.filter(id => cards[id][0] === r));
+    const order = [];
+    for (let i = 0; groups.some(g => i < g.length); i++) {
+      for (const g of groups) if (g[i]) order.push(g[i]);
+    }
+    for (let pass = 0; pass < Math.max(...ids.map(cap)); pass++) {
+      for (const id of order) if (!reason(list, id)) list.push(id);
+      if (list.length === size()) return list;
+    }
+    throw new Error(`Insufficient legal cards for ${cfg().preset} / ${cfg().format}`);
+  }
+  function check(seat) { if (!SEATS.includes(seat)) throw new Error('Unknown seat ' + seat); }
+  function get(seat) {
+    check(seat);
+    const draft = saved[key(seat)];
+    return valid(draft) ? draft.slice() : starter();
+  }
+  function commit(seat, list) {
+    saved[key(seat)] = list;
+    store();
+    CM.bus.emit('deck', {seat, list: list.slice()});
+    return true;
+  }
+  function add(seat, id) {
+    const list = get(seat);
+    if (reason(list, id)) return false;
+    list.push(id);
+    return commit(seat, list);
+  }
+  function remove(seat, id) {
+    const list = get(seat);
+    if (!list.includes(id)) return false;
+    list.splice(list.indexOf(id), 1);
+    return commit(seat, list);
+  }
+  function reset(seat) {
+    check(seat);
+    delete saved[key(seat)];
+    store();
+    CM.bus.emit('deck', {seat, list: get(seat)});
+  }
+  const ready = seat => get(seat).length === size();
+  reload();
+  CM.decks = {pool, size, cap, quotas, reason, valid, starter, get, add, remove, reset, ready, key, reload};
+})();

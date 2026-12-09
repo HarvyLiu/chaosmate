@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en" data-no-boot>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chaosmate flow checks</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="../app/styles/tokens.css"><link rel="stylesheet" href="../app/styles/base.css"><link rel="stylesheet" href="../app/styles/cards.css">
+<style>#log{position:fixed;z-index:9;top:0;left:0;margin:0;padding:6px 10px;background:#fff;color:#000;font:12px/1.4 monospace;white-space:pre-wrap;max-width:100vw}</style>
+</head>
+<body>
+<pre id="log">Running…</pre>
+<main id="screen"></main><div id="overlay"></div><dialog id="dialog"></dialog><div id="toast"></div>
+<script src="../pieces.js"></script><script src="../game.js"></script><script src="../card-art.js"></script>
+<script src="../app/core/bus.js"></script><script src="../app/core/settings.js"></script><script src="../app/core/decks.js"></script><script src="../app/core/session.js"></script>
+<script src="../app/core/shell.js"></script><script src="../app/ui/card.js"></script><script src="../app/ui/hand.js"></script>
+<script src="../app/screens/title.js"></script><script src="../app/screens/setup.js"></script><script src="../app/screens/table.js"></script><script src="../app/screens/moments.js"></script><script src="../app/screens/collection.js"></script>
+<script>
+'use strict';
+// Logic checks through the CM API, seeded RNG and a fake clock. Prints PASS n checks / FAIL ….
+const log = document.getElementById('log');
+const errors = [];
+addEventListener('error', e => errors.push(e.message || String(e.error)));
+let checks = 0;
+function ok(cond, msg) { if (!cond) throw new Error(msg); checks++; }
+const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`);
+function seeded(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+let t = 0; const now = () => t;
+const S = CM.session, M = CM.match;
+const events = [];
+for (const name of ['select','arm','move','draw','world','handoff','reveal','duel','promote','clock','over','start','quit','deck','settings'])
+  CM.bus.on(name, d => events.push([name, d]));
+const last = name => { for (let i = events.length - 1; i >= 0; i--) if (events[i][0] === name) return events[i][1]; return null; };
+const count = name => events.filter(e => e[0] === name).length;
+const backup = {settings: localStorage.getItem('cm.settings'), decks: localStorage.getItem('cmDecks')};
+function defaults() { CM.settings.set({format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}); }
+function begin(seed = 1) { defaults(); t = 0; ok(S.start({random: seeded(seed), now}), 'start'); }
+function fisherYates(list, rng) { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// Privacy rule during a handoff: no element in #screen, #overlay or #dialog may show the name of any
+// card held in either hand, in text, aria-label or title. The one public exception is the card that was
+// just played: the move summary may name it, so its name is removed before checking (this matters only
+// when the same card also sits in a hand as a second copy).
+function privacyLeaks() {
+  const played = M.lastMove && M.lastMove.card ? cards[M.lastMove.card][1] : null;
+  let text = '';
+  for (const id of ['screen', 'overlay', 'dialog']) {
+    const el = document.getElementById(id); if (!el) continue;
+    text += ' ' + el.textContent;
+    for (const n of el.querySelectorAll('[aria-label],[title]')) text += ' ' + (n.getAttribute('aria-label') || '') + ' ' + (n.getAttribute('title') || '');
+  }
+  if (played) text = text.split(played).join(' ');
+  const faces = document.querySelectorAll('.cm-card:not(.cm-card--back), .cm-face, [data-card]').length;
+  const names = [...new Set([...M.hands.White, ...M.hands.Black])].map(id => cards[id][1]).filter(n => text.includes(n));
+  return faces ? [`${faces} card faces`, ...names] : names;
+}
+function empty(extra, turn = 'White') { const s = start(); s.rights = ''; s.b.fill(''); Object.assign(s.b, {4: 'k', 60: 'K'}, extra); s.turn = turn; return s; }
+function play(from, to) { ok(S.select(from) && M.selected === from, `select ${square(from)}`); S.select(to); }
+function pass() { S.settle(); S.reveal(); }
+
+async function run() {
+  localStorage.removeItem('cmDecks'); localStorage.removeItem('cm.settings'); CM.decks.reload(); defaults();
+
+  // --- settings and decks (v2 binder rules)
+  ok(['Bullet','Blitz','Rapid'].every(f => ['Standard','House Rules','Quiet Table'].every(p => { CM.settings.set({format: f, preset: p}); return CM.decks.get('White').length === CM.decks.size() && CM.decks.valid(CM.decks.get('Black')); })), 'starter decks fill every format and preset');
+  CM.settings.set({format: 'Rapid', preset: 'Quiet Table'}); eq(CM.decks.quotas(), [8,6,4,0,0,0], 'Quiet Table Rapid quotas');
+  eq(CM.decks.reason([], 'tower'), 'Outside preset', 'Quiet Table excludes Legendary');
+  CM.settings.set({format: 'Blitz', preset: 'House Rules', worlds: ['race','duel']});
+  eq(CM.settings.worlds, ['duel','race'], 'worlds kept in catalog order');
+  eq(CM.decks.quotas()[5], 2, 'House Rules chaos cap'); CM.settings.set({worlds: ['hill']}); eq(CM.decks.quotas()[5], 1, 'House Rules cap follows worlds');
+  eq(CM.decks.reason([], 'duel'), 'Outside preset', 'unchecked world is outside the pool');
+  CM.settings.set({format: 'Nonsense'}); eq(CM.settings.format, 'Blitz', 'invalid format rejected');
+  eq(JSON.parse(localStorage.getItem('cm.settings')).worlds, ['hill'], 'settings persisted');
+  ok(last('settings').preset === 'House Rules', 'settings event');
+  defaults();
+  eq(CM.decks.key('White'), 'Standard|Blitz|duel,race,hill|White', 'v2 storage key format');
+  eq(CM.decks.size(), 10, 'Blitz deck size'); eq(CM.decks.quotas(), [5,4,3,2,1,2], 'Blitz quotas');
+  let list = CM.decks.get('White');
+  ok(!CM.decks.add('White', 'boots') && CM.decks.reason(list, 'boots') !== '', 'full deck refuses a card');
+  for (const id of list.filter(id => cards[id][0] === 4)) ok(CM.decks.remove('White', id), 'remove legendary');
+  ok(CM.decks.add('White', 'tower'), 'add legendary'); ok(!CM.decks.add('White', 'tower'), 'legendary copy limit');
+  eq(CM.decks.reason(CM.decks.get('White'), 'tower'), 'Copy limit', 'copy-limit reason');
+  ok(!CM.decks.get('White').includes('phoenix') && !CM.decks.remove('White', 'phoenix'), 'removing a card that is not in the deck is false');
+  ok(!CM.decks.remove('White', 'nonexistent'), 'remove of a missing card is false');
+  eq(CM.decks.reason(['duel', 'race'], 'hill'), 'Chaos limit', 'chaos quota');
+  eq(CM.decks.reason(['boots', 'boots'], 'boots'), 'Copy limit', 'two copies of a common card');
+  ok(CM.decks.remove('White', CM.decks.get('White').find(id => cards[id][0] < 4)) && CM.decks.get('White').length === 9, 'remove frees a slot');
+  ok(last('deck').seat === 'White', 'deck event');
+  list = CM.decks.get('White');
+  eq(JSON.parse(localStorage.getItem('cmDecks'))['Standard|Blitz|duel,race,hill|White'], list, 'deck persisted under v2 key');
+  CM.decks.reload(); eq(CM.decks.get('White'), list, 'deck survives a storage round trip');
+  CM.decks.reset('White'); eq(CM.decks.get('White'), CM.decks.starter(), 'reset restores the starter');
+  localStorage.setItem('cmDecks', JSON.stringify({'Standard|Blitz|duel,race,hill|Black': ['tower','tower']})); CM.decks.reload();
+  eq(CM.decks.get('Black'), CM.decks.starter(), 'invalid saved deck falls back to starter');
+  localStorage.removeItem('cmDecks'); CM.decks.reload();
+
+  // --- engine (v2 checks)
+  function perft(s, d) { if (!d) return 1; return s.b.reduce((n, _, i) => n + legal(s, i).reduce((m, j) => m + perft(advance(s, i, j), d - 1), 0), 0); }
+  eq(perft(start(), 3), 8902, 'perft 3');
+  { let n = start(); for (const [i, j] of [[53,45],[12,28],[54,38],[3,39]]) n = advance(n, i, j); eq(ending(n), 'Black wins · checkmate', "fool's mate"); }
+  { let n = start(), h = [], d = ['hill','race']; draw(n, d, h, () => 0); ok(!n.awake && h.length === 1, 'dormant roll'); draw(n, d, h, () => .99); ok(n.awake && h.length === 2, 'six awakens'); }
+  { let n = start(); n.b = Array(64).fill(''); n.turn = 'Black'; n.b[0] = 'k'; n.b[35] = 'K'; n.mode = 'hill'; ok(ending(n).includes('Throne'), 'throne win'); n.b[35] = ''; n.b[7] = 'K'; n.mode = 'race'; ok(ending(n).includes('Crown Run'), 'crown run win'); }
+
+  // --- session: start, determinism, phases
+  eq(M.phase, 'idle', 'idle before start');
+  { const r = seeded(7), want = {White: fisherYates(CM.decks.get('White'), r), Black: fisherYates(CM.decks.get('Black'), r)};
+    begin(7); eq(M.decks, want, 'seed 7 deals the known order (White then Black from one RNG stream)');
+    const deal7 = JSON.stringify(M.decks); begin(7); eq(JSON.stringify(M.decks), deal7, 'same seed, same deal');
+    begin(8); ok(JSON.stringify(M.decks) !== deal7, 'different seed, different deal'); begin(7); }
+  ok(!S.settle(), 'settle() is false in play');
+  { const g = M.s; const id = CM.decks.get('White')[0]; CM.decks.remove('White', id);
+    ok(!S.start() && M.s === g && M.phase === 'play', 'start() refuses while a deck is not full'); CM.decks.reset('White'); }
+  { const calls = []; let offB; const offA = CM.bus.on('x-test', () => { calls.push('a'); offB(); }); offB = CM.bus.on('x-test', () => calls.push('b'));
+    CM.bus.emit('x-test'); offA(); eq(calls, ['a'], 'a listener removed during emit is skipped'); }
+  eq(M.decks.White.slice().sort(), CM.decks.get('White').sort(), 'deck dealt from saved list');
+  eq([M.phase, M.hands.White.length, M.clocks.White, M.clocks.Black, M.selected, M.held], ['play', 0, 180000, 180000, -1, -1], 'fresh match');
+  ok(!S.select(12) || M.selected === -1, 'cannot select the other army'); eq(M.selected, -1, 'enemy piece not selected');
+  ok(!S.movable(60) && S.movable(52) && S.movable(62), 'movable pieces');
+  S.select(52); eq(M.selected, 52, 'select e2'); eq(S.targets().all.sort(), [36,44], 'e2 targets'); eq(S.targets().cardOnly, [], 'no card targets');
+  S.select(52); eq(M.selected, -1, 'reselect deselects'); S.select(52);
+  t = 3000; S.tick(t); eq(M.clocks.White, 177000, 'clock runs in play');
+  t = 4000; S.select(36);
+  eq([M.phase, M.s.turn, M.hands.White.length, M.s.b[36]], ['resolving', 'Black', 1, 'P'], 'move commits immediately');
+  eq(M.clocks.White, 176000 + 2000, 'elapsed time charged, increment added');
+  const mv = last('move'); eq([mv.from, mv.to, mv.piece, mv.captured, mv.gain, mv.card, mv.army, mv.seat], [52, 36, 'P', '', 0, null, 'White', 'White'], 'move event');
+  ok(last('draw').seat === 'White' && last('draw').id === M.hands.White[0], 'draw event');
+  const handoffs = count('handoff');
+  ok(!S.reveal() && !S.select(12) && !S.arm(0) && !S.resign(), 'actions ignored while resolving');
+  t = 9000; S.tick(t); eq([M.clocks.White, M.clocks.Black], [178000, 180000], 'clocks paused while resolving');
+  eq(count('handoff'), handoffs, 'no handoff before settle');
+  ok(S.settle(), 'settle'); eq(M.phase, 'handoff', 'handoff phase'); eq([last('handoff').to, last('handoff').army], ['Black', 'Black'], 'handoff event');
+  ok(!S.settle(), 'settle only once');
+  t = 20000; S.tick(t); eq(M.clocks.Black, 180000, 'clocks paused in handoff');
+  ok(S.reveal(), 'reveal'); eq([M.phase, last('reveal').seat, last('reveal').newest], ['play', 'Black', null], 'reveal event');
+  t = 21000; S.tick(t); eq(M.clocks.Black, 179000, 'clock resumes from reveal');
+  play(12, 28); pass();
+  eq([last('reveal').seat, last('reveal').newest], ['White', M.hands.White[0]], 'newest card unveiled on the next reveal');
+  ok(M.hands.Black.length === 1 && legal(M.s, 36, 'boots').includes(35), 'second hand dealt; boots preview');
+  M.hands.White = ['boots', 'duel', 'watch'];
+  ok(!S.playable('duel') && !S.arm(1) && M.held === -1, 'dormant chaos cannot be armed');
+  S.select(36); eq(M.selected, -1, 'blocked pawn is not movable');
+  ok(S.arm(0) && M.held === 0, 'arm boots'); S.select(36); eq(M.selected, 36, 'boots makes the pawn movable');
+  eq(S.targets().cardOnly.sort(), [35, 37], 'card-only targets');
+  ok(S.arm(0) && M.held === -1 && M.selected === -1, 'disarm clears a selection that lost its moves');
+  S.select(51); S.arm(0); ok(M.selected === 51 && M.held === 0, 'arm keeps a still-movable selection'); S.arm(-1);
+  S.arm(2); const before = M.clocks.White; t += 500; S.select(62);
+  ok(S.targets().all.includes(45), 'knight targets with watch'); S.select(45);
+  eq(M.clocks.White, before - 500 + 2000 + 5000, 'Pocket Watch banks five seconds plus increment');
+  eq(M.hands.White.includes('watch'), false, 'played card leaves the hand'); eq(last('move').card, 'watch', 'move names card');
+  S.settle(); eq(M.phase, 'handoff', 'handoff after card');
+  ok(S.quit() === undefined && M.phase === 'idle' && M.s === null, 'quit returns to idle');
+
+  // --- chaos roll, awakening and world
+  begin(3); M.decks.White = ['duel'];
+  play(52, 36); eq([last('draw').id, typeof last('draw').roll], ['duel', 'number'], 'chaos draw rolls the die');
+  begin(3); t = 0; S.start({random: () => .99, now}); M.decks.White = ['duel']; M.decks.Black = ['watch'];
+  play(52, 36); ok(last('draw').roll === 6 && last('draw').awakened && M.s.awake, 'six awakens both hands');
+  pass(); play(12, 28); pass();
+  ok(S.playable('duel') && S.arm(M.hands.White.indexOf('duel')), 'awake chaos can be armed');
+  play(62, 45); eq(last('world'), {id: 'duel'}, 'world event'); eq(M.s.mode, 'duel', 'world set');
+  ok(!S.playable('race'), 'second chaos is locked once a world is active');
+  S.start({random: () => 0, now}); M.decks.White = ['hill']; play(52, 36); ok(last('draw').roll === 1 && !last('draw').awakened && !M.s.awake, 'dormant roll');
+
+  // --- duel: attacker wins
+  begin(); M.s.mode = 'duel'; M.s.b[36] = 'P'; M.s.b[27] = 'p';
+  play(36, 27); eq(M.phase, 'duel', 'contested capture opens a duel');
+  eq([last('duel').stage, last('duel').seat, last('duel').h], ['choose', 'White', [2, 2]], 'duel choose');
+  t += 5000; S.tick(t); eq(M.clocks.White, 180000, 'clocks paused in duel');
+  ok(!S.duelChoose(1, 'Black') && !S.duelChoose(1) && M.fight.choices.length === 0, 'only the current chooser may choose');
+  for (let r = 0; r < 2; r++) {
+    ok(S.duelChoose(1, 'White'), 'attacker chooses');
+    if (!r) { eq([last('duel').stage, last('duel').seat], ['sealed', 'Black'], 'sealed passes to defender'); ok(!S.duelChoose(0, 'White'), 'attacker cannot answer for the defender'); }
+    ok(S.duelChoose(0, 'Black'), 'defender chooses');
+  }
+  eq(events.filter(e => e[0] === 'duel').map(e => e[1].stage), ['choose','sealed','round','sealed','done'], 'duel stages');
+  ok(M.s.b[27] === 'P' && M.s.b[36] === '' && M.fight === null, 'attacker wins the capture');
+  eq([last('move').outcome, M.scores.White, M.phase], ['capture won', 1, 'resolving'], 'duel capture credit');
+  // defender holds
+  begin(); M.s.mode = 'duel'; M.s.b[36] = 'P'; M.s.b[27] = 'p';
+  play(36, 27); for (let r = 0; r < 2; r++) { S.duelChoose(0, 'White'); S.duelChoose(1, 'Black'); }
+  ok(M.s.b[27] === 'p' && M.s.b[36] === '' && M.s.turn === 'Black', 'defended: attacker repelled');
+  eq([M.scores.White, M.scores.Black, last('move').outcome], [0, 1, 'defended'], 'defended duel credits defender');
+  // ties drain both; defender holds the double knockout
+  begin(); M.s.mode = 'duel'; M.s.b[36] = 'P'; M.s.b[27] = 'p';
+  play(36, 27); for (let r = 0; r < 2; r++) { S.duelChoose(2, 'White'); S.duelChoose(2, 'Black'); }
+  eq(last('move').outcome, 'defended', 'double knockout favours defender');
+  // en passant through the session, ordinary and as a defended duel
+  for (const duel of [false, true]) {
+    begin(); play(52, 36); pass(); play(8, 16); pass(); play(36, 28); pass(); play(11, 27); pass();
+    if (duel) M.s.mode = 'duel';
+    play(28, 19);
+    if (!duel) {
+      eq([M.s.b[19], M.s.b[27], last('move').captured, M.scores.White, M.scores.Black], ['P', '', 'p', 1, 0], 'en passant scores one point');
+    } else {
+      eq([M.phase, M.fight.h], ['duel', [2, 2]], 'en passant opens a duel');
+      for (let r = 0; r < 2; r++) { S.duelChoose(0, 'White'); S.duelChoose(1, 'Black'); }
+      eq([M.s.b[28], M.s.b[27], M.s.b[19], M.scores.White, M.scores.Black, last('move').outcome], ['', 'p', '', 0, 1, 'defended'], 'defended en passant credits the defender');
+    }
+  }
+  // a match replaced during dispatch emits nothing more
+  { begin(); const seen = []; const offs = [CM.bus.on('move', () => S.quit()), CM.bus.on('draw', () => seen.push('draw')), CM.bus.on('handoff', () => seen.push('handoff'))];
+    play(52, 36); S.settle(); offs.forEach(f => f());
+    eq([M.phase, seen], ['idle', []], 'quit inside a move listener stops draw/handoff'); }
+  { begin(); M.s.mode = 'duel'; M.s.b[36] = 'P'; M.s.b[27] = 'p'; play(36, 27);
+    const moves = count('move'); const off = CM.bus.on('duel', d => { if (d.stage === 'done') { ok(M.fight === null, 'fight cleared before done is emitted'); begin(); } });
+    for (let r = 0; r < 2; r++) { S.duelChoose(1, 'White'); S.duelChoose(0, 'Black'); }
+    off(); eq([count('move') - moves, M.phase, M.s.b[27]], [0, 'play', ''], 'restart inside duel done: no stale move'); }
+
+  // --- Treaty mate names the seat that moved
+  begin(); for (const [i, j] of [[53,45],[12,28],[54,38]]) M.s = advance(M.s, i, j);
+  M.s.awake = true; M.hands.Black = ['swap']; M.decks.Black = [];
+  ok(S.arm(0), 'arm treaty'); play(3, 39);
+  eq(M.phase, 'resolving', 'mate waits for settle');
+  const overs = count('over'); S.settle();
+  eq([M.phase, M.result, count('over') - overs], ['over', 'Black seat wins (Black army) · checkmate', 1], 'Treaty mate result');
+  // ordinary fool's mate through the session
+  begin(); M.decks.White = []; M.decks.Black = []; play(53, 45); pass(); play(12, 28); pass(); play(54, 38); pass(); play(3, 39); S.settle();
+  eq(M.result, 'Black seat wins (Black army) · checkmate', 'fool’s mate via session');
+  ok(!S.select(52) && !S.resign(), 'no actions after the end');
+
+  // --- Borrow: hands, clocks and scores stay with seats
+  begin(); M.s = empty({36: 'P', 27: 'p'}); M.hands.White = ['borrow'];
+  S.arm(0); play(60, 59); S.settle();
+  eq([S.activeSeat(), last('handoff').to, last('handoff').army, S.armyOf('White')], ['White', 'White', 'Black', 'Black'], 'borrow: White seat commands Black');
+  S.reveal(); const wc = M.clocks.White; t += 1000; play(27, 36);
+  eq([M.scores.White, M.scores.Black], [1, 0], 'capture credit follows the commanding seat');
+  eq(M.clocks.White, wc - 1000 + 2000, 'borrowed ply spends the White seat clock');
+  eq(M.hands.White.length, 2, 'borrowed ply draws into the White seat hand');
+  pass(); eq(S.activeSeat(), 'Black', 'second borrowed ply: Black seat commands White');
+  play(59, 58); pass(); eq([S.activeSeat(), M.s.turn], ['Black', 'Black'], 'loan expired');
+  // Swap: permanent
+  begin(); M.s = empty({36: 'P', 27: 'p'}); M.hands.White = ['swap'];
+  S.arm(0); play(60, 59); pass(); eq(S.activeSeat(), 'White', 'treaty: White seat commands Black');
+  play(4, 3); pass(); eq(S.activeSeat(), 'Black', 'treaty: Black seat commands White');
+  play(36, 27); eq([M.scores.Black, M.scores.White], [1, 0], 'treaty capture credits Black seat');
+  pass(); play(3, 2); pass(); eq(S.activeSeat(), 'Black', 'treaty persists');
+
+  // --- promotion
+  begin(); M.s = empty({14: 'P'}); M.s.b[4] = ''; M.s.b[0] = 'k';
+  play(14, 6); eq([M.phase, last('promote')], ['promote', {from: 14, to: 6}], 'promotion choice');
+  t += 4000; S.tick(t); eq(M.clocks.White, 176000, 'clock keeps running while promoting');
+  ok(!S.promote('x') && !S.promote('qq'), 'invalid piece rejected');
+  ok(S.promote(null) && M.phase === 'play' && M.selected === 14, 'cancel keeps the selection');
+  t += 1000; S.tick(t); eq(M.clocks.White, 175000, 'clock runs after cancel');
+  S.select(6); t += 1000; S.promote('n'); eq([M.s.b[6], last('move').promo, M.phase], ['N', 'n', 'resolving'], 'underpromotion');
+  eq(M.clocks.White, 174000 + 2000, 'promotion time charged once, then increment');
+  begin(); M.s = empty({14: 'P'}); M.s.b[4] = ''; M.s.b[0] = 'k'; play(14, 6); const movesBefore = count('move');
+  t = 180001; ok(!S.promote('q'), 'promotion after the flag falls is refused');
+  eq([M.result, M.phase, M.s.b[14], count('move') - movesBefore], ['Black seat wins · time', 'over', 'P', 0], 'time ran out during promotion');
+  begin(); S.select(52); t = 180001; ok(!S.select(36) && M.s.b[52] === 'P' && M.result === 'Black seat wins · time', 'a move after the flag falls is refused');
+
+  // --- resign and timeout
+  begin(); ok(S.resign(), 'resign'); eq([M.result, M.phase, last('over').result], ['Black seat wins · resignation', 'over', 'Black seat wins · resignation'], 'resignation');
+  begin(); play(52, 36); ok(!S.resign(), 'resign ignored during resolving');
+  begin(); t = 180001; S.tick(t); eq([M.result, M.phase, M.clocks.White], ['Black seat wins · time', 'over', 0], 'timeout');
+  begin(); play(52, 36); pass(); t = 180000 + 1; S.tick(t); eq(M.result, 'White seat wins · time', 'Black times out after reveal at t=0');
+
+  // --- settle requested during move dispatch is deferred until all move events are out
+  begin(); const order = []; const offs = ['move','draw','handoff'].map(n => CM.bus.on(n, () => { order.push(n); if (n === 'move') S.settle(); }));
+  play(52, 36); offs.forEach(f => f()); eq(order, ['move','draw','handoff'], 'settle inside a move listener is deferred');
+  S.quit();
+
+  // --- UI shell smoke (placeholders) when present
+  if (CM.shell && CM.screens) {
+    CM.shell.wireDialog(); CM.layers.moments.mount(document.getElementById('overlay'));
+    ok(['wide', 'compact', 'portrait'].includes(CM.shell.viewport()) && document.documentElement.classList.contains('is-' + CM.shell.viewport()), 'viewport class set');
+    await CM.shell.go('title');
+    ok(document.documentElement.scrollWidth <= innerWidth, 'title has no horizontal overflow');
+    CM.settings.set({preset: 'House Rules'}); await CM.shell.go('setup');
+    eq(document.querySelectorAll('#screen [data-world]').length, 3, 'House Rules shows three world toggles');
+    defaults(); begin(); await CM.shell.go('table');
+    eq(document.querySelectorAll('#screen [data-sq]').length, 64, 'table renders 64 squares');
+    M.hands.White = ['watch', 'mask', 'boots']; M.hands.Black = ['leap', 'echo']; M.decks.White.push('tower');
+    ok(S.arm(0), 'arm Pocket Watch'); await new Promise(r => setTimeout(r, 0));
+    ok(document.getElementById('screen').textContent.includes('Masquerade'), 'own hand visible during play');
+    const sq = document.querySelector('#screen [data-sq="52"]'); sq.click(); document.querySelector('#screen [data-sq="36"]').click();
+    await new Promise(r => setTimeout(r, 50));
+    eq(M.phase, 'handoff', 'table settles the move');
+    ok(document.querySelector('#screen [data-sq="52"]') === sq, 'squares keep identity across a move');
+    ok(M.hands.White.includes('tower') && document.getElementById('dialog').textContent.includes('Pocket Watch'), 'drawn Bell Tower held; played card is public');
+    eq(privacyLeaks(), [], 'no card face or hand card name in the DOM during handoff');
+    ok(document.getElementById('dialog').open, 'handoff curtain open');
+    S.reveal(); await new Promise(r => setTimeout(r, 450));
+    ok(!document.getElementById('dialog').open, 'curtain closes on reveal');
+    S.quit(); await CM.shell.go('title');
+    const opener = document.querySelector('#screen button'); opener.focus();
+    const d = CM.shell.dialog({title: 'Test', body: 'Body', actions: [{label: 'OK', kind: 'primary'}], dismissible: true});
+    ok(document.getElementById('dialog').open, 'dialog opens');
+    d.close(); await d.closed;
+    ok(!document.getElementById('dialog').open && document.activeElement === opener, 'dialog closes and returns focus');
+    const wait = ms => new Promise(r => setTimeout(r, ms)), dEl = document.getElementById('dialog');
+    // A stale 'close' event from dialog A must not close dialog B opened right after.
+    const a = CM.shell.dialog({title: 'A', dismissible: true}); await a.close();
+    const b = CM.shell.dialog({title: 'B', dismissible: true});
+    dEl.dispatchEvent(new Event('close')); // deterministic stand-in for A's queued close event
+    await wait(600);
+    ok(dEl.open && dEl.querySelector('h2').textContent === 'B', 'dialog B survives the stale close of A');
+    await b.close();
+    // Non-dismissible: Escape (cancel) is refused; a browser force-close (second Escape) reopens it.
+    const nd = CM.shell.dialog({title: 'Stay', dismissible: false});
+    dEl.dispatchEvent(new Event('cancel', {cancelable: true})); await wait(50);
+    ok(dEl.open, 'first Escape refused');
+    let closeEvents = 0; dEl.addEventListener('close', () => closeEvents++);
+    dEl.close();
+    for (let i = 0; i < 40 && !dEl.open; i++) await wait(25); // the 'close' event is queued as a task
+    // Headless --virtual-time-budget runs never deliver the queued 'close' event; fire it ourselves there.
+    if (!closeEvents) { dEl.dispatchEvent(new Event('close')); await wait(25); }
+    ok(dEl.open && dEl.querySelector('h2').textContent === 'Stay', `forced close reopens a non-dismissible dialog (open=${dEl.open}, close events=${closeEvents}, errors=${errors.join('|')})`);
+    await nd.close(); ok(!dEl.open, 'non-dismissible dialog closes from code');
+    // Router: an older swap never wins; the transition class is always cleared.
+    const g1 = CM.shell.go('setup'), g2 = CM.shell.go('title'); await Promise.all([g1, g2]); await wait(1100);
+    ok(CM.shell.current() === 'title' && document.getElementById('screen').dataset.screen === 'title' && !document.documentElement.classList.contains('is-transitioning'), 'go(setup) then go(title) ends on title, class cleared');
+    ok(typeof CM.motion.reduced() === 'boolean' && CM.card('boots').includes('Rain Boots') && CM.cardBack().includes('cm-card--back'), 'motion and card helpers');
+  }
+  ok(errors.length === 0, 'no uncaught errors: ' + errors.join(' | '));
+}
+
+run().then(() => { log.textContent = 'PASS ' + checks + ' checks'; }, e => { log.textContent = 'FAIL after ' + checks + ' checks: ' + e.message + '\n' + e.stack; })
+  .finally(() => {
+    for (const [k, v] of [['cm.settings', backup.settings], ['cmDecks', backup.decks]]) v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v);
+    document.documentElement.dataset.done = '1';
+  });
+</script>
+</body>
+</html>

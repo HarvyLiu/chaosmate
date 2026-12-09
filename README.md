@@ -1,15 +1,28 @@
 # Chaosmate
 
-Open `index.html` in a modern browser for a same-device match. For consistent browser storage and to run the checks, serve this folder in PowerShell:
+Open `index.html` in a modern browser (double-click works; no build step, no external assets).
+
+## Serve locally (optional)
 
 ```powershell
 python -m http.server 8000 --bind 127.0.0.1
 ```
 
-Visit http://127.0.0.1:8000/ (checks: `/tests/check.html`). Ctrl+C stops the server. No build step or external assets.
+Visit http://127.0.0.1:8000/. Ctrl+C stops the server.
 
-To preview the hand without waiting for six draws, visit `/tests/table.html#hand` on the local server. Hover or focus a card to lift it; on touch, tap to inspect then confirm. Try the live match in landscape with the Fullscreen button. Browsers that cannot lock orientation still allow manual rotation.
+## Checks
 
-Choose Match Rules, optionally customize each player's deck, then Pass & Play → Deal the decks. Click a piece then a marked square. Draw after moving; arm a card before a later move. Each player gets a private handoff. Clock pauses during handoffs and tactical duels. The first successful Chaos die unlocks held Chaos cards for both players; the first one played sets the world's rules for the rest of the match.
+```powershell
+node --test tests/engine.cjs          # engine rules (19 tests)
+node tests/audit/smoke.cjs            # UI smoke (e4 e5 through the UI) + tests/flow.html, headless Chrome
+node tests/audit/smoke.cjs --reduced  # same with prefers-reduced-motion
+```
 
-Local playtest only. Online rooms, Solo, full arcade combat and the guided tutorial are future milestones.
+`tests/flow.html` also runs on its own: open it in a browser (file or served) and read `PASS n checks` / `FAIL …`.
+Headless one-liner:
+
+```powershell
+& "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new --allow-file-access-from-files --virtual-time-budget=10000 --dump-dom "file:///$((Resolve-Path tests/flow.html).Path -replace '\\','/')"
+```
+
+`tests/audit/cdp.cjs` is the shared Chrome DevTools harness for screen audits (Node ≥ 22, no npm packages).

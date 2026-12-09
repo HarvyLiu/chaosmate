@@ -1,0 +1,124 @@
+/* Card frame (CM.card) and card back (CM.cardBack). Portrait 5:7, sized by --card-w.
+   --u is one "card pixel": 1px at the 160px reference width. */
+.cm-card {
+  --u: calc(var(--card-w, 160px) / 160);
+  --rarity: var(--rarity-normal);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 4);
+  width: var(--card-w, 160px);
+  aspect-ratio: 5 / 7;
+  padding: calc(var(--u) * 6);
+  overflow: hidden;
+  border-radius: max(6px, calc(var(--u) * 10));
+  background: var(--cream-1);
+  color: var(--ink-0);
+  box-shadow: inset 0 0 0 max(1px, calc(var(--u) * 1.5)) var(--rarity), 0 2px 0 rgba(0, 0, 0, .28), 0 6px 14px rgba(0, 0, 0, .3);
+  text-align: left;
+  font-family: var(--font-ui);
+  line-height: 1.2;
+  white-space: normal;
+  user-select: none;
+}
+.cm-card > span { display: block; }
+.rarity-normal { --rarity: var(--rarity-normal); }
+.rarity-rare { --rarity: var(--rarity-rare); }
+.rarity-epic { --rarity: var(--rarity-epic); }
+.rarity-mythic { --rarity: var(--rarity-mythic); }
+.rarity-legendary { --rarity: var(--rarity-legendary); }
+.rarity-chaos { --rarity: var(--rarity-chaos); }
+
+.cm-card__band {
+  display: flex !important;
+  align-items: center;
+  gap: calc(var(--u) * 5);
+  flex: none;
+  height: calc(var(--u) * 18);
+  padding: 0 calc(var(--u) * 6);
+  border-radius: calc(var(--u) * 5);
+  background: var(--rarity);
+  color: var(--ink-0);
+  font: 800 max(8px, calc(var(--u) * 8.5))/1 var(--font-ui);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.cm-card__gem {
+  flex: none;
+  width: calc(var(--u) * 8);
+  height: calc(var(--u) * 8);
+  transform: rotate(45deg);
+  background: var(--gold);
+  box-shadow: 0 0 0 max(1px, calc(var(--u) * 1.2)) var(--ink-0);
+}
+.rarity-chaos .cm-card__gem { background: var(--cream-0); }
+.cm-card__rank { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cm-card__no { opacity: .7; letter-spacing: .02em; }
+
+.cm-card__art {
+  flex: none;
+  aspect-ratio: 160 / 104;
+  overflow: hidden;
+  border-radius: calc(var(--u) * 4);
+  box-shadow: 0 0 0 max(1px, calc(var(--u) * 1.2)) var(--ink-0);
+  background: #142f29;
+}
+.cm-card__art svg { width: 100%; height: 100%; }
+
+.cm-card__name {
+  flex: none;
+  padding: calc(var(--u) * 3) calc(var(--u) * 4) calc(var(--u) * 2);
+  border-bottom: max(1px, calc(var(--u) * 2)) solid var(--rarity);
+  font: 850 calc(var(--u) * 14)/1.05 var(--font-display);
+  letter-spacing: -0.01em;
+  color: var(--ink-0);
+}
+.cm-card__rule {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 calc(var(--u) * 4);
+  font: 500 calc(var(--u) * 10.5)/1.25 var(--font-ui);
+  color: var(--ink-1);
+}
+
+/* Compact: art + bigger name, no rule (hand at rest, ≥ 96px wide). */
+.cm-card--compact .cm-card__rule { display: none; }
+.cm-card--compact .cm-card__rank, .cm-card--compact .cm-card__no { display: none; }
+.cm-card--compact .cm-card__band { height: calc(var(--u) * 12); justify-content: center; }
+.cm-card--compact .cm-card__name {
+  flex: 1; display: flex !important; align-items: center;
+  border-bottom: 0;
+  font-size: max(12.5px, calc(var(--u) * 20));
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+/* Mini: art + name only. */
+.cm-card--mini .cm-card__band, .cm-card--mini .cm-card__rule { display: none; }
+.cm-card--mini .cm-card__name { flex: 1; border-bottom: 0; font-size: max(10px, calc(var(--u) * 16)); }
+
+/* Card back */
+.cm-card--back {
+  padding: 0;
+  background: var(--felt-2);
+  box-shadow: inset 0 0 0 max(2px, calc(var(--u) * 3)) var(--felt-0), inset 0 0 0 max(3px, calc(var(--u) * 5)) var(--gold-dark), 0 2px 0 rgba(0, 0, 0, .28), 0 6px 14px rgba(0, 0, 0, .3);
+}
+.cm-card__lattice {
+  position: absolute;
+  inset: calc(var(--u) * 9);
+  border-radius: calc(var(--u) * 5);
+  background:
+    repeating-linear-gradient(45deg, transparent 0 calc(var(--u) * 11), rgba(244, 193, 79, .38) calc(var(--u) * 11) calc(var(--u) * 12.5)),
+    repeating-linear-gradient(-45deg, transparent 0 calc(var(--u) * 11), rgba(244, 193, 79, .38) calc(var(--u) * 11) calc(var(--u) * 12.5)),
+    radial-gradient(circle at 50% 50%, var(--felt-4), var(--felt-2) 70%);
+  box-shadow: inset 0 0 0 max(1px, calc(var(--u) * 1.2)) rgba(244, 193, 79, .7);
+}
+.cm-card__emblem {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 46%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+}
+.cm-card__emblem svg { width: 100%; height: 100%; }

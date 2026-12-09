@@ -1,0 +1,99 @@
+/* Chaosmate v3 design tokens (spec §5, §6). Every colour, radius, duration and easing lives here. */
+:root {
+  /* Felt, darkest → lightest */
+  --felt-0: #0b2019;
+  --felt-1: #10291f;
+  --felt-2: #17382b;
+  --felt-3: #1f4a38;
+  --felt-4: #2b5e47;
+  /* Cream paper */
+  --cream-0: #fffaf0;
+  --cream-1: #fbf1d9;
+  --cream-2: #f1e2bd;
+  /* Ink */
+  --ink-0: #1b2420;
+  --ink-1: #34403a;
+  --ink-2: #5c6a61;
+  /* Board */
+  --board-light: #ebecd0;
+  --board-dark: #739552;
+  /* Accents */
+  --gold: #f4c14f;
+  --gold-dark: #c8902a;
+  --chaos: #e05a4a;
+  --chaos-dark: #a8392c;
+  /* Rarity */
+  --rarity-normal: #8fbf7f;
+  --rarity-rare: #6f9fd8;
+  --rarity-epic: #a77bd0;
+  --rarity-mythic: #4fb3a9;
+  --rarity-legendary: #e7a23b;
+  --rarity-chaos: #e05a4a;
+  /* Board highlights */
+  --hl-last: rgba(245, 246, 130, .55);
+  --hl-selected: rgba(255, 255, 51, .5);
+  --hl-dot: rgba(0, 0, 0, .16);
+  --hl-dot-size: 28%;
+  --hl-capture: radial-gradient(transparent 0 79%, rgba(0, 0, 0, .16) 80% 100%);
+  --hl-card-fill: var(--gold);
+  --hl-card-outline: var(--ink-0);
+  --hl-check: radial-gradient(circle, rgba(255, 0, 0, .9) 0%, rgba(231, 0, 0, .55) 35%, rgba(169, 0, 0, 0) 75%);
+  /* Type */
+  --font-display: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-ui: system-ui, "Segoe UI", Roboto, sans-serif;
+  --display-weight: 850;
+  --display-tracking: -0.02em;
+  --clock-weight: 700;
+  /* Radius */
+  --radius-board: 6px;
+  --radius-card: 10px;
+  --radius-panel: 14px;
+  --radius-pill: 999px;
+  /* Spacing (4 px scale) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  /* Elevation: hard offset edge + soft shadow. Never animate shadows. */
+  --btn-edge: 4px;
+  --shadow-soft: 0 10px 24px rgba(0, 0, 0, .35);
+  --elevation: 0 4px 0 var(--felt-0), var(--shadow-soft);
+  /* Focus */
+  --focus-ring: 3px solid var(--gold);
+  --focus-offset: 3px;
+  /* Layout */
+  --bar-h: 56px;
+  --hand-peek: 120px;
+  --hit-min: 44px;
+  /* Motion: durations */
+  --dur-press: 100ms;
+  --dur-hover: 150ms;
+  --dur-select: 150ms;
+  --dur-slide: 200ms;
+  --dur-card: 360ms;      /* card draw/play: 320–400 ms */
+  --dur-card-flip: 400ms;
+  --dur-curtain: 360ms;
+  --dur-screen: 240ms;
+  --dur-title: 500ms;
+  --dur-fade: 150ms;      /* reduced-motion fades */
+  --dur-ambient: 24s;
+  /* Motion: easings */
+  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-inplace: cubic-bezier(0.2, 0, 0, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-slide: 0ms;
+    --dur-card: 150ms;
+    --dur-card-flip: 150ms;
+    --dur-curtain: 150ms;
+    --dur-screen: 150ms;
+    --dur-title: 150ms;
+  }
+}

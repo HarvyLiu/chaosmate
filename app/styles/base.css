@@ -1,0 +1,179 @@
+/* Chaosmate v3 base: reset, felt background, buttons, segmented control, chip, panel,
+   dialog, toast, focus ring, reduced-motion guard. Animate transform and opacity only. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+html { -webkit-text-size-adjust: 100%; color-scheme: dark; }
+body {
+  min-height: 100dvh;
+  overflow-x: hidden;
+  font: 400 16px/1.4 var(--font-ui);
+  color: var(--cream-1);
+  background-color: var(--felt-1);
+  background-image:
+    radial-gradient(ellipse at 50% 40%, var(--felt-3) 0%, var(--felt-2) 45%, var(--felt-1) 80%, var(--felt-0) 100%);
+  background-attachment: fixed;
+}
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: var(--display-weight); letter-spacing: var(--display-tracking); line-height: 1.1; }
+img, svg { display: block; max-width: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:disabled { cursor: not-allowed; }
+a { color: var(--gold); }
+
+:focus { outline: none; }
+:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+
+.visually-hidden {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+#screen { position: relative; min-height: 100dvh; }
+
+/* Chessmen from pieces.js read --body/--edge (the name the frozen art uses). */
+.chessman { display: block; width: 100%; height: 100%; pointer-events: none; --body: #283a39; --edge: #182724; }
+.chessman.ivory { --body: #fff5d9; --edge: #4c4636; }
+.clock, .tabular { font-variant-numeric: tabular-nums; font-weight: var(--clock-weight); }
+
+/* ---------- Buttons ----------
+   The face and the edge are pseudo-elements so the press reads as depth while only
+   transform changes. The edge counter-translates so it stays put on the page. */
+.btn {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: var(--hit-min);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--cream-0);
+  font-weight: 700;
+  text-decoration: none;
+  user-select: none;
+  transition: transform var(--dur-hover) var(--ease-inplace);
+}
+.btn::before, .btn::after {
+  content: "";
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  transition: transform var(--dur-hover) var(--ease-inplace);
+}
+.btn::before { background: var(--felt-0); transform: translateY(var(--btn-edge)); }   /* edge */
+.btn::after { background: var(--felt-3); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .12); } /* face */
+.btn:hover:not(:disabled) { transform: translateY(-1px); }
+.btn:hover:not(:disabled)::before { transform: translateY(calc(var(--btn-edge) + 1px)); }
+.btn:active:not(:disabled) { transform: translateY(2px); transition-duration: var(--dur-press); }
+.btn:active:not(:disabled)::before { transform: translateY(calc(var(--btn-edge) - 2px)); transition-duration: var(--dur-press); }
+.btn:disabled { opacity: .5; }
+
+.btn--primary { color: var(--ink-0); font-family: var(--font-display); font-weight: 850; font-size: 1.1rem; padding: 0 var(--space-6); }
+.btn--primary::before { background: var(--gold-dark); }
+.btn--primary::after { background: var(--gold); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45); }
+.btn--quiet::before { background: transparent; }
+.btn--quiet::after { background: rgba(255, 250, 240, .08); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .18); }
+.btn--danger { color: var(--cream-0); }
+.btn--danger::before { background: var(--chaos-dark); }
+.btn--danger::after { background: var(--chaos); }
+.btn--icon { width: var(--hit-min); min-width: var(--hit-min); padding: 0; border-radius: 50%; }
+.btn--large { min-height: 56px; font-size: 1.35rem; padding: 0 var(--space-8); }
+
+/* Hide fullscreen controls where unsupported (set by CM.shell). */
+.no-fullscreen [data-fullscreen] { display: none !important; }
+
+/* ---------- Segmented control ---------- */
+.segmented {
+  display: inline-flex; gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--felt-0);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .1);
+}
+.segmented > button {
+  min-height: 40px; padding: 0 var(--space-4);
+  border: 0; border-radius: var(--radius-pill);
+  background: transparent; color: var(--cream-2); font-weight: 600;
+}
+.segmented > button[aria-pressed="true"], .segmented > button[aria-checked="true"] { background: var(--cream-1); color: var(--ink-0); }
+.segmented > button:hover:not([aria-pressed="true"]):not(:disabled) { background: rgba(255, 250, 240, .08); }
+
+/* ---------- Chip ---------- */
+.chip {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  min-height: 28px; padding: 0 var(--space-3);
+  border: 0; border-radius: var(--radius-pill);
+  background: rgba(255, 250, 240, .1); color: var(--cream-1);
+  font: 600 .8rem/1 var(--font-ui);
+}
+.chip[aria-pressed="true"] { background: var(--cream-1); color: var(--ink-0); }
+button.chip { min-height: 32px; }
+
+/* ---------- Panel ---------- */
+.panel {
+  padding: var(--space-4);
+  border-radius: var(--radius-panel);
+  background: var(--felt-2);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .08), var(--elevation);
+}
+.panel--cream { background: var(--cream-1); color: var(--ink-0); }
+
+/* ---------- Dialog (CM.shell.dialog) ---------- */
+.cm-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: var(--space-6);
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: var(--felt-2);
+  color: var(--cream-1);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .1), var(--elevation);
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity var(--dur-curtain) var(--ease-exit), transform var(--dur-curtain) var(--ease-exit);
+}
+.cm-dialog.is-in { opacity: 1; transform: none; transition-timing-function: var(--ease-enter); }
+.cm-dialog::backdrop { background: rgba(5, 15, 11, .72); opacity: 0; transition: opacity var(--dur-curtain) linear; }
+.cm-dialog.is-in::backdrop { opacity: 1; }
+.cm-dialog__title { font-size: 1.6rem; margin-bottom: var(--space-3); }
+.cm-dialog__body { display: grid; gap: var(--space-3); }
+.cm-dialog__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-end; margin-top: var(--space-6); }
+.cm-dialog__actions:empty { display: none; }
+
+/* ---------- Toast (CM.shell.toast) ---------- */
+#toast {
+  position: fixed; z-index: 50; left: 0; right: 0; bottom: var(--space-6);
+  width: fit-content; max-width: calc(100vw - 32px); margin-inline: auto;
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-pill);
+  background: var(--cream-1); color: var(--ink-0); font-weight: 600;
+  box-shadow: var(--shadow-soft);
+  opacity: 0; pointer-events: none;
+  transform: translateY(12px);
+  transition: opacity var(--dur-hover) var(--ease-exit), transform var(--dur-hover) var(--ease-exit);
+}
+#toast:empty { display: none; }
+#toast.is-shown { opacity: 1; pointer-events: auto; transform: none; transition-timing-function: var(--ease-enter); }
+
+/* ---------- Screen change (View Transitions) ---------- */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--dur-screen); }
+
+/* ---------- Reduced motion guard ----------
+   Transform motion stops; opacity fades of at most 150 ms remain for dialog, toast and .rm-fade. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+  .cm-dialog, #toast, .rm-fade { transform: none !important; transition: opacity var(--dur-fade) linear !important; }
+  .cm-dialog::backdrop { transition: opacity var(--dur-fade) linear !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  .btn:hover:not(:disabled), .btn:active:not(:disabled) { transform: none; }
+  .btn:hover:not(:disabled)::before, .btn:active:not(:disabled)::before { transform: translateY(var(--btn-edge)); }
+  .btn:hover:not(:disabled) { outline: 2px solid rgba(244, 193, 79, .6); outline-offset: 2px; }
+}

@@ -1,5 +1,45 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#123e33"><title>Chaosmate · Moonlit Kingdom</title><link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="card-art.css"><link rel="stylesheet" href="binder.css"><link rel="stylesheet" href="match.css"><link rel="stylesheet" href="title.css"><link rel="stylesheet" href="print.css"><link rel="stylesheet" href="hand.css"></head>
-<body><header><a href="./index.html" class="brand">♞ &nbsp; CHAOSMATE</a><span>MOONLIT KINGDOM</span></header><main id="app"></main><dialog id="panel"><button id="close" aria-label="Close dialog">×</button><div id="content"></div></dialog><footer><b>CM / 02</b><span>MOONLIT KINGDOM EDITION</span><b>✦</b></footer>
-<script src="pieces.js"></script><script src="game.js"></script><script src="ui.js"></script><script src="card-art.js"></script><script src="binder.js"></script><script src="hand.js"></script><script src="match.js"></script><script src="display.js"></script><script src="title.js"></script></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10291f">
+<title>Chaosmate</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app/styles/tokens.css">
+<link rel="stylesheet" href="app/styles/base.css">
+<link rel="stylesheet" href="app/styles/cards.css">
+<!-- Screen styles: created by their writers (title/setup A, table B, hand C, moments D, collection E). -->
+<link rel="stylesheet" href="app/styles/title.css">
+<link rel="stylesheet" href="app/styles/setup.css">
+<link rel="stylesheet" href="app/styles/table.css">
+<link rel="stylesheet" href="app/styles/hand.css">
+<link rel="stylesheet" href="app/styles/moments.css">
+<link rel="stylesheet" href="app/styles/collection.css">
+</head>
+<body>
+<main id="screen"></main>
+<div id="overlay"></div>
+<dialog id="dialog" class="cm-dialog"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<!-- Engine and art (frozen) -->
+<script src="pieces.js"></script>
+<script src="game.js"></script>
+<script src="card-art.js"></script>
+<!-- Core -->
+<script src="app/core/bus.js"></script>
+<script src="app/core/settings.js"></script>
+<script src="app/core/decks.js"></script>
+<script src="app/core/session.js"></script>
+<script src="app/core/shell.js"></script>
+<!-- Components -->
+<script src="app/ui/card.js"></script>
+<script src="app/ui/hand.js"></script>
+<!-- Screens and layers; CM.shell boots on DOMContentLoaded -->
+<script src="app/screens/title.js"></script>
+<script src="app/screens/setup.js"></script>
+<script src="app/screens/table.js"></script>
+<script src="app/screens/moments.js"></script>
+<script src="app/screens/collection.js"></script>
+</body>
+</html>
