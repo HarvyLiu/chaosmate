@@ -1,0 +1,1 @@
+Own only title.js, title.css and kingdom.svg. Replace home() via later classic script; full-screen scenic kingdom and game title menu. Use existing setup/rules/edit/book functions and summary state. Verify source reference (Minecraft or Nintendo official), controls and responsive art. Report sources and checks.

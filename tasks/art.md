@@ -1,0 +1,1 @@
+Own only card-art.js and card-art.css. Implement cardFace(id) returning an original illustrated collectible using cards[id], ranks and 27 individually drawn motifs; usable in binder and match. No interactive controls inside. Match green/moon-gold direction.

@@ -1,0 +1,1 @@
+Own only match.js and match.css. Override game UI functions via later classic script. Two clocks, score captured material, side/seat clarity, private handoffs, cardFace(id) hands, ownership rules. Verify match behavior and responsive board contrast.

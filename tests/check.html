@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Local playtest checks</title><pre id="log">Running…</pre><iframe src="../index.html" title="Playtest" width="390" height="800"></iframe><script>
+document.querySelector('iframe').onload=()=>{const w=document.querySelector('iframe').contentWindow,log=document.querySelector('#log');let checks=0;function check(expr){if(!w.eval(expr))throw Error(expr);checks++;}try{
+ check(`['Bullet','Blitz','Rapid'].every(f=>['Standard','House Rules','Quiet Table'].every(p=>{format=f;preset=p;return deck('White').length===size()}))`);
+ check(`(format='Blitz',preset='Standard',home(), document.documentElement.scrollWidth<=innerWidth)`);
+ check(`(preset='House Rules',rules(),content.querySelectorAll('[data-world]').length===3)`);check(`(preset='Standard',setup(), panel.open)`);check(`(begin(), document.querySelectorAll('.sq').length===64)`);check(`(pick(52),pick(36),hands.White.length===1&&s.turn==='Black'&&app.textContent.includes('Pass to Black'))`);
+ check(`(reveal(),pick(12),pick(28),reveal(),hands.Black.length===1&&legal(s,36,'boots').includes(35))`);
+ check(`(()=>{function perft(s,d){if(!d)return 1;return s.b.reduce((n,_,i)=>n+legal(s,i).reduce((m,j)=>m+perft(advance(s,i,j),d-1),0),0)}return perft(start(),3)===8902})()`);
+ check(`(()=>{let n=start();for(const [i,j] of [[53,45],[12,28],[54,38],[3,39]])n=advance(n,i,j);return ending(n)==='Black wins · checkmate'})()`);
+ check(`(()=>{let n=start(),h=[],d=['hill','race'];draw(n,d,h,()=>0);if(n.awake||h.length!==1)return false;draw(n,d,h,()=>.99);return n.awake&&h.length===2})()`);
+ check(`(()=>{let n=start();n.b=Array(64).fill('');n.turn='Black';n.b[0]='k';n.b[35]='K';n.mode='hill';if(!ending(n).includes('Throne'))return false;n.b[35]='';n.b[7]='K';n.mode='race';return ending(n).includes('Crown Run')})()`);
+ check(`(()=>{s=start();s.mode='duel';s.b[36]='P';s.b[27]='p';held=-1;selected=36;finish(27);for(let i=0;i<2;i++){duelPick(1);duelPick(0)}return s.b[27]==='P'&&s.b[36]===''&&fight===null})()`);
+ check(`(()=>{begin();for(const [i,j] of [[53,45],[12,28],[54,38]])s=advance(s,i,j);s.awake=true;hands.Black=['swap'];held=0;selected=3;finish(39);return result==='Black seat wins (Black army) · checkmate'})()`);
+ log.textContent='PASS '+checks+' checks';}catch(e){log.textContent='FAIL '+e.stack;}};
+</script>

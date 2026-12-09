@@ -1,0 +1,1 @@
+Read-only independent review of integrated game, screenshots and tests. Report high-confidence concrete issues with severity and repro; prioritize control effects, caps, readable clocks, card art, mobile and hand privacy.

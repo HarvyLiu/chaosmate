@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 880" width="1440" height="880">
+ <title>The Rookery at moonrise</title>
+ <desc>A rook-shaped citadel flies saffron pennants above a lantern-lit viaduct and a silver river. Star charts circle a harvest moon.</desc>
+ <defs>
+  <linearGradient id="sky" x2=".65" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#101e34"/><stop offset=".48" stop-color="#344c63"/><stop offset=".76" stop-color="#b98689"/><stop offset="1" stop-color="#e6ab87"/></linearGradient>
+  <linearGradient id="shade"><stop stop-color="#102534"/><stop offset=".58" stop-color="#102534" stop-opacity="0"/></linearGradient>
+  <pattern id="stars" width="237" height="143" patternUnits="userSpaceOnUse"><g fill="#e2ddc1"><circle cx="11" cy="37" r="1.3"/><circle cx="97" cy="18" r=".9"/><circle cx="196" cy="103" r="1.2"/><path d="m131 75 1.6 5 4.5 1.5-4.5 1.5-1.6 5-1.5-5-4.5-1.5 4.5-1.5z"/></g></pattern>
+  <pattern id="ripples" width="123" height="33" patternUnits="userSpaceOnUse"><path d="m2 7 30-1 12 1-32 1zm55 17 43-2 18 2-35 1z" fill="#e9b898" opacity=".38"/></pattern>
+  <g id="rook"><path fill="#324553" d="M-40 0v-21h14v11h12v-15H0v15h12v-11h16v21l-8 12 6 89h-61l6-89z"/><path fill="#576073" d="M-40 0h24l7 12-5 89h-21l6-89z"/><path fill="#243647" d="M-39 5h65v5h-65z"/><path fill="#ffcf7a" d="M-8 47v-15q3-10 6 0v15zm21 0v-15q2-8 4 0v15z"/></g>
+  <g id="spire"><path fill="#526175" d="M-19 0h38v88h-38z"/><path fill="#343d52" d="M0 0h19v88H0z"/><path fill="#9d6463" d="M-27 1 0-57 27 1z"/><path fill="#d08c75" d="M-27 1 0-57-8 1z"/><path stroke="#f6cc83" d="M0-55v-30"/><path fill="#ecc27a" d="M1-84q12-6 27 0l-14 2 9 5q-12-4-22 0zM-9 29v-13q3-8 6 0v13z"/></g>
+  <g id="fir"><path d="m0 0-9 25 5-2-12 22 8-2-16 23 12-4-20 26 27-7-1 15h10l-1-15 25 7-19-26 12 4-15-23 8 2-12-22 5 2z"/></g>
+  <g id="grove"><use href="#fir"/><use href="#fir" transform="translate(32 25) scale(.8)"/><use href="#fir" transform="translate(64 -21) scale(1.25)"/><use href="#fir" transform="translate(101 30) scale(.7)"/></g>
+ </defs>
+ <rect width="1440" height="880" fill="url(#sky)"/><rect width="1440" height="520" fill="url(#stars)"/>
+ <g transform="translate(1050 228)"><g fill="none" stroke="#f8d69f" opacity=".55"><circle r="139"/><circle r="146" stroke-dasharray="1 9"/><ellipse rx="184" ry="114" transform="rotate(-38)"/></g><circle r="118" fill="#f9d9a6"/><path fill="#f1c99d" d="M-93-72q-44 104 49 159 86 48 155-49-28 91-119 80-87-5-108-91-9-52 23-99z"/><circle cx="59" cy="-42" r="11" fill="#efd09f"/><circle cx="76" cy="-24" r="4" fill="#efd09f"/></g>
+ <path fill="#ebbdab" opacity=".52" d="m656 303 116-8 27-8 42 3 34-5 76 6-54 5-21 7zm460-114 61-7 26-8 37 2 29-6 91 11-88 2-24 6z"/>
+ <path fill="#827889" d="m0 434 155-92 113 76 99-59 62 53 86-14 109 62 142-93 76 42 148-108 73 81 92-43 54 43 134-118 97 73v260H0z"/>
+ <path fill="#565c74" d="m0 471 157-63 169 94 196-23 89 25 178-64 72 15 128-91 82 65 104-26 53 13 149-87 63 25v240H0z"/>
+ <path fill="#ac9297" d="M0 489q248-40 537 34t500-22q168-48 403-18v397H0z"/><rect y="530" width="1440" height="350" fill="url(#ripples)"/>
+ <path fill="#344958" d="m795 483 93-67 78-5 44-37 105 1 83 30 93-10 149-38v162l-193 3-86 22-145-2-72 22-154-7-90 9z"/>
+ <path fill="#233b49" d="m901 467 131-69-30 73 64-54-23 88 72-116 29 25-20 76 67-67-37 103-82 17-70-2-115 23z"/>
+ <g><use href="#spire" transform="translate(1007 307) scale(.83)"/><use href="#spire" transform="translate(1097 280) scale(1.12)"/><use href="#spire" transform="translate(1140 332) scale(.68)"/><use href="#rook" transform="translate(1051 272) scale(1.08)"/><path fill="#485364" d="M951 366h188v42l-189 11z"/><path fill="#293e50" d="M951 366v-12h12v7h10v-7h12v7h10v-7h12v7h10v-7h12v7h10v-7h12v7h10v-7h12v7h10v-7h12v7h10v-7h12v7h11v5z"/><use href="#rook" transform="translate(970 345) scale(.76)"/><use href="#rook" transform="translate(1129 356) scale(.54)"/></g>
+ <path fill="#30424e" fill-rule="evenodd" d="M595 487 936 400v51l-341 111zm23 59 40-13v-23q-18-29-40 11zm62-20 42-14v-24q-19-32-42 9zm66-21 45-15v-22q-23-34-45 9zm69-23 45-14v-24q-20-30-45 10zm67-21 39-13v-23q-17-25-39 10z"/><path stroke="#e9ae78" stroke-width="3" d="m595 487 341-87"/>
+ <path fill="#324e59" d="m0 453 139 38 100 5 126 30 120-3 102-41 80-5 59 16-125 49-61 48-159 26-100 45L0 674z"/>
+ <path fill="#23434d" d="M1440 486q-89 7-164 61t-221 63q-152 14-201 44l183 2q-56 26-165 39t-251 81l-300 104h1119z"/>
+ <g fill="#24424c"><use href="#grove" transform="translate(1353 378)"/><use href="#grove" transform="translate(1259 448) scale(.74)"/><use href="#grove" transform="translate(681 458) scale(.42)"/></g>
+ <path fill="#172f3c" d="M0 579q235-19 398 36l165 31-177 74-122 11-71 42 179-7 107 27-195 87H0zm1440 43-171 22-141 65-182 16-96 58 99-9-151 45-100 61h742z"/>
+ <g fill="#172f3c"><use href="#grove" transform="translate(8 390) scale(2.5)"/><use href="#grove" transform="translate(281 560) scale(.8)"/><use href="#grove" transform="translate(1287 439) scale(2.2)"/><use href="#grove" transform="translate(1179 589) scale(.94)"/></g>
+ <rect width="1440" height="880" fill="url(#shade)"/>
+</svg>

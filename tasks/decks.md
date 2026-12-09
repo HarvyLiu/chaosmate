@@ -1,0 +1,1 @@
+Own only binder.js and binder.css. Replace deck, edit, book, change, resetDeck using integrated classic script globals. Rank caps per format and preset; legal starters; real collection/deck interaction; accessibility and mobile. Use cardFace(id). Verify deck invariants across all combinations.

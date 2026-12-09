@@ -1,0 +1,1 @@
+Own only game.js and tests/engine.cjs. Extend from 14 to 27 cards using IDs listed in delegation. Implement reciprocal control and permanent army switch via state ownership API with tests; keep legacy check compatibility. Document hooks to main/HUD writer.
