@@ -61,7 +61,7 @@ const binder = (() => {
     const list = deck(owner), ids = (editing ? pool() : Object.keys(cards)).filter(id => rarity < 0 || cards[id][0] === rarity);
     const tiles = ids.map(id => {
       const blocked = reason(list,id), n = copies(list,id);
-      return `<div class="binder-tile">${cardFace(id)}${editing ? `<button id="binder-plus-${id}" aria-label="Add one ${cards[id][1]}${blocked ? ': '+blocked : ''}" ${blocked ? 'disabled' : ''} onclick="change('${id}',1)">${blocked || '+ Add card'} · ${n}/${cap(id)}</button>` : ''}</div>`;
+      return `<div class="binder-tile"><button class="inspect-tile" aria-label="Inspect ${cards[id][1]}" onclick="inspectCard('${id}','${editing?'deck':'book'}')">${cardFace(id)}</button>${editing ? `<button id="binder-plus-${id}" aria-label="Add one ${cards[id][1]}${blocked ? ': '+blocked : ''}" ${blocked ? 'disabled' : ''} onclick="change('${id}',1)">${blocked || '+ Add card'} · ${n}/${cap(id)}</button>` : ''}</div>`;
     }).join('');
     const focusId = document.activeElement?.id;
     const expanded = content.querySelector('.binder-roster')?.open ?? !window.matchMedia('(max-width: 680px)').matches;
@@ -100,3 +100,10 @@ function change(id,delta) {
 function resetDeck() { delete saved[key(owner)]; store(); edit(); }
 function edit() { binder.render(true); }
 function book() { binder.render(false); }
+
+function inspectCard(id,from='title') {
+  const scroll=panel.scrollTop;
+  modal(cards[id][1],`<div class="card-inspection">${cardFace(id)}</div><button id="inspect-back">${from==='title'?'Back to title':'Back to collection'}</button>`);
+  panel.scrollTop=0;
+  const back=$('inspect-back');back.onclick=()=>{if(from==='title'){panel.close();return;}binder.render(from==='deck');panel.scrollTop=scroll;content.querySelector(`[aria-label="Inspect ${cards[id][1]}"]`)?.focus({preventScroll:true});};back.focus({preventScroll:true});
+}

@@ -9,6 +9,11 @@ document.querySelector('iframe').onload=()=>{const w=document.querySelector('ifr
  check(`(()=>{let n=start(),h=[],d=['hill','race'];draw(n,d,h,()=>0);if(n.awake||h.length!==1)return false;draw(n,d,h,()=>.99);return n.awake&&h.length===2})()`);
  check(`(()=>{let n=start();n.b=Array(64).fill('');n.turn='Black';n.b[0]='k';n.b[35]='K';n.mode='hill';if(!ending(n).includes('Throne'))return false;n.b[35]='';n.b[7]='K';n.mode='race';return ending(n).includes('Crown Run')})()`);
  check(`(()=>{s=start();s.mode='duel';s.b[36]='P';s.b[27]='p';held=-1;selected=36;finish(27);for(let i=0;i<2;i++){duelPick(1);duelPick(0)}return s.b[27]==='P'&&s.b[36]===''&&fight===null})()`);
- check(`(()=>{begin();for(const [i,j] of [[53,45],[12,28],[54,38]])s=advance(s,i,j);s.awake=true;hands.Black=['swap'];held=0;selected=3;finish(39);return result==='Black seat wins (Black army) · checkmate'})()`);
+ check(`(()=>{begin();for(const [i,j] of [[53,45],[12,28],[54,38]])s=advance(s,i,j);s.awake=true;hands.Black=['swap'];decks.Black=[];held=0;selected=3;finish(39);return result==='Black seat wins (Black army) · checkmate'})()`);
+ check(`(()=>{begin();decks.White=['boots'];pick(52);pick(36);return !app.querySelector('.cm-face')&&app.querySelector('.flying-card')&&last===0})()`);
+ check(`(()=>{reveal();pick(12);pick(28);reveal();return app.querySelector('.unveil')&&app.textContent.includes('Just drawn · Rain Boots')&&app.querySelectorAll('.seat-clock').length===2})()`);
+ check(`(()=>{arm(0);pick(36);return app.querySelector('[onclick="pick(35)"]').classList.contains('enchanted')&&!app.querySelector('.unveil')})()`);
+ check(`(()=>{hands.White=['boots','mask','watch','slip','borrow','duel'];handPage=0;board();pageHand(1);chooseHandCard({pointerType:'touch'},5);return panel.open&&content.textContent.includes('Dormant')&&!content.querySelector('.primary')})()`);
+ check(`(()=>{panel.close();pageHand(-1);chooseHandCard({pointerType:'touch'},1);if(!panel.open||held===1)return false;content.querySelector('.primary').click();return !panel.open&&held===1})()`);
  log.textContent='PASS '+checks+' checks';}catch(e){log.textContent='FAIL '+e.stack;}};
 </script>

@@ -1,0 +1,6 @@
+// Fullscreen is opt-in; portrait remains playable on browsers without locking.
+const tools=document.createElement('div');tools.className='display-tools';tools.innerHTML='<span class="portrait-tip">Rotate for a wider table</span><output role="status"></output><button type="button">Fullscreen</button>';document.querySelector('header').append(tools);
+const fullButton=tools.querySelector('button'),displayStatus=tools.querySelector('output');
+function syncDisplay(){fullButton.textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';fullButton.setAttribute('aria-pressed',String(!!document.fullscreenElement));if(!document.fullscreenElement){displayStatus.textContent='';try{screen.orientation?.unlock?.()}catch{}}}
+fullButton.onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return;}if(!document.documentElement.requestFullscreen){displayStatus.textContent='Rotate your device manually.';return;}await document.documentElement.requestFullscreen();if(matchMedia('(pointer:coarse)').matches){try{await screen.orientation.lock('landscape')}catch{displayStatus.textContent='Rotate for landscape.'}}}catch(error){displayStatus.textContent='Fullscreen unavailable here.';console.info('Fullscreen request declined:',error.message)}};
+document.addEventListener('fullscreenchange',syncDisplay);

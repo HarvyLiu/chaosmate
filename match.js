@@ -3,10 +3,11 @@
 const matchSeats = ['White', 'Black'];
 const pieceNames = {p:'pawn', n:'knight', b:'bishop', r:'rook', q:'queen', k:'king'};
 const materialValue = {p:1, n:3, b:3, r:5, q:9, k:0};
-let captureScore;
+let captureScore, fresh, recent;
 const beginDeal = begin;
 begin = function () {
   captureScore = {White:0, Black:0};
+  fresh = {White:false, Black:false}; recent=null;handPage=0;
   fight = null;
   beginDeal();
 };
@@ -32,36 +33,31 @@ function tick() {
   }
 }
 
-function scoreStrip() {
-  return `<div class="match-clocks" id="clocks">${matchSeats.map(seat => {
+function seatRail(seat) {
     const active = !result && activeSeat() === seat;
-    return `<section class="seat-clock ${active?'running':''}" aria-label="${seat} seat">
-      <small>${seat} seat${active?' · to move':''}</small><strong id="clock-${seat}">${clock(clocks[seat])}</strong>
-      <span>${armyOf(seat)} army · ${captureScore[seat]} capture pts</span></section>`;
-  }).join('')}</div>`;
+  return `<section class="seat-clock ${active?'running':''}" aria-label="${seat} seat">
+      <i aria-hidden="true">${chessman(armyOf(seat)==='White'?'K':'k')}</i><div><b>${seat}</b><small>${armyOf(seat)!==seat?'Commands '+armyOf(seat):active?'Your move':'Waiting'}</small></div><span title="Captured material">${captureScore[seat]} pts</span><strong id="clock-${seat}">${clock(clocks[seat])}</strong></section>`;
 }
 
 function matchSquares() {
   const moves = !result && selected >= 0 ? legal(s, selected, armedCard()) : [];
+  const ordinary=held>=0&&selected>=0?legal(s,selected):moves;
   return Array.from({length:64}, (_, n) => {
     const i = s.turn === 'White' ? n : 63-n, p = s.b[i], army = side(p);
     const target = moves.includes(i), label = `${square(i)} ${p ? army+' '+pieceNames[p.toLowerCase()] : 'empty'}`;
-    return `<button class="sq ${(i%8+(i>>3))%2?'dark':''} ${selected===i?'sel':''} ${target?'target':''}" aria-label="${label}${target?', legal destination':''}" aria-pressed="${selected===i}" ${result?'disabled':''} onclick="pick(${i})"><em>${square(i)}</em>${p?`<span class="man ${army.toLowerCase()}">${glyph[p.toLowerCase()]}︎</span>`:''}</button>`;
+    const movable=!result && army===s.turn && legal(s,i,armedCard()).length>0;
+    return `<button class="sq ${(i%8+(i>>3))%2?'dark':''} ${movable?'movable':''} ${selected===i?'sel':''} ${target?'target':''} ${target&&!ordinary.includes(i)?'enchanted':''} ${recent?.j===i?'landed':''}" aria-label="${label}${target?', legal destination':''}" aria-pressed="${selected===i}" ${result?'disabled':''} onclick="pick(${i})"><em>${n%8===0?square(i)[1]:''}</em>${n>=56?`<sub>${square(i)[0]}</sub>`:''}${p?chessman(p):''}${recent?.j===i&&recent.gain?`<mark>+${recent.gain}</mark>`:''}</button>`;
   }).join('');
 }
 
-function board() {
+function board(revealing=false) {
   const seat = activeSeat(), hand = hands[seat];
-  app.innerHTML = `<section class="game match"><small>Pass & play / ${format} · ${formats[format][0]/60}+${formats[format][1]}</small>
-    <h1>${result || s.turn+' army to move'}</h1>${scoreStrip()}
-    <div class="match-layout"><div><div class="board" aria-label="Chessboard, ${s.turn} perspective">${matchSquares()}</div>
-    <p class="match-objective"><b>${s.mode?cards[s.mode][1]:'Classic board'}</b> · ${s.mode?cards[s.mode][2]:'Checkmate the opposing king.'}</p></div>
-    <aside><small>${seat} seat / ${s.turn} army</small><h2>${result?'Final position':'Your hand'}</h2>
-    <p role="status">${note || 'Move a piece to draw your first card.'}</p>
-    ${result?'':`<div class="match-hand">${hand.map((k,i)=>`<button class="match-card" aria-pressed="${i===held}" ${playableCard(k)?'':'disabled'} onclick="arm(${i})">${cardFace(k)}</button>`).join('')}</div>
-    <p>${hand.length?'Select a card before moving.':'No cards in hand.'} ${decks[seat].length} left in deck.${hand.some(k=>!playableCard(k))?' Chaos cards are locked.':''}</p>`}
-    ${btn(result?'Return to clubhouse':'Resign',result?'home()':'resign()')}</aside></div></section>`;
+  const inspection=hand[held]||(revealing&&fresh[seat]?hand.at(-1):null);
+  app.innerHTML = `<section class="game match table-room"><div class="arena"><div class="board-stack">${seatRail(enemy(seat))}<div class="board" aria-label="Chessboard, ${s.turn} perspective">${matchSquares()}</div>${seatRail(seat)}</div><aside class="rack"><small>${format} · ${formats[format][0]/60}+${formats[format][1]}</small><h1>${result||(s.mode?cards[s.mode][1]:'Checkmate')}</h1><p class="objective">${s.mode?cards[s.mode][2]:'Protect your king. Trap theirs.'}</p>
+    <p class="rule-read" role="status">${inspection?`<b>${held>=0?'Selected':'Just drawn'} · ${cards[inspection][1]}</b> ${cards[inspection][2]}${!playableCard(inspection)?' (Locked)':''}`:note||'White opens the game.'}</p>${btn(result?'Return to clubhouse':'Resign game',result?'home()':'resign()')}</aside>${result?'':handDock(hand,decks[seat].length,revealing&&fresh[seat])}</div></section>`;
 }
+
+function reveal(){const curtain=app.querySelector('.handoff-slip');last=performance.now();board(true);fresh[activeSeat()]=false;if(curtain&&!matchMedia('(prefers-reduced-motion: reduce)').matches){curtain.inert=true;curtain.setAttribute('aria-hidden','true');curtain.classList.add('leaving');app.append(curtain);curtain.addEventListener('animationend',e=>{if(e.target===curtain)curtain.remove()});}}
 
 function pick(i) {
   tick();
@@ -97,23 +93,34 @@ function finish(j,p,outcome) {
   const lostArmy = outcome==='defended'?army:enemy(army);
   const scorer = controller(s,enemy(lostArmy)), before = armyMaterial(s,lostArmy);
   const move = `${army} army: ${square(selected)} → ${square(j)}`;
+  const origin=selected, oldBoard=app.querySelector('.board-stack');
   s = resolveMove(s,selected,j,p,card,outcome);
-  captureScore[scorer] += Math.max(0,before-armyMaterial(s,lostArmy));
+  const gain=Math.max(0,before-armyMaterial(s,lostArmy)); recent={j,gain};captureScore[scorer]+=gain;
   if (card) hands[seat].splice(held,1);
   clocks[seat] += (formats[format][1]+(card==='watch'?5:0))*1000;
   const awake = s.awake;
-  draw(s,decks[seat],hands[seat]);
+  const dealt=decks[seat].length>0, roll=draw(s,decks[seat],hands[seat]);fresh[seat]=dealt;
   const verdict = ending(s,hands[activeSeat()].filter(playableCard));
    result = verdict.replace(/^(White|Black) wins/,(_,winner)=>`${winner===army?seat:enemy(seat)} seat wins (${winner} army)`);
   selected = held = -1;
   last = 0;
   note = [move,card && cards[card][1],outcome,!awake && s.awake && 'Both hands awaken!'].filter(Boolean).join(' · ');
   if (result) board();
-  else matchCurtain('Private handoff',`Pass to ${activeSeat()} seat.`,`You command the ${s.turn} army. Reveal your board to start your clock.`,btn('Reveal my board →','reveal()','primary'));
+  else {
+    const changed=card&&cards[card][0]===5;
+    matchCurtain(changed?'World rule changed':!awake&&s.awake?'Chaos awakened':'Private handoff',`Pass to ${activeSeat()} seat.`,`${changed?cards[card][1]+'. '+cards[card][2]+' ':''}${dealt?`${seat} drew one card. `:'Deck empty. '}${roll||''} You command the ${s.turn} army.`,btn('Reveal my board →','reveal()','primary'),dealt);
+    if(changed||!awake&&s.awake)app.firstElementChild.classList.add('chaos-turn');
+    if(oldBoard){
+      // Retain only public squares and clock rails. Never snapshot a private hand.
+      const slip=app.firstElementChild;slip.classList.add('handoff-slip');
+      const stage=document.createElement('section');stage.className='game match table-room passing';const arena=document.createElement('div');arena.className='arena';stage.append(arena);arena.append(oldBoard);oldBoard.inert=true;oldBoard.setAttribute('aria-hidden','true');app.prepend(stage);
+      for(const el of oldBoard.querySelectorAll('.sq')){const i=Number(el.getAttribute('onclick').match(/\d+/)[0]);el.removeAttribute('onclick');el.querySelector('.chessman')?.remove();el.classList.remove('sel','target','enchanted','landed');if(s.b[i])el.insertAdjacentHTML('beforeend',chessman(s.b[i]));if(i===j){el.classList.add('landed');const man=el.querySelector('.chessman');if(man&&outcome!=='defended'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){const sign=army==='White'?1:-1;man.animate([{transform:`translate(${sign*(origin%8-j%8)*125}%,${sign*((origin>>3)-(j>>3))*125}%)`},{transform:'none'}],{duration:240,easing:'ease-out'});}}}
+    }
+  }
 }
 
-function matchCurtain(kicker,title,text,actions) {
-  app.innerHTML = `<section class="curtain match-curtain"><small>${kicker} / clocks paused</small><h1>${title}</h1><p>${text}</p>${actions}</section>`;
+function matchCurtain(kicker,title,text,actions,dealt=false) {
+  app.innerHTML = `<section class="curtain match-curtain"><small>${kicker} / clocks paused</small>${dealt?'<div class="deal-scene" aria-hidden="true"><i class="deck-shadow cardback">✦</i><i class="flying-card cardback">✦</i></div>':''}<h1>${title}</h1><p>${text}</p>${actions}</section>`;
   app.querySelector('button').focus({preventScroll:true});
 }
 

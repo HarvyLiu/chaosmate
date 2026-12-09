@@ -49,6 +49,6 @@ const cardFace = (() => {
     const entry=cards[id];
     const [rank,name,rule]=entry || [null,id[0].toUpperCase()+id.slice(1),''];
     const number=String(Object.keys(plates).indexOf(id)+1).padStart(2,'0');
-    return `<span class="cm-face"><span class="cm-imprint"><span>${escape(ranks[rank]||'Proof')}</span><span>Plate ${number}</span></span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 104" aria-hidden="true" focusable="false" stroke-linejoin="round" stroke-linecap="round"><rect width="160" height="104" fill="${ink}"/>${flecks}${plates[id]}</svg><span class="cm-title">${escape(name)}</span><span class="cm-rule">${escape(rule)}</span></span>`;
+    return `<span class="cm-face rank-${rank}"><span class="cm-imprint"><span>${escape(ranks[rank]||'Proof')}</span><span>№ ${number}</span></span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 104" aria-hidden="true" focusable="false" stroke-linejoin="round" stroke-linecap="round"><rect width="160" height="104" fill="var(--plate,${ink})"/>${flecks}${plates[id]}</svg><span class="cm-title">${escape(name)}</span><span class="cm-rule">${escape(rule)}</span></span>`;
   };
 })();

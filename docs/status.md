@@ -1,4 +1,10 @@
-# Moonlit Kingdom milestone
+# Illustrated game-box playtest
+
+Current hand interaction: five-card fan in the foreground, fixed hover targets, keyboard focus inspection, tap-to-inspect/confirm, paged overflow. Portrait and landscape layouts plus gesture-triggered fullscreen with orientation lock where supported. Real Chromium pointer/touch-emulation checks exercised card inspection, page reachability, handoff privacy, and fullscreen granted/denied. Physical iOS/Android rotation and browser chrome remain device-playtest items.
+
+The public GitHub origin is configured; Vercel is deferred. Local visual changes since the first GitHub playtest: hand draws, a solid original ink/ivory piece set, six card print colors, a simplified title menu, and a handoff slip over the public board. Only board squares and clocks survive the handoff, never private card faces. Reviewed title, collection, match and handoff at desktop and 390px widths; 16 browser checks passed. Playtest the handoff cadence in person next.
+
+## Previous Moonlit Kingdom milestone
 
 27 illustrated cards, original title scene, collection binder with per-rank quotas, individual clocks and capture scores. Borrow reverses army control for two plies; Treaty reverses it permanently. Hands, points and clocks belong to players. Six scoped agents including independent review. Review found wrong winner on a mating Treaty move; fixed and added a browser regression. Mobile clocks now stay visible while scrolling. Git initialized on main after the initial playtest; no remote or Vercel link yet. Next: user playtest, then GitHub repository selection and Vercel Git import with approval.
 
