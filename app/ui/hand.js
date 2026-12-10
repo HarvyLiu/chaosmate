@@ -184,11 +184,15 @@
       const x0 = (W - (cw + (n - 1) * step)) / 2;
       const rotStep = n > 1 ? Math.min(4, 16 / ((n - 1) / 2)) : 0;
       const peek = ch * PEEK, slotTop = Math.max(0, H - peek - 2), s = hoverScale(cw);
-      vars(cw, ch, s, ch * s - peek + 10, cw * 0.25);
+      const rr = root.getBoundingClientRect();
+      // The hit area above a lifted or armed card stops at the board's bottom edge, so a square behind the
+      // raised card still takes the click (playtest 2: clicking d8 above an armed card disarmed it).
+      const reach = board && board.height ? Math.max(0, rr.top + slotTop - board.bottom) : Infinity;
+      vars(cw, ch, s, Math.min(ch * s - peek + 10, reach), cw * 0.25, Math.min(ch * 0.3, reach));
       geo = {cw, ch, layout: 'fan', shown: n};
       // The lifted card never covers the own clock: overlapping cards slide left of it (right if no room).
       const clock = document.querySelector('.bar--bottom .bar__clock');
-      const cr = clock ? clock.getBoundingClientRect() : null, rr = root.getBoundingClientRect();
+      const cr = clock ? clock.getBoundingClientRect() : null;
       items.forEach((it, i) => {
         const k = i - (n - 1) / 2;
         const drop = Math.min(ch * 0.3, 6 * (cw / 150) * k * k);
@@ -501,7 +505,9 @@
     let roFrame = 0;
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (!roFrame) roFrame = requestAnimationFrame(() => { roFrame = 0; relayout(); }); }) : null;
     if (ro) ro.observe(root);
-    const onWindowResize = () => { if (spread) layout(); };
+    // Every window resize re-lays out (next frame): a height-only resize can move the board without resizing
+    // the hand root, and the fan's hit-area cap (layoutFan 'reach') follows the board's bottom edge.
+    const onWindowResize = () => { if (spread) { layout(); return; } if (!roFrame) roFrame = requestAnimationFrame(() => { roFrame = 0; relayout(); }); };
     addEventListener('resize', onWindowResize);
 
     const on = (name, fn) => CM.bus.on(name, fn);

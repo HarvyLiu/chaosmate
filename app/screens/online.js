@@ -6,7 +6,7 @@
 // screen goes to the table. The room outlives this screen: Edit deck leaves for the collection and
 // comes back with {mode: 'lobby'}; only Cancel / Leave end the room (CM.online.leave()).
 // Exports CM.screens.online.copy(code, extra) -> user-facing text for a server error code, a network
-// failure ('server') or a closed reason ('expired', 'abandoned', 'left', 'gone'). `extra` is the
+// failure ('server') or a closed reason ('expired', 'abandoned', 'left', 'friend_left', 'gone'). `extra` is the
 // retryAfter in seconds for 'rate_limited'. B3/B4 use it for in-match errors.
 (function () {
   const SEATS = ['White', 'Black'];
@@ -27,6 +27,7 @@
     expired: 'The room expired. Create a new one.',
     abandoned: 'Your friend left, so the match ended.',
     left: 'You left the room.',
+    friend_left: 'Your friend left the room.',
     gone: 'That room no longer exists.'
   };
   function copy(code, extra) {

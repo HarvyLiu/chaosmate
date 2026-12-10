@@ -1,6 +1,6 @@
 # Playtest 2: automated, both seats (2026-12-11)
 
-Findings only; nothing was fixed. This feeds the chaos engine planning (`docs/ideas/chaos.md`).
+Findings were reported first; fix status (2026-12-11) is under **Status after fixes** at the end. This feeds the chaos engine planning (`docs/ideas/chaos.md`).
 
 **How it was played.** Headless Chrome through `tests/audit/cdp.cjs`, 1440×900, at commit `727afcb`. Every move used real mouse input: hand cards, board squares, promotion strip, duel gestures, curtain and dialog buttons. A small in-page bot chose the moves. It preferred the card-only move of any card not yet used. For the world games, one army marched its king and the other side cleared out of the way. Setup used the real setup screen (format, rules and Start buttons). Decks were written as saved drafts, the same way the audits do it. `Math.random` was replaced by a value the script set, which fixed the deck order and let me choose each Chaos die roll. Online seeds were set with `debug` frames.
 
@@ -151,3 +151,9 @@ Severity: **high** = wrong rules or an exploit; **medium** = blocks or costs a p
 - **Driver workarounds** (each hides a symptom real players could hit):
   - It moves the pointer off an armed card before clicking a square (finding 2).
   - The world banner was screenshotted online only. The Pass & Play banner had already left by the time the curtain was dismissed.
+
+## Status after fixes (2026-12-11)
+- 1: **kept as a feature** (user). The engine test pins it; rarity to be raised later.
+- 2, 3, 4, 5, 10: fixed (see docs/status.md, Playtest 2 fixes). Finding 4 needs a server deploy to reach players.
+- 8: Ashen Foal fixed; the mating move's draw stays unshown (no effect after the game ends).
+- 6, 7, 9: design items, left for the chaos engine milestone.

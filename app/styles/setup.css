@@ -84,8 +84,19 @@
   box-shadow: inset 0 0 0 1px rgba(244, 193, 79, .4);
   font: 800 .66rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase;
 }
-/* Online and Pass & Play glide: the thumb carries the selected look, the tile itself stays flat. */
-.setup__modes.has-glide .mode-tile.is-selected { box-shadow: var(--elevation); }
+/* Online and Pass & Play glide: the thumb carries the selected look. The thumb (z-index 0) must travel
+   ABOVE the unselected tile fill and below the tile content (playtest 2: it slid hidden behind opaque
+   tiles). So a selectable tile makes no stacking context of its own, paints its fill on ::before at
+   z-index -1 (inside the isolated group) and lifts its content to z-index 1. */
+.setup__modes.has-glide > .mode-tile:not(.is-locked) { z-index: auto; background: transparent; box-shadow: none; }
+.setup__modes.has-glide > .mode-tile:not(.is-locked)::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  background: var(--tile-bg); box-shadow: inset 0 0 0 1px var(--line), var(--elevation);
+}
+.setup__modes.has-glide > .mode-tile:not(.is-locked) > :not(.mode-tile__badge) { position: relative; z-index: 1; }
+.setup__modes.has-glide > .mode-tile:not(.is-locked) > .mode-tile__badge { z-index: 1; }
+/* No hover lift here: a transform would make the tile a stacking context again and hide the thumb. */
+.setup__modes.has-glide > .mode-tile:not(.is-locked):hover { transform: none; }
 .setup__modes > .glide-thumb {
   border-radius: var(--radius-panel);
   background: linear-gradient(180deg, var(--felt-4), var(--felt-3));

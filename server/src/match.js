@@ -79,7 +79,7 @@
 // is session.js reveal() with no curtain.
 // Leaving: in a live match = resignation; in the lobby before the first match the joiner's seat
 // is freed (the code admits a new joiner) and the creator closes the room; after `over` either
-// seat leaving closes the room. Closed reasons: 'left', 'expired', or 'abandoned' when a room
+// seat leaving closes the room. Closed reasons: 'left' (to the seat that left; 'friend_left' to the other), 'expired', or 'abandoned' when a room
 // whose last match ended by abandonment expires.
 // An intent that arrives after the running flag fell is answered only by the `update [over]`.
 
@@ -133,8 +133,9 @@ const fail = (room, seat, code, now) => ({room, out: [
   {to: seat, msg: {t: 'error', code, message: MESSAGES[code] || code, v: room.v}},
   {to: seat, msg: welcome(room, seat, now)}
 ]});
-const closeRoom = reason => ({room: null, out: [
-  ...SEATS.map(seat => ({to: seat, msg: {t: 'closed', reason}})),
+// leaver: the seat that left gets 'left', the other seat 'friend_left' (added after playtest 2).
+const closeRoom = (reason, leaver) => ({room: null, out: [
+  ...SEATS.map(seat => ({to: seat, msg: {t: 'closed', reason: leaver && seat !== leaver ? 'friend_left' : reason}})),
   {close: '*', code: 4004, reason}
 ]});
 
@@ -559,7 +560,7 @@ function resign(room, seat, now) {
 
 function leave(room, seat, now) {
   if (room.state === 'playing') return resign(room, seat, now);
-  if (room.state === 'over' || room.seats[seat].creator) return closeRoom('left');
+  if (room.state === 'over' || room.seats[seat].creator) return closeRoom('left', seat);
   room.seats[seat] = blankSeat();
   room.state = 'waiting';
   touch(room, now);

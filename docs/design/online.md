@@ -131,7 +131,7 @@ Server to client:
 | `lobby` | `lobby` | a seat joins, connects, drops, readies, or a grace deadline changes |
 | `update` | `v, seat, events: [{name, detail}], view, now, startsIn` | after every accepted game change, per seat, redacted; `seat` is the recipient's seat (it changes on a rematch start, D10) |
 | `error` | `code, message, v` | rejected intent; every rejected intent is followed by a fresh `welcome`, and the client unlocks input on any `error` |
-| `closed` | `reason` (`expired`, `abandoned`, `left`) | before the server closes sockets and deletes the room |
+| `closed` | `reason` (`expired`, `abandoned`, `left` to the seat that left, `friend_left` to the other seat) | before the server closes sockets and deletes the room |
 
 `lobby = {state: 'waiting'|'ready'|'playing'|'over', seats: {White: {taken, connected, ready, graceUntil}, Black: {...}}, expiresAt, rematch: {White, Black}}`.
 `expiresAt` is set in `waiting`/`ready` (last lobby change + 15 min) and `over` (+15 min), and is

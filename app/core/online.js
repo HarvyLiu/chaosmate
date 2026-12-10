@@ -4,7 +4,7 @@
 // ready(deck), resume(), leave() return booleans; state() -> {state, code, seat, lobby, error, rtt};
 // stored() -> the fresh localStorage['cm.online'] entry {server, code, seat, at} or null.
 // Bus event 'net' {state: 'connecting'|'lobby'|'playing'|'reconnecting'|'closed', code, seat, lobby,
-// error: {code, message} | null, reason (on 'closed': expired, abandoned, left, gone or null)}.
+// error: {code, message} | null, reason (on 'closed': expired, abandoned, left, friend_left, gone or null)}.
 // Error codes are the server's (section 2) plus 'replaced' (close 4000: another tab took the seat);
 // a network failure is 'server'. User-facing wording belongs to the screens.
 // Settings (D9): joining saves the user's CM.settings and adopts the room's; they come back when the

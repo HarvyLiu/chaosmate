@@ -100,7 +100,10 @@
     if (m.outcome === 'capture won') out.push('Won the duel');
     if (m.outcome === 'defended') out.push('Lost the duel; the attacker fell');
     else if (m.captured) out.push(`Captured a ${PIECE[m.captured.toLowerCase()].toLowerCase()}`);
-    if (m.gain) out.push(`+${plural(m.gain, 'point')}`);
+    // Name the scorer when it is not the mover (a defended duel scores for the defender).
+    if (m.gain) out.push(`+${plural(m.gain, 'point')}${m.scorer && m.scorer !== m.seat ? ` to ${m.scorer}` : ''}`);
+    // Ashen Foal: the capturing knight leaves a pawn behind (game.js resolveMove: not from the back ranks).
+    if (m.card === 'phoenix' && m.outcome !== 'defended' && m.captured && m.piece && m.piece.toLowerCase() === 'n' && m.from >= 8 && m.from < 56) out.push(`Left a pawn on ${square(m.from)}`);
     if (m.promo) out.push(`Promoted to a ${PIECE[m.promo].toLowerCase()}`);
     if (m.bonusMs) out.push(`+${Math.round(m.bonusMs / 1000)} s banked`);
     return out.join(' · ');
@@ -367,7 +370,7 @@
     const next = button('btn btn--primary btn--large', '', () => {
       if (!duel || locked(duel)) return;
       if (duel.stage === 'round') { if (online() && duel.d.seat !== CM.match.seat) showWaiting(duel.d.seat, false); else showChoose(); }
-      else if (duel.stage === 'done' && duel.pending) finishDuel();
+      else if (duel.stage === 'done' && (duel.pending || online())) finishDuel(); // online a non-final duel never gets 'pending'
     });
     result.append(line, sub, next);
     body.append(head, arena, choose, pass, result);
@@ -654,7 +657,7 @@
     CM.shell.go('title');
   }
   const REASONS = {
-    expired: 'This room has expired.', abandoned: 'Your friend left the room.', left: 'You left the room.',
+    expired: 'This room has expired.', abandoned: 'Your friend left the room.', left: 'You left the room.', friend_left: 'Your friend left the room.',
     gone: 'This room is gone.', replaced: 'Another tab took your seat.', server: 'The connection to the server was lost.'
   };
   function reasonCopy(code) {

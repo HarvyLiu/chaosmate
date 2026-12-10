@@ -15,7 +15,7 @@ export const CLOSE = Object.freeze({
   replaced: 4000, protocol: 4001, hello: 4003, gone: 4004, rate_limited: 4008, too_big: 1009
 });
 
-export const CLOSED_REASONS = Object.freeze(['expired', 'abandoned', 'left']);
+export const CLOSED_REASONS = Object.freeze(['expired', 'abandoned', 'left', 'friend_left']);
 
 // WebSocket subprotocols (design sections 2 and 3.3): the client offers ['cm1', 'tok.<seat token>'] and
 // every 101 answers 'cm1' (browsers fail a handshake that offered protocols and got none back). The

@@ -9,7 +9,7 @@ Repo: https://github.com/HarvyLiu/chaosmate (public), branch `main`. Old UI pres
 - **Spec:** `docs/design/ui-v3.md`; research `docs/research/ui-v3.md`; briefs `tasks/v3/`.
 
 ## Checks (run from repo root; all pass at last run)
-`node --test tests/engine.cjs` (19) · `node tests/audit/smoke.cjs` and `--reduced` (18 each, includes `tests/flow.html` 227 and `tests/online-flow.html` 120) · `node tests/audit/{title,table,hand,moments,collection}.cjs` (168 / 120 / 302 / 304 / 79; title +12 for the Online tile and Return item). Smoke was 16 before M2; +2 for the online-flow page. Online: `cd server && npm test` (60) and `npm run test:int` (18 cases, starts wrangler dev on 8787), `node tests/audit/online.cjs` (2867, starts wrangler dev on 8787 and a static server on 8897; run alone). Card plate contact sheet: `node tests/audit/plates.cjs [ids|all] [--draft dir] [--out png]` (a picture, not a check).
+`node --test tests/engine.cjs` (20) · `node tests/audit/smoke.cjs` and `--reduced` (18 each, includes `tests/flow.html` 227 and `tests/online-flow.html` 120) · `node tests/audit/{title,table,hand,moments,collection}.cjs` (168 / 120 / 302 / 304 / 79; title +12 for the Online tile and Return item). Smoke was 16 before M2; +2 for the online-flow page. Online: `cd server && npm test` (60) and `npm run test:int` (18 cases, starts wrangler dev on 8787), `node tests/audit/online.cjs` (2867, starts wrangler dev on 8787 and a static server on 8897; run alone). Card plate contact sheet: `node tests/audit/plates.cjs [ids|all] [--draft dir] [--out png]` (a picture, not a check).
 
 ## Lessons from this milestone (read before the next one)
 - **Frame checks:** headless Chrome on this machine stalls ~350–420 ms in DXGI Present (GPU process) on some frames; a visible window shows 4–21 ms for the same flow. Audits therefore assert main-thread work per Long Animation Frame (`page.jank`, worst < 50 ms) and only log rAF gaps. Don't chase rAF gaps from headless runs.
@@ -100,6 +100,14 @@ Local only (`wrangler dev` 4.172.1, workerd 1.20261207.1, Node 26.15.0, Windows 
 
 ## Playtest 2 (2026-12-11, automated, both seats)
 - Report: `docs/review/playtest-2.md` (findings only, nothing fixed). All 27 cards and every result type reached in Pass & Play, local online and one production game. Top items: Cold Feet / Broken Compass promote a pawn on its own back rank (high), a hovered hand card swallows clicks on the nearest two ranks, and online Continue after a non-final duel does nothing for 6 s.
+
+## Playtest 2 fixes (2026-12-11)
+User: fix findings 2-5, 8 and 10; Cold Feet first, then (user) "cold feet could stay ... a feature instead of a bug, as it is chaos", "but later raise their rarity".
+- Kept: Cold Feet / Broken Compass stepping a pawn back onto its own home rank promotes it. Pinned by an engine test (tests/engine.cjs, 20 tests). **To do (user):** raise the rarity of Cold Feet and Broken Compass to fit this; it changes deck quotas, starter decks, saved drafts and test decks, so it waits for its own change.
+- Fixed: a hovered/armed hand card no longer takes clicks meant for the board (hit area capped at the board edge, re-laid out on every window resize); online duel Continue closes at once; the seat that stays gets the new closed reason `friend_left` ("Your friend left the room."), the leaver still gets `left`; curtain names the scorer when it is not the mover ("+3 points to White"); Ashen Foal curtain says "Left a pawn on c3"; setup mode tiles paint their fill below the glide thumb so the highlight visibly glides (and lose the 1 px hover lift, which reintroduced the bug).
+- Decision (mine): the mating move's own draw and Chaos roll stay unshown; they have no effect once the game is over.
+- Deploy order: the static site (push to main, Vercel) must go before `cd server && npx wrangler deploy`; an old client shows "Cannot reach the server" for `friend_left`. Server deploy not done; needs the user's yes.
+- Follow-up (pre-existing, not fixed): in compact landscape (844x390) the selected Online tile's check badge overlaps the word "Online".
 
 ## Open / next
 - Portrait (390×844) still has empty space between the bottom bar and the hand; landscape is the recommended phone layout.

@@ -335,7 +335,7 @@ test('leave in the lobby: joiner frees the seat, creator closes; after over anyo
   assert.deepStrictEqual(r.out[0], {close: 'Black', code: 1000, reason: 'left'});
   assert.equal(R.join(r.room, {hash: 'h3', now: T0 + 2000}).seat, 'Black');
   r = go(room, 'White', {t: 'leave'}, T0 + 1000);
-  assert.equal(r.room, null); assert.equal(msgsTo(r.out, 'Black', 'closed')[0].reason, 'left');
+  assert.equal(r.room, null); assert.equal(msgsTo(r.out, 'Black', 'closed')[0].reason, 'friend_left'); assert.equal(msgsTo(r.out, 'White', 'closed')[0].reason, 'left');
   ({room} = start());
   room = go(room, 'White', {t: 'resign'}, T0 + 1000).room;
   assert.equal(go(room, 'Black', {t: 'leave'}, T0 + 2000).room, null);
@@ -498,7 +498,7 @@ test('pending: resign and leave wait; the mate still wins; with an escape the re
   d = drain(r.room, {now: b.t + 100, random: mulberry32(3)});
   assert.equal(d.room, null);
   assert.equal(eventsOf(d.out)[0].detail.result, MATED);
-  assert.deepStrictEqual(d.out.filter(o => o.msg && o.msg.t === 'closed').map(o => o.msg.reason), ['left', 'left']);
+  assert.deepStrictEqual(d.out.filter(o => o.msg && o.msg.t === 'closed').map(o => o.msg.reason), ['left', 'friend_left']);
   // an escape exists: the deferred resignation applies once the check clears
   b = beforeMate(LAST_ESCAPES);
   room = mate(b).room;
