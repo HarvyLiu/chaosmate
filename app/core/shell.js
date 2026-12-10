@@ -248,7 +248,7 @@ CM.layers = CM.layers || {};
   let clockTimer = 0;
   function startClock() {
     if (clockTimer) return;
-    clockTimer = setInterval(() => { if (CM.match.phase === 'play') CM.session.tick(performance.now()); }, 200);
+    clockTimer = setInterval(() => { if (CM.match.phase === 'play' || CM.match.phase === 'promote') CM.session.tick(performance.now()); }, 200);
   }
 
   function boot(options) {

@@ -3,6 +3,7 @@
 // const cdp = require('./cdp.cjs'); const page = await cdp.open(url, {width, height, mobile, touch, reducedMotion});
 // page.eval(exprOrFn, ...args) · page.mouse(x, y, 'move'|'down'|'up'|'click') · page.tap(x, y) · page.key('Tab')
 // page.screenshot(path) · page.frames(ms) → rAF deltas · page.mutations.start(selectors) / .stop() → counts
+// page.jank(fnOrMs) → {worstWork, entries, rafMax, frames}: main-thread work per long animation frame (assert on worstWork)
 // page.center(selector) → {x, y} · page.click(selector) · page.wait(ms) · page.waitFor(expr, ms)
 // page.exceptions · page.console (console errors) · page.log (Log domain errors) · page.failed (failed/4xx loads)
 // page.errors() → all four · page.clean() → true when all are empty · page.send(method, params) · page.close()
@@ -152,6 +153,44 @@ async function open(url, options) {
     const step = t => { if (prev) deltas.push(+(t - prev).toFixed(2)); prev = t; if (t < end) requestAnimationFrame(step); else resolve(deltas); };
     requestAnimationFrame(step);
   }), ms);
+  // page.jank(fnOrMs) → {worstWork, entries, rafMax, frames}. Records Long Animation Frame entries
+  // (PerformanceObserver 'long-animation-frame', buffered: false) while `fn` (an async Node-side
+  // function) runs, or for `ms` milliseconds. Per entry, work = Σ script durations + (end − styleAndLayoutStart)
+  // when style/layout ran: main-thread script, style, layout and paint time, leaving out time the frame
+  // spent idle (e.g. waiting on a blocked GPU Present, as in headless Windows Chrome). Only frames
+  // longer than 50 ms produce entries, so no entries means worstWork 0. rAF deltas are recorded alongside
+  // as information only (rafMax); they include presentation stalls the page does not control.
+  page.jank = async what => {
+    await page.eval(() => {
+      if (!PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')) throw new Error('long-animation-frame entries are not supported');
+      const J = window.__cdpJank = {list: [], deltas: [], on: true};
+      J.obs = new PerformanceObserver(l => J.list.push(...l.getEntries()));
+      J.obs.observe({type: 'long-animation-frame', buffered: false});
+      let prev = 0;
+      const step = t => { if (prev) J.deltas.push(t - prev); prev = t; if (J.on) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+      return true;
+    });
+    if (typeof what === 'function') await what(); else await sleep(what || 0);
+    return page.eval(() => new Promise(resolve => {
+      // Let the last frame of the window finish and report before reading the records.
+      requestAnimationFrame(() => setTimeout(() => {
+        const J = window.__cdpJank; window.__cdpJank = null;
+        J.on = false;
+        J.list.push(...J.obs.takeRecords()); J.obs.disconnect();
+        const r = v => Math.round(v * 10) / 10;
+        const entries = J.list.map(e => {
+          const end = e.startTime + e.duration;
+          const script = e.scripts.reduce((s, x) => s + x.duration, 0);
+          const render = e.styleAndLayoutStart > 0 ? end - e.styleAndLayoutStart : 0;
+          return {start: r(e.startTime), duration: r(e.duration), blocking: r(e.blockingDuration), script: r(script), render: r(render), work: r(script + render),
+            invokers: e.scripts.slice(0, 3).map(s => s.invoker)};
+        });
+        const d = J.deltas.slice(1);
+        resolve({worstWork: Math.max(0, ...entries.map(e => e.work)), entries, rafMax: r(Math.max(0, ...d)), frames: d.length});
+      }, 0));
+    }));
+  };
   page.mutations = {
     // Counts removed element nodes that match (or contain matches for) each selector.
     start: (selectors = ['*']) => page.eval(list => {

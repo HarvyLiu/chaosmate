@@ -1,65 +1,596 @@
 'use strict';
-// PLACEHOLDER — owned by writer B (table). Persistent square buttons (data-sq = engine index),
-// click-to-move through CM.session.select, plain clocks. Calls CM.session.settle() right after 'move'
-// (the real table settles after its ≤ 700 ms move/card animation, or at once with reduced motion).
+// CM.screens.table — the match table (writer B). Board centred between two player bars, side
+// columns (menu, format, objective, moves | opponent hand, last played card, own deck) and the
+// hand slot (CM.hand mounts into it).
+// The DOM is built once at mount. Afterwards only classes, attributes, inline grid placement and
+// text change. 64 square <button>s (data-sq = engine index) and persistent piece elements
+// (.pc, positioned by grid placement) live in two stacked 8×8 grids; a move slides the existing
+// piece element (FLIP, 200 ms), captured pieces fade out (150 ms) and are removed.
+// Orientation = the active army at the bottom; it changes only under the handoff curtain.
+// After a bus 'move' the table calls CM.session.settle() at 260 ms (480 ms with a card), or at
+// once under reduced motion.
+// CM.table = {squareRect(sq), boardRect(), handHost()} — each returns null while unmounted.
 (function () {
-  let offs = [], hand = null;
-  const names = {p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king'};
-  const fmt = ms => { const v = Math.ceil(Math.max(0, ms) / 1000); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
+  const NAMES = {p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king'};
+  const LETTER = {p: '', n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K'};
+  const FAN_MAX = 8;
+  const fine = matchMedia('(hover: hover) and (pointer: fine)');
+  let ui = null, rotateHinted = false;
+
+  const fmt = ms => {
+    ms = Math.max(0, ms || 0);
+    if (ms < 20000) return `0:${(Math.ceil(ms / 100) / 10).toFixed(1).padStart(4, '0')}`;
+    const v = Math.ceil(ms / 1000);
+    return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
+  };
+  // Result wording comes from CM.moments.describe (shared with the game-over dialog); the fallback
+  // mirrors its shape so the table never shows raw "seat wins (… army)" strings.
+  function describe(result) {
+    if (CM.moments && typeof CM.moments.describe === 'function') {
+      const r = CM.moments.describe(result);
+      if (r && r.headline) return r;
+    }
+    const s = String(result || ''), w = s.match(/^(White|Black) seat wins/), army = (s.match(/\((White|Black) army\)/) || [])[1] || null;
+    const how = (s.match(/ · (.+)$/) || [])[1] || '';
+    const detail = {time: 'on time', resignation: 'by resignation', checkmate: 'by checkmate', stalemate: 'by stalemate'}[how] || (how ? `by ${how}` : '');
+    return {headline: w ? `${w[1]} wins` : s.startsWith('Draw') ? 'Draw' : s, detail, army};
+  }
+  const reduced = () => CM.motion.reduced();
+  const running = () => CM.match.phase === 'play' || CM.match.phase === 'promote';
+
+  const TEMPLATE = `
+<div class="tbl" data-table>
+  <div class="tbl__left">
+    <div class="tbl__menu-row">
+      <button type="button" class="btn btn--quiet btn--icon tbl__menu" data-menu data-resign aria-label="Menu: resume, resign or quit">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      </button>
+      <span class="tbl__format" data-format></span>
+    </div>
+    <section class="tbl__obj" data-obj aria-label="Objective">
+      <span class="tbl__kicker" data-obj-kicker>Objective</span>
+      <strong class="tbl__obj-title" data-obj-title></strong>
+      <span class="tbl__obj-text" data-obj-text></span>
+    </section>
+    <section class="tbl__moves" aria-label="Last moves">
+      <h2 class="tbl__label">Moves</h2>
+      <ol class="tbl__mlist" data-moves></ol>
+    </section>
+  </div>
+  <div class="bar bar--top" data-bar="top"></div>
+  <div class="board" data-board role="group" aria-label="Chessboard">
+    <div class="board__squares" data-squares></div>
+    <div class="board__pieces" data-pieces aria-hidden="true"></div>
+  </div>
+  <div class="bar bar--bottom" data-bar="bottom"></div>
+  <div class="tbl__right">
+    <section class="tbl__opp tbl__tray" aria-label="Opponent's hand">
+      <div class="tbl__fan" data-fan></div>
+      <span class="tbl__tray-text"><span class="tbl__tray-name" data-opp-label></span><span class="tbl__count" data-opp-count></span></span>
+    </section>
+    <section class="tbl__played" aria-label="Last played card">
+      <h2 class="tbl__label">Last played</h2>
+      <div class="tbl__played-slot" data-played><span class="tbl__played-face" data-played-face></span></div>
+    </section>
+    <section class="tbl__deck tbl__tray" aria-label="Your deck">
+      <div class="tbl__pile" data-pile></div>
+      <span class="tbl__tray-text"><span class="tbl__tray-name">Your deck</span><span class="tbl__count" data-deck-count></span></span>
+    </section>
+  </div>
+  <div class="tbl__hand" data-hand-slot></div>
+  <p class="visually-hidden" role="status" data-status></p>
+</div>`;
+
+  function barHTML() {
+    return '<span class="bar__disc" data-disc></span>' +
+      '<span class="bar__who"><span class="bar__name" data-name></span><span class="bar__army" data-army></span></span>' +
+      '<span class="bar__pts" data-pts></span>' +
+      '<span class="bar__clock clock" data-clock><span class="bar__time" data-time></span></span>';
+  }
+
   function mount(root) {
     const M = CM.match;
-    root.innerHTML = `<div style="display:grid;justify-items:center;gap:8px;padding:12px">
-      <p data-clock="top" class="clock"></p>
-      <div data-board style="display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:min(92vw,70dvh,560px);aspect-ratio:1;border-radius:6px;overflow:hidden"></div>
-      <p data-clock="bottom" class="clock"></p>
-      <p data-status role="status"></p>
-      <div><button class="btn btn--danger" data-resign>Resign</button> <button class="btn btn--quiet" data-title>Title</button></div>
-      <div data-hand></div></div>`;
-    const board = root.querySelector('[data-board]'), squares = [];
+    root.innerHTML = TEMPLATE;
+    const q = s => root.querySelector(s);
+    const el = {
+      table: q('[data-table]'), board: q('[data-board]'), squaresBox: q('[data-squares]'), piecesBox: q('[data-pieces]'),
+      top: q('[data-bar="top"]'), bottom: q('[data-bar="bottom"]'), format: q('[data-format]'),
+      obj: q('[data-obj]'), objKicker: q('[data-obj-kicker]'), objTitle: q('[data-obj-title]'), objText: q('[data-obj-text]'),
+      moves: q('[data-moves]'), oppLabel: q('[data-opp-label]'), fan: q('[data-fan]'), oppCount: q('[data-opp-count]'),
+      pile: q('[data-pile]'), deckCount: q('[data-deck-count]'), played: q('[data-played]'), playedFace: q('[data-played-face]'),
+      hand: q('[data-hand-slot]'), status: q('[data-status]'), playedBox: q('.tbl__played')
+    };
+    const st = {
+      squares: [], pieces: new Array(64).fill(null), view: {army: 'White', seat: 'White'},
+      timers: new Set(), offs: [], history: [], full: 0, objKey: '', playedId: null,
+      roving: 56, hover: -1, drag: null, swallow: false, hand: null, bars: {}
+    };
+    const later = (fn, ms) => { const t = setTimeout(() => { st.timers.delete(t); fn(); }, ms); st.timers.add(t); return t; };
+    const clearTimers = () => { st.timers.forEach(clearTimeout); st.timers.clear(); };
+
+    // ---------- build: bars ----------
+    for (const pos of ['top', 'bottom']) {
+      const bar = el[pos];
+      bar.innerHTML = barHTML();
+      st.bars[pos] = {bar, disc: bar.querySelector('[data-disc]'), name: bar.querySelector('[data-name]'), army: bar.querySelector('[data-army]'),
+        pts: bar.querySelector('[data-pts]'), time: bar.querySelector('[data-time]'), seat: null};
+    }
+    // ---------- build: moves (6 persistent rows) ----------
+    const moveRows = [];
+    for (let i = 0; i < 6; i++) {
+      const li = document.createElement('li');
+      li.className = 'mv';
+      li.innerHTML = '<span class="mv__n"></span><span class="mv__dot"></span><span class="mv__t"></span><span class="mv__card" aria-hidden="true"></span>';
+      moveRows.push({li, n: li.children[0], t: li.children[2]});
+      el.moves.append(li);
+    }
+    // ---------- build: opponent fan and deck pile ----------
+    for (let i = 0; i < FAN_MAX; i++) {
+      const s = document.createElement('span');
+      s.className = 'tbl__fan-card'; s.style.setProperty('--i', i);
+      s.innerHTML = CM.cardBack();
+      el.fan.append(s);
+    }
+    for (let i = 0; i < 3; i++) {
+      const s = document.createElement('span');
+      s.className = 'tbl__pile-card'; s.style.setProperty('--i', i);
+      s.innerHTML = CM.cardBack();
+      el.pile.append(s);
+    }
+    // ---------- build: squares ----------
     for (let i = 0; i < 64; i++) {
       const b = document.createElement('button');
-      b.type = 'button'; b.dataset.sq = i;
-      b.style.cssText = `border:0;padding:0;position:relative;background:${(i % 8 + (i >> 3)) % 2 ? 'var(--board-dark)' : 'var(--board-light)'}`;
-      b.addEventListener('click', () => CM.session.select(i));
-      squares.push(b); board.append(b);
+      b.type = 'button';
+      b.className = 'sq ' + (((i % 8) + (i >> 3)) % 2 ? 'sq--dark' : 'sq--light');
+      b.dataset.sq = i;
+      b.tabIndex = -1;
+      b.innerHTML = '<span class="sq__r" aria-hidden="true"></span><span class="sq__f" aria-hidden="true"></span>';
+      st.squares.push(b);
+      el.squaresBox.append(b);
     }
-    const clockEls = {top: root.querySelector('[data-clock="top"]'), bottom: root.querySelector('[data-clock="bottom"]')};
-    function clocks() {
-      if (!M.s) return;
-      const me = CM.session.activeSeat() || 'White', them = enemy(me);
-      clockEls.bottom.textContent = `${me} seat ${fmt(M.clocks[me])} · ${M.scores[me]} pts`;
-      clockEls.top.textContent = `${them} seat ${fmt(M.clocks[them])} · ${M.scores[them]} pts`;
-    }
-    function paint() {
-      if (!M.s) return;
-      const {all, cardOnly} = CM.session.targets(), flip = M.s.turn !== 'White';
-      squares.forEach((b, i) => {
-        const p = M.s.b[i];
-        if ((b.dataset.p || '') !== p) { b.dataset.p = p; b.innerHTML = p ? chessman(p) : ''; }
-        b.style.order = flip ? 63 - i : i;
-        const lit = i === M.selected ? 'var(--hl-selected)' : M.lastMove && (i === M.lastMove.from || i === M.lastMove.to) ? 'var(--hl-last)' : '';
-        b.style.boxShadow = lit ? `inset 0 0 0 100vmax ${lit}` : '';
-        b.style.outline = cardOnly.includes(i) ? '3px solid var(--gold)' : all.includes(i) ? '3px solid rgba(0,0,0,.35)' : '';
-        b.style.outlineOffset = '-3px';
-        b.setAttribute('aria-label', `${square(i)} ${p ? side(p) + ' ' + names[p.toLowerCase()] : 'empty'}${all.includes(i) ? ', legal destination' : ''}`);
+
+    // ---------- geometry ----------
+    const flipped = () => st.view.army === 'Black';
+    const cell = i => flipped() ? {r: 7 - (i >> 3), c: 7 - (i % 8)} : {r: i >> 3, c: i % 8};
+    const fromCell = (r, c) => flipped() ? (7 - r) * 8 + (7 - c) : r * 8 + c;
+    const place = (node, i) => { const {r, c} = cell(i); node.style.gridArea = `${r + 1} / ${c + 1}`; };
+    function orient() {
+      st.squares.forEach((b, i) => {
+        place(b, i);
+        const {r, c} = cell(i);
+        b.children[0].textContent = c === 0 ? String(8 - (i >> 3)) : '';
+        b.children[1].textContent = r === 7 ? 'abcdefgh'[i % 8] : '';
       });
-      const status = root.querySelector('[data-status]');
-      status.textContent = M.result || (M.phase === 'play' ? `${CM.session.activeSeat()} seat to move (${M.s.turn} army)${M.s.mode ? ' · ' + cards[M.s.mode][1] : ''}` : '');
-      clocks();
+      st.pieces.forEach((p, i) => { if (p) place(p, i); });
+      el.board.classList.toggle('is-flipped', flipped());
     }
-    offs = [
-      ...['start', 'select', 'arm', 'reveal', 'over', 'promote', 'handoff'].map(n => CM.bus.on(n, paint)),
-      CM.bus.on('move', () => { paint(); CM.session.settle(); }),
-      CM.bus.on('clock', clocks)
-    ];
-    root.querySelector('[data-resign]').onclick = () => CM.shell.dialog({title: 'Resign this game?', body: '', actions: [
-      {label: 'Keep playing', kind: 'quiet'}, {label: 'Resign', kind: 'danger', onClick: () => { CM.session.resign(); }}]});
-    root.querySelector('[data-title]').onclick = () => { CM.session.quit(); CM.shell.go('title'); };
-    hand = CM.hand.mount(root.querySelector('[data-hand]'));
-    paint();
+    function sqAt(x, y) {
+      const r = el.board.getBoundingClientRect();
+      const c = Math.floor((x - r.left) / r.width * 8), w = Math.floor((y - r.top) / r.height * 8);
+      return c < 0 || c > 7 || w < 0 || w > 7 ? -1 : fromCell(w, c);
+    }
+
+    // ---------- pieces ----------
+    function makePiece(p, i) {
+      const node = document.createElement('span');
+      node.className = 'pc';
+      node.dataset.p = p;
+      node.innerHTML = `<span class="pc__g">${chessman(p)}</span>`;
+      place(node, i);
+      el.piecesBox.append(node);
+      return node;
+    }
+    const glyph = (node, p) => { node.firstChild.innerHTML = chessman(p); };
+    function removePiece(node, animate) {
+      node.classList.add('is-gone');
+      if (!animate || reduced()) { node.remove(); return; }
+      const a = node.animate([{opacity: 1, transform: 'scale(1)'}, {opacity: 0, transform: 'scale(.7)'}],
+        {duration: 150, delay: 70, easing: CM.motion.ease.exit, fill: 'forwards'});
+      a.finished.catch(() => {}).then(() => node.remove());
+    }
+    // Bring the piece elements in line with the engine board. `detail` (a bus 'move' detail)
+    // names the primary mover so a promoted pawn keeps its element.
+    function reconcile(detail, animate) {
+      const b = M.s ? M.s.b : new Array(64).fill('');
+      const next = new Array(64).fill(null), free = [], need = [], moves = [];
+      for (let i = 0; i < 64; i++) {
+        const node = st.pieces[i];
+        if (node && node.dataset.p === b[i]) next[i] = node;
+        else if (node) free.push({node, sq: i});
+      }
+      for (let i = 0; i < 64; i++) if (b[i] && !next[i]) need.push(i);
+      const take = (k, to) => {
+        const {node} = free.splice(k, 1)[0];
+        next[to] = node; need.splice(need.indexOf(to), 1);
+        moves.push({node, to, p: b[to], swap: node.dataset.p !== b[to]});
+        node.dataset.p = b[to];
+      };
+      if (detail && need.includes(detail.to)) {
+        const k = free.findIndex(o => o.sq === detail.from);
+        if (k >= 0 && side(free[k].node.dataset.p) === side(b[detail.to])) take(k, detail.to);
+      }
+      for (const j of need.slice()) {
+        let best = -1, dist = 99;
+        free.forEach((o, k) => {
+          if (o.node.dataset.p !== b[j]) return;
+          const d = Math.max(Math.abs(o.sq % 8 - j % 8), Math.abs((o.sq >> 3) - (j >> 3)));
+          if (d < dist) { dist = d; best = k; }
+        });
+        if (best >= 0) take(best, j);
+      }
+      st.pieces = next;
+      for (const o of free) removePiece(o.node, animate);
+      for (const j of need) {
+        const node = next[j] = makePiece(b[j], j);
+        if (animate && !reduced()) node.animate([{opacity: 0}, {opacity: 1}], {duration: 150, delay: 120, fill: 'backwards'});
+      }
+      const settle = () => { for (const m of moves) m.node.classList.remove('is-moving'); };
+      const mutate = () => {
+        for (const m of moves) {
+          place(m.node, m.to);
+          m.node.style.transform = '';
+          m.node.classList.remove('is-drag');
+          m.node.classList.add('is-moving');
+        }
+      };
+      const swaps = moves.filter(m => m.swap);
+      if (animate && !reduced() && moves.length) {
+        CM.motion.flip(moves.map(m => m.node), mutate).then(() => {
+          settle();
+          for (const m of swaps) if (st.pieces[m.to] === m.node && m.node.dataset.p === m.p) glyph(m.node, m.p);
+        });
+      } else { mutate(); settle(); for (const m of swaps) glyph(m.node, m.p); }
+    }
+
+    // ---------- highlights ----------
+    function paint() {
+      const s = M.s;
+      if (!s) return;
+      const sel = M.selected, {all, cardOnly} = CM.session.targets(), lm = M.lastMove;
+      const kingAt = s.b.indexOf(s.turn === 'White' ? 'K' : 'k');
+      const check = kingAt >= 0 && threat(s, kingAt, s.turn);
+      st.squares.forEach((b, i) => {
+        const p = s.b[i], target = all.includes(i), movable = CM.session.movable(i);
+        const t = b.classList;
+        t.toggle('is-last', !!lm && (i === lm.from || i === lm.to));
+        t.toggle('is-sel', i === sel);
+        t.toggle('is-dot', target && !p);
+        t.toggle('is-cap', target && !!p);
+        t.toggle('is-card', cardOnly.includes(i));
+        t.toggle('is-check', check && i === kingAt);
+        t.toggle('is-movable', movable);
+        t.toggle('is-target', target);
+        const label = `${square(i)}, ${p ? `${side(p)} ${NAMES[p.toLowerCase()]}` : 'empty'}` +
+          (i === sel ? ', selected' : '') + (target ? (cardOnly.includes(i) ? ', card move destination' : ', legal destination') : '');
+        if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
+      });
+      st.pieces.forEach((node, i) => { if (node) node.classList.toggle('is-sel', i === sel); });
+      el.table.classList.toggle('is-play', M.phase === 'play');
+      el.table.classList.toggle('is-over', M.phase === 'over');
+      hoverAt(st.hover);
+    }
+    function hoverAt(i) {
+      const prev = st.hover;
+      if (prev >= 0 && st.pieces[prev]) st.pieces[prev].classList.remove('is-hover');
+      st.hover = i;
+      if (i >= 0 && fine.matches && st.pieces[i] && st.squares[i].classList.contains('is-movable') && !st.drag) st.pieces[i].classList.add('is-hover');
+    }
+
+    // ---------- bars, clocks ----------
+    const seatAt = pos => pos === 'bottom' ? st.view.seat : enemy(st.view.seat);
+    function clock(pos) {
+      const B = st.bars[pos], seat = B.seat;
+      if (!seat) return;
+      const ms = M.clocks[seat] || 0, txt = fmt(ms);
+      if (B.time.textContent !== txt) B.time.textContent = txt;
+      const run = running() && CM.session.activeSeat() === seat;
+      B.bar.classList.toggle('is-running', run);
+      B.bar.classList.toggle('is-low', ms < 20000 && !!M.s);
+    }
+    function bars() {
+      const winner = M.phase === 'over' ? (describe(M.result).headline.match(/^(White|Black) wins/) || [])[1] : null;
+      for (const pos of ['top', 'bottom']) {
+        const B = st.bars[pos], seat = seatAt(pos);
+        if (B.seat !== seat) {
+          B.seat = seat;
+          B.bar.dataset.seat = seat;
+          B.name.textContent = seat;
+          B.disc.innerHTML = chessman(seat === 'White' ? 'K' : 'k');
+        }
+        const army = M.s ? CM.session.armyOf(seat) : seat;
+        const armyTxt = army && army !== seat ? `commands ${army} army` : '';
+        if (B.army.textContent !== armyTxt) B.army.textContent = armyTxt;
+        B.bar.classList.toggle('is-swapped', !!armyTxt);
+        const pts = M.scores[seat] || 0;
+        B.pts.textContent = pts ? `+${pts}` : '';
+        B.pts.setAttribute('aria-label', `${pts} points captured`);
+        B.bar.classList.toggle('is-winner', winner === seat);
+        clock(pos);
+      }
+    }
+
+    // ---------- side columns ----------
+    function counts() {
+      const top = seatAt('top'), bottom = seatAt('bottom');
+      const n = (M.hands[top] || []).length, shown = Math.min(n, FAN_MAX);
+      el.oppLabel.textContent = `${top}'s hand`;
+      el.fan.style.setProperty('--n', shown);
+      el.fan.classList.toggle('is-empty', n === 0);
+      [...el.fan.children].forEach((c, i) => c.classList.toggle('is-out', i >= shown));
+      el.oppCount.textContent = n === 1 ? '1 card' : `${n} cards`;
+      const d = (M.decks[bottom] || []).length;
+      [...el.pile.children].forEach((c, i) => c.classList.toggle('is-out', i >= Math.min(d, 3)));
+      el.pile.classList.toggle('is-empty', d === 0);
+      el.deckCount.textContent = d === 1 ? '1 card left' : `${d} cards left`;
+    }
+    function objective(animate) {
+      let kicker = 'Objective', title = 'Checkmate', text = 'Checkmate the enemy king.';
+      if (M.phase === 'over' && M.result) {
+        const r = describe(M.result);
+        kicker = 'Game over'; title = r.headline; text = r.detail ? r.detail.charAt(0).toUpperCase() + r.detail.slice(1) : '';
+      }
+      else if (M.s && M.s.mode && cards[M.s.mode]) { kicker = 'World in play'; title = cards[M.s.mode][1]; text = cards[M.s.mode][2]; }
+      const key = [kicker, title, text].join('|');
+      if (key === st.objKey) return;
+      const first = !st.objKey;
+      st.objKey = key;
+      el.objKicker.textContent = kicker; el.objTitle.textContent = title; el.objText.textContent = text;
+      el.obj.classList.toggle('is-world', kicker === 'World in play');
+      el.obj.classList.toggle('is-over', kicker === 'Game over');
+      if (!animate || first) return;
+      if (reduced()) el.obj.animate([{opacity: .4}, {opacity: 1}], {duration: 150});
+      else {
+        el.obj.animate([{transform: 'scale(1)'}, {transform: 'scale(1.06)', offset: .35}, {transform: 'scale(1)'}],
+          {duration: 520, easing: CM.motion.ease.inPlace});
+        el.obj.animate([{opacity: 0}, {opacity: 1, offset: .3}, {opacity: 0}], {duration: 900, pseudoElement: '::after'});
+      }
+    }
+    function format() {
+      const f = formats[M.format] || formats.Blitz;
+      el.format.textContent = `${M.format || 'Blitz'} · ${f[0] / 60} + ${f[1]}`;
+    }
+    function movesList() {
+      const rows = st.history.slice(-6);
+      el.moves.toggleAttribute('data-empty', rows.length === 0);
+      moveRows.forEach((r, i) => {
+        const h = rows[i];
+        r.li.hidden = !h;
+        if (!h) return;
+        r.n.textContent = h.n; r.t.textContent = h.text;
+        r.li.dataset.army = h.army;
+        r.li.classList.toggle('has-card', h.card);
+        r.li.classList.toggle('is-latest', i === rows.length - 1);
+      });
+    }
+    function record(d) {
+      if (d.army === 'White') st.full++;
+      const n = Math.max(1, st.full);
+      const p = (d.piece || '').toLowerCase();
+      const text = `${LETTER[p] || ''}${square(d.from)}${d.captured && d.outcome !== 'defended' ? '×' : '–'}${square(d.to)}${d.promo ? '=' + d.promo.toUpperCase() : ''}`;
+      st.history.push({n: d.army === 'White' ? `${n}.` : `${n}…`, army: d.army, text, card: !!d.card});
+      movesList();
+    }
+    function showPlayed(animate) {
+      const id = st.playedId, face = el.playedFace;
+      el.played.classList.toggle('has-card', !!id);
+      el.playedBox.classList.toggle('is-shown', !!id);
+      if (!id) { face.replaceChildren(); return; }
+      if (face.dataset.id !== id || !face.firstChild) { face.innerHTML = CM.card(id, {variant: 'compact'}); face.dataset.id = id; }
+      face.getAnimations().forEach(a => a.cancel());
+      if (animate) face.animate(reduced() ? [{opacity: 0}, {opacity: 1}] : [{opacity: 0, transform: 'translateY(8px) scale(.96)'}, {opacity: 1, transform: 'none'}],
+        {duration: reduced() ? 150 : 320, easing: CM.motion.ease.enter});
+    }
+    function hidePlayed(now) {
+      const face = el.playedFace;
+      if (!face.firstChild) return;
+      if (now) { face.getAnimations().forEach(a => a.cancel()); face.replaceChildren(); delete face.dataset.id; return; }
+      face.animate([{opacity: 1}, {opacity: 0}], {duration: 180, easing: CM.motion.ease.exit, fill: 'forwards'});
+    }
+    function status() {
+      let t = '';
+      if (M.phase === 'over') { const r = describe(M.result); t = `${r.headline}${r.detail ? ', ' + r.detail : ''}.`; }
+      else if (M.s && M.phase === 'play') t = `${CM.session.activeSeat()} to move with the ${M.s.turn} army.`;
+      if (el.status.textContent !== t) el.status.textContent = t;
+    }
+    // Orientation follows the active army; only changes when hidden (handoff) or on start.
+    function adoptView() {
+      if (!M.s) return;
+      const army = M.s.turn, seat = CM.session.activeSeat() || army;
+      const changed = army !== st.view.army;
+      st.view = {army, seat};
+      if (changed) {
+        orient();
+        st.roving = fromCell(7, 0);
+        st.squares.forEach((b, i) => { b.tabIndex = i === st.roving ? 0 : -1; });
+      }
+      bars(); counts();
+    }
+
+    // ---------- input ----------
+    const sqOf = t => { const b = t && t.closest && t.closest('[data-sq]'); return b && el.board.contains(b) ? Number(b.dataset.sq) : -1; };
+    el.board.addEventListener('click', e => {
+      if (st.swallow) { st.swallow = false; return; }
+      const i = sqOf(e.target);
+      if (i < 0) return;
+      setRoving(i, false);
+      CM.session.select(i);
+    });
+    function setRoving(i, focus) {
+      if (st.roving !== i) { st.squares[st.roving].tabIndex = -1; st.roving = i; st.squares[i].tabIndex = 0; }
+      if (focus) st.squares[i].focus({preventScroll: true});
+    }
+    // Escape cancels a drag, else deselects the selected piece (only when no dialog is open).
+    function onEscape(e) {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const dlg = document.getElementById('dialog');
+      if (dlg && dlg.open) return;
+      if (st.drag) { e.preventDefault(); cancelDrag(); return; }
+      if (M.phase === 'play' && M.selected >= 0) { e.preventDefault(); CM.session.select(M.selected); }
+    }
+    document.addEventListener('keydown', onEscape);
+    st.offs.push(() => document.removeEventListener('keydown', onEscape));
+    el.board.addEventListener('keydown', e => {
+      const i = sqOf(e.target);
+      const d = {ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1]}[e.key];
+      if (i < 0 || !d) return;
+      e.preventDefault();
+      const {r, c} = cell(i);
+      const nr = Math.min(7, Math.max(0, r + d[0])), nc = Math.min(7, Math.max(0, c + d[1]));
+      setRoving(fromCell(nr, nc), true);
+    });
+    el.board.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || M.phase !== 'play' || st.drag) return;
+      const i = sqOf(e.target);
+      if (i < 0 || !st.pieces[i] || !CM.session.movable(i)) return;
+      st.drag = {from: i, x: e.clientX, y: e.clientY, id: e.pointerId, on: false};
+    });
+    el.board.addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse' && !st.drag) { const i = sqOf(e.target); if (i !== st.hover) hoverAt(i); }
+      const d = st.drag;
+      if (!d || e.pointerId !== d.id) return;
+      const dx = e.clientX - d.x, dy = e.clientY - d.y;
+      if (!d.on) {
+        if (Math.hypot(dx, dy) < 3) return;
+        d.on = true;
+        try { el.board.setPointerCapture(e.pointerId); } catch {}
+        if (M.selected !== d.from) CM.session.select(d.from);
+        hoverAt(-1);
+        if (st.pieces[d.from]) st.pieces[d.from].classList.add('is-drag');
+      }
+      const node = st.pieces[d.from];
+      if (node && M.phase === 'play') node.style.transform = `translate(${dx}px, ${dy}px)`;
+    });
+    // Snap the dragged piece home (animated unless reduced motion) and forget the drag.
+    function snapHome(node) {
+      if (!node) return;
+      if (node.isConnected && node.style.transform) {
+        const from = node.style.transform;
+        node.style.transform = '';
+        if (!reduced()) node.animate([{transform: from}, {transform: 'none'}], {duration: 120, easing: CM.motion.ease.inPlace});
+      }
+      node.classList.remove('is-drag');
+    }
+    function cancelDrag() {
+      const d = st.drag;
+      st.drag = null;
+      if (!d) return;
+      try { if (el.board.hasPointerCapture(d.id)) el.board.releasePointerCapture(d.id); } catch {}
+      if (d.on) { st.swallow = true; later(() => { st.swallow = false; }, 0); }
+      for (const node of el.piecesBox.querySelectorAll('.pc.is-drag')) snapHome(node);
+    }
+    function endDrag(e, cancel) {
+      const d = st.drag;
+      if (!d || e.pointerId !== d.id) return;
+      if (cancel || !d.on) { cancelDrag(); return; }
+      st.drag = null;
+      st.swallow = true;
+      later(() => { st.swallow = false; }, 0);
+      const node = st.pieces[d.from];
+      const to = sqAt(e.clientX, e.clientY);
+      if (to >= 0 && to !== d.from && M.phase === 'play' && M.selected === d.from && CM.session.targets().all.includes(to)) CM.session.select(to);
+      snapHome(node);
+    }
+    el.board.addEventListener('pointerup', e => endDrag(e, false));
+    el.board.addEventListener('pointercancel', e => endDrag(e, true));
+    el.board.addEventListener('lostpointercapture', e => { if (st.drag && e.pointerId === st.drag.id) cancelDrag(); });
+    el.board.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !st.drag) hoverAt(-1); });
+
+    // The menu button also carries data-resign: Resign lives in the pause menu it opens.
+    q('[data-menu]').addEventListener('click', () => {
+      if (CM.moments && typeof CM.moments.pause === 'function') { CM.moments.pause(); return; }
+      CM.shell.dialog({title: 'Paused', dismissible: true, actions: [
+        {label: 'Resume', kind: 'primary'},
+        {label: 'Resign', kind: 'danger', onClick: () => { CM.session.resign(); }},
+        {label: 'Quit to title', kind: 'quiet', onClick: () => { CM.session.quit(); CM.shell.go('title'); }}
+      ]});
+    });
+
+    // ---------- bus ----------
+    function reset() {
+      cancelDrag();
+      clearTimers();
+      st.covered = false;
+      st.history = []; st.full = 0; st.playedId = null; st.objKey = '';
+      hidePlayed(true); showPlayed(false);
+      st.pieces.forEach(node => { if (node) node.remove(); });
+      st.pieces = new Array(64).fill(null);
+      adoptView(); reconcile(null, false);
+      format(); objective(false); movesList(); paint(); status();
+    }
+    const on = (name, fn) => st.offs.push(CM.bus.on(name, fn));
+    on('start', reset);
+    on('select', () => { paint(); });
+    on('arm', () => { paint(); });
+    on('promote', () => { paint(); bars(); });
+    on('clock', d => {
+      const pos = d && d.seat === st.bars.top.seat ? 'top' : d && d.seat === st.bars.bottom.seat ? 'bottom' : null;
+      if (pos) clock(pos); else { clock('top'); clock('bottom'); }
+    });
+    on('move', d => {
+      reconcile(d, true);
+      record(d);
+      if (st.playedId || d.card) hidePlayed(false);
+      if (d.card) st.playedId = d.card;
+      paint(); bars(); counts(); status();
+      // Reduced motion still waits 150 ms so the played card's fade can show.
+      later(() => CM.session.settle(), reduced() ? 150 : d.card ? 480 : 260);
+    });
+    on('world', () => objective(true));
+    on('draw', counts);
+    on('duel', () => { paint(); bars(); });
+    on('handoff', () => {
+      hidePlayed(true);
+      paint(); bars(); status();
+      if (st.covered) { adoptView(); paint(); }
+    });
+    // Moments emits 'cover' when an opaque layer fully covers the table and when it has gone.
+    // The board flips only while covered; otherwise the flip happens on 'reveal' (curtain still up).
+    on('cover', d => {
+      st.covered = !!(d && d.covered);
+      if (st.covered && M.phase === 'handoff') { adoptView(); paint(); }
+    });
+    on('reveal', () => {
+      adoptView(); reconcile(null, false); paint(); objective(true); status();
+      showPlayed(true);
+    });
+    on('over', () => {
+      paint(); bars(); objective(true); status();
+      showPlayed(true);
+    });
+
+    // ---------- hooks ----------
+    ui = {el, st};
+    orient();
+    st.roving = fromCell(7, 0);
+    st.squares[st.roving].tabIndex = 0;
+    st.hand = CM.hand && CM.hand.mount ? CM.hand.mount(el.hand) : null;
+    if (M.s) {
+      adoptView(); reconcile(null, false);
+      format(); objective(false); movesList(); paint(); status();
+      if (M.phase === 'play' || M.phase === 'over') { if (M.lastMove && M.lastMove.card) { st.playedId = M.lastMove.card; showPlayed(false); } }
+    }
+    st.cleanup = clearTimers;
+    if (document.documentElement.classList.contains('is-portrait') && matchMedia('(pointer: coarse)').matches && !rotateHinted) {
+      rotateHinted = true;
+      later(() => CM.shell.toast('Rotate for a bigger table'), 600);
+    }
   }
-  CM.screens.table = {
-    mount,
-    unmount() { offs.forEach(f => f()); offs = []; if (hand) hand.unmount(); hand = null; }
+
+  function unmount() {
+    if (!ui) return;
+    const {st} = ui;
+    st.offs.forEach(off => off());
+    st.offs = [];
+    st.cleanup();
+    if (st.hand && st.hand.unmount) { try { st.hand.unmount(); } catch (e) { CM.report && CM.report(e); } }
+    st.hand = null;
+    ui = null;
+  }
+
+  CM.screens.table = {mount, unmount};
+  CM.table = {
+    squareRect: sq => ui && ui.st.squares[sq] ? ui.st.squares[sq].getBoundingClientRect() : null,
+    boardRect: () => ui ? ui.el.board.getBoundingClientRect() : null,
+    handHost: () => ui ? ui.el.hand : null
   };
 })();

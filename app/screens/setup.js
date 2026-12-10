@@ -1,30 +1,152 @@
 'use strict';
-// PLACEHOLDER — owned by writer A (setup). Plain but usable.
+// Match setup (writer A). One screen, no dialogs: mode, time control, table rules (+ Chaos worlds
+// for House Rules), both seats' decks and Start. DOM is built once at mount; settings and deck
+// changes (bus 'settings' / 'deck') only update attributes, classes and text.
 (function () {
-  let offs = [];
-  function paint(root) {
-    const S = CM.settings, seg = (key, values) => `<div class="segmented" role="group" aria-label="${key}">${values.map(v =>
-      `<button type="button" data-${key}="${v}" aria-pressed="${S[key] === v}">${v}${key === 'format' ? ` · ${formats[v][2]}` : ''}</button>`).join('')}</div>`;
-    const ready = ['White', 'Black'].every(CM.decks.ready);
-    root.innerHTML = `<div style="display:grid;gap:16px;max-width:640px;margin:auto;padding:24px">
-      <h1>Pass &amp; Play</h1>
-      ${seg('format', S.formats)}
-      ${seg('preset', S.presets)}
-      ${S.preset === 'House Rules' ? `<fieldset><legend>Chaos worlds</legend>${S.chaos.map(id =>
-        `<label style="margin-right:12px"><input type="checkbox" data-world="${id}" ${S.worlds.includes(id) ? 'checked' : ''}> ${cards[id][1]}</label>`).join('')}</fieldset>` : ''}
-      ${['White', 'Black'].map(seat => `<p>${seat} deck: ${CM.decks.get(seat).length} / ${CM.decks.size()} <button class="btn btn--quiet" data-edit="${seat}">Edit</button></p>`).join('')}
-      <div><button class="btn btn--quiet" data-back>Back</button> <button class="btn btn--primary" data-start ${ready ? '' : 'disabled'}>Start</button></div></div>`;
-    root.querySelectorAll('[data-format]').forEach(b => b.onclick = () => S.set({format: b.dataset.format}));
-    root.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => S.set({preset: b.dataset.preset}));
-    root.querySelectorAll('[data-world]').forEach(b => b.onchange = () => S.set({worlds: [...root.querySelectorAll('[data-world]:checked')].map(x => x.dataset.world)}));
-    root.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => CM.shell.go('collection', {seat: b.dataset.edit, back: 'setup'}));
-    root.querySelector('[data-back]').onclick = () => CM.shell.go('title');
-    root.querySelector('[data-start]').onclick = () => {
-      if (CM.session.start()) CM.shell.go('table'); else CM.shell.toast('Fill both decks before starting.');
-    };
+  const SEATS = ['White', 'Black'];
+  const PRESET_TEXT = {
+    'Standard': 'The full card pool, all three Chaos worlds included.',
+    'Quiet Table': 'Normal, Rare and Epic cards only. No Chaos worlds.',
+    'House Rules': 'Every card, but only the Chaos worlds you switch on.'
+  };
+  const ARROW = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
+  const LOCK = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0z"/></svg>';
+  const CHECK = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const GLOBE = '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="24" cy="24" r="16"/><path d="M8 24h32M24 8c-6 5-6 27 0 32M24 8c6 5 6 27 0 32"/></svg>';
+  const piece = p => typeof chessman === 'function' ? chessman(p) : '';
+  const clockLabel = f => `${formats[f][0] / 60}+${formats[f][1]}`;
+  let offs = [], starting = false; // starting: Start was pressed; ignore further presses
+
+  function build() {
+    const S = CM.settings;
+    const el = document.createElement('div');
+    el.className = 'setup';
+    el.innerHTML = '<div class="setup__inner">' +
+      '<header class="setup__head">' +
+        `<button type="button" class="btn btn--quiet btn--icon setup__back" data-back aria-label="Back to title">${ARROW}</button>` +
+        '<h1 class="setup__title">New match</h1>' +
+      '</header>' +
+      '<div class="setup__body">' +
+        '<div class="setup__options">' +
+          '<section class="setup__section" aria-labelledby="setup-mode-label">' +
+            '<h2 class="setup__label" id="setup-mode-label">Mode</h2>' +
+            '<div class="setup__modes">' +
+              `<button type="button" class="mode-tile is-selected" aria-pressed="true" data-mode="pass">` +
+                `<span class="mode-tile__icon mode-tile__icon--pair">${piece('K')}${piece('k')}</span>` +
+                '<span class="mode-tile__text"><span class="mode-tile__name">Pass &amp; Play</span><span class="mode-tile__sub">2 players · one device</span></span>' +
+                `<span class="mode-tile__badge mode-tile__badge--on">${CHECK}</span></button>` +
+              `<button type="button" class="mode-tile is-locked" disabled data-mode="online" aria-label="Online, coming soon">` +
+                `<span class="mode-tile__icon">${GLOBE}</span>` +
+                '<span class="mode-tile__text"><span class="mode-tile__name">Online</span><span class="mode-tile__sub">Room codes</span></span>' +
+                `<span class="mode-tile__badge mode-tile__badge--soon">${LOCK}Soon</span></button>` +
+              `<button type="button" class="mode-tile is-locked" disabled data-mode="solo" aria-label="Solo, coming soon">` +
+                `<span class="mode-tile__icon">${piece('N')}</span>` +
+                '<span class="mode-tile__text"><span class="mode-tile__name">Solo</span><span class="mode-tile__sub">1 player · practice</span></span>' +
+                `<span class="mode-tile__badge mode-tile__badge--soon">${LOCK}Soon</span></button>` +
+            '</div>' +
+          '</section>' +
+          '<section class="setup__section" aria-labelledby="setup-time-label">' +
+            '<h2 class="setup__label" id="setup-time-label">Time control</h2>' +
+            '<div class="segmented setup__seg" role="group" aria-labelledby="setup-time-label">' +
+              S.formats.map(f => `<button type="button" data-format="${f}" aria-pressed="false">` +
+                `<span class="setup__seg-main">${f} <b>${clockLabel(f)}</b></span><span class="setup__seg-sub">${formats[f][2]}-card decks</span></button>`).join('') +
+            '</div>' +
+          '</section>' +
+          '<section class="setup__section" aria-labelledby="setup-rules-label">' +
+            '<h2 class="setup__label" id="setup-rules-label">Table rules</h2>' +
+            '<div class="segmented setup__seg setup__seg--rules" role="group" aria-labelledby="setup-rules-label">' +
+              S.presets.map(p => `<button type="button" data-preset="${p}" aria-pressed="false"><span class="setup__seg-main">${p}</span></button>`).join('') +
+            '</div>' +
+            '<p class="setup__desc" data-preset-text></p>' +
+            '<div class="setup__worlds" data-worlds role="group" aria-labelledby="setup-worlds-label">' +
+              '<span class="setup__worlds-label" id="setup-worlds-label">Chaos worlds</span>' +
+              S.chaos.map(id => `<button type="button" class="chip setup__world" data-world="${id}" aria-pressed="false">` +
+                `<span class="setup__world-gem" aria-hidden="true"></span>${CM.esc(cards[id][1])}</button>`).join('') +
+            '</div>' +
+          '</section>' +
+        '</div>' +
+        '<section class="setup__decks" aria-labelledby="setup-decks-label">' +
+          '<h2 class="setup__label" id="setup-decks-label">Decks</h2>' +
+          SEATS.map(seat =>
+            `<div class="deck-slot" data-seat="${seat}">` +
+              `<span class="deck-slot__pile" aria-hidden="true">${CM.cardBack()}${CM.cardBack()}</span>` +
+              '<span class="deck-slot__info">' +
+                `<span class="deck-slot__seat"><span class="deck-slot__piece">${piece(seat === 'White' ? 'K' : 'k')}</span>${seat}</span>` +
+                '<span class="deck-slot__count tabular"><b data-count></b> / <span data-size></span></span>' +
+                '<span class="deck-slot__status" data-status></span>' +
+              '</span>' +
+              `<button type="button" class="btn btn--quiet deck-slot__edit" data-edit="${seat}" aria-label="Edit ${seat} deck">Edit deck</button>` +
+            '</div>').join('') +
+        '</section>' +
+        '<div class="setup__foot">' +
+          '<p class="setup__reason" id="setup-reason" data-reason aria-live="polite"></p>' +
+          '<button type="button" class="btn btn--primary btn--large setup__start" data-start aria-describedby="setup-reason">Start match</button>' +
+        '</div>' +
+      '</div></div>';
+    return el;
   }
+
+  function shortBy(seat) { return CM.decks.size() - CM.decks.get(seat).length; }
+  const cardsWord = n => n === 1 ? '1 card' : n + ' cards';
+
+  function update(el) {
+    const S = CM.settings;
+    for (const b of el.querySelectorAll('[data-format]')) b.setAttribute('aria-pressed', String(b.dataset.format === S.format));
+    for (const b of el.querySelectorAll('[data-preset]')) b.setAttribute('aria-pressed', String(b.dataset.preset === S.preset));
+    el.querySelector('[data-preset-text]').textContent = PRESET_TEXT[S.preset] || '';
+    const house = S.preset === 'House Rules';
+    el.querySelector('[data-worlds]').hidden = !house;
+    for (const b of el.querySelectorAll('[data-world]')) b.setAttribute('aria-pressed', String(S.worlds.includes(b.dataset.world)));
+
+    const size = CM.decks.size(), short = [];
+    for (const seat of SEATS) {
+      const slot = el.querySelector(`.deck-slot[data-seat="${seat}"]`);
+      const n = CM.decks.get(seat).length, missing = size - n;
+      slot.classList.toggle('is-ready', missing <= 0);
+      slot.classList.toggle('is-short', missing > 0);
+      slot.querySelector('[data-count]').textContent = n;
+      slot.querySelector('[data-size]').textContent = size;
+      slot.querySelector('[data-status]').textContent = missing > 0 ? `Incomplete — ${cardsWord(missing)} short` : 'Ready';
+      if (missing > 0) short.push(seat);
+    }
+    const start = el.querySelector('[data-start]');
+    start.disabled = starting || short.length > 0;
+    el.querySelector('[data-reason]').textContent = !short.length ? ''
+      : short.length === 2 ? 'Both decks need more cards.'
+      : `${short[0]}'s deck is ${cardsWord(shortBy(short[0]))} short.`;
+  }
+
   CM.screens.setup = {
-    mount(root) { paint(root); offs = ['settings', 'deck'].map(n => CM.bus.on(n, () => paint(root))); },
+    mount(root) {
+      starting = false;
+      const el = build();
+      root.append(el);
+      const S = CM.settings;
+      el.querySelector('[data-back]').addEventListener('click', () => CM.shell.go('title'));
+      el.querySelectorAll('[data-format]').forEach(b => b.addEventListener('click', () => S.set({format: b.dataset.format})));
+      el.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => S.set({preset: b.dataset.preset})));
+      el.querySelectorAll('[data-world]').forEach(b => b.addEventListener('click', () => {
+        const id = b.dataset.world, on = S.worlds.includes(id);
+        if (on && S.worlds.length === 1) { CM.shell.toast('Keep at least one Chaos world on.'); return; }
+        S.set({worlds: on ? S.worlds.filter(w => w !== id) : [...S.worlds, id]});
+      }));
+      el.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => CM.shell.go('collection', {seat: b.dataset.edit, back: 'setup'})));
+      const start = el.querySelector('[data-start]');
+      start.addEventListener('click', () => {
+        if (starting) return;
+        starting = true; start.disabled = true; // a double-click must not start two matches
+        if (CM.session.start()) { CM.shell.go('table'); return; }
+        starting = false; update(el);
+        CM.shell.toast('Both decks must be full to start.');
+      });
+      el.addEventListener('keydown', e => { // Escape goes back, unless a dialog or a toast owns it
+        if (e.key === 'Escape' && !document.getElementById('dialog').open) { e.preventDefault(); CM.shell.go('title'); }
+      });
+      offs = ['settings', 'deck'].map(n => CM.bus.on(n, () => update(el)));
+      update(el);
+      const pressed = el.querySelector('[data-start]:not(:disabled)') || el.querySelector('[data-back]');
+      pressed.focus({preventScroll: true});
+    },
     unmount() { offs.forEach(f => f()); offs = []; }
   };
 })();

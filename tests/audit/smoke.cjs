@@ -20,7 +20,8 @@ function privacyLeaks() {
     for (const n of el.querySelectorAll('[aria-label],[title]')) text += ' ' + (n.getAttribute('aria-label') || '') + ' ' + (n.getAttribute('title') || '');
   }
   if (played) text = text.split(played).join(' ');
-  const faces = document.querySelectorAll('.cm-card:not(.cm-card--back), .cm-face, [data-card]').length;
+  // The played card (still finishing its fade in .hand-fly) is public, like its name.
+  const faces = [...document.querySelectorAll('.cm-card:not(.cm-card--back), .cm-face, [data-card]')].filter(n => !n.closest('.hand-fly')).length;
   const names = [...new Set([...M.hands.White, ...M.hands.Black])].map(id => cards[id][1]).filter(n => text.includes(n));
   return faces ? [faces + ' card faces', ...names] : names;
 }
@@ -56,7 +57,7 @@ async function playOpening() {
     }
     ok(await page.eval('CM.match.s.b[36] === "P" && CM.match.s.b[28] === "p" && CM.match.s.turn === "White"'), 'e4 e5 on the board');
     ok(await page.eval('window.__e2 === document.querySelector("[data-sq=\'52\']")'), 'square nodes keep identity');
-    ok(await page.eval('document.querySelectorAll("#screen .cm-card").length === CM.match.hands.White.length'), 'White hand shown after reveal');
+    ok(await page.eval('document.querySelectorAll("#screen .hand .cm-card:not(.cm-card--back)").length === CM.match.hands.White.length'), 'White hand shown after reveal');
     // Dismissible dialog: Escape closes it and focus returns to the opener.
     await page.eval('document.querySelector("[data-resign]").focus()');
     await page.key('Enter');

@@ -1,55 +1,700 @@
 'use strict';
-// PLACEHOLDER — owned by writer D (moments). A layer, not a routed screen:
-// CM.layers.moments = {mount(overlayRoot), unmount()} — mounted once by CM.shell.boot().
-// Plain dialogs for handoff/reveal, duel, promotion, game over, world change.
+// Moments layer (writer D). CM.layers.moments = {mount(overlayRoot), unmount()} is mounted once by
+// CM.shell.boot(); CM.moments = {pause(), howToPlay(options), describe(result)} is public.
+// describe(result) → {headline:'White wins'|'Draw'|'Game over', detail:'by checkmate'|'on time'|
+// 'by resignation'|'<world card name>'|'by stalemate', army:'Black'|null}; army is set only when the
+// winning seat commanded the other army (Borrow/Treaty).
+// Owns: handoff curtain (CM.shell.dialog, class mo-curtain), world banner (#overlay), duel
+// (dialog, class mo-duel), promotion strip (#overlay, anchored to CM.table.squareRect(to) or centred),
+// game over, pause menu and how-to-play dialogs.
+// Cover signal: emits bus 'cover' {covered:true, kind:'curtain'|'duel'} once the opaque layer fully
+// covers the table and {covered:false, kind} once it has completely gone. Duel → curtain is a swap
+// on the same dialog: 'cover' duel false and curtain true are emitted back to back in one task.
+// Timing: the curtain starts rising 180 ms after 'handoff' (the hand has dropped by then) and waits
+// for a running world banner. A duel stays up after its result (Continue shows "Resolving…" while
+// the move settles) until 'handoff' (swap straight to the curtain) or 'over'.
+// Input: every duel view ignores clicks for 300 ms after it appears; held Enter/Space repeats are
+// swallowed while the curtain or duel is up.
+// Privacy: nothing here renders a card face; the curtain shows only card backs, the public move
+// summary (the played card's name is public) and the die. The first duel pick is never written to the DOM.
+// Motion: curtain rise/fall are CSS transform transitions (moments.css); everything else is WAAPI on
+// transform/opacity and is skipped (or opacity-only) under CM.motion.reduced().
 (function () {
-  let offs = [], open = null;
-  const show = options => { open = CM.shell.dialog(options); return open; };
-  const pieceNames = {q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight'};
-  const gestures = ['Strike', 'Guard', 'Feint'];
-  function summary(m) {
-    return [`${m.seat} seat moved the ${m.army} army: ${square(m.from)} → ${square(m.to)}`,
-      m.card && cards[m.card][1], m.outcome, m.gain ? `+${m.gain} pts` : '',
-      m.dealt ? `${m.seat} drew one card` : 'Deck empty', m.rollText].filter(Boolean).join(' · ');
+  const PIECE = {p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King'};
+  const GESTURES = [
+    {name: 'Strike', rule: 'beats Feint', icon: '<path d="M44 6h14v14L28 50l-6-6Z"/><path d="m14 40 10 10M10 54l8-8M17 37l10 10"/>'},
+    {name: 'Guard', rule: 'beats Strike', icon: '<path d="M32 6 52 13v15c0 13-8 23-20 30C20 51 12 41 12 28V13Z"/><path d="M32 14v36M20 26h24"/>'},
+    {name: 'Feint', rule: 'beats Guard', icon: '<path d="M12 44c0-16 10-26 24-26h8"/><path d="m38 10 10 8-10 8"/><path d="M52 22c0 16-10 26-24 26h-8"/><path d="m26 56-10-8 10-8"/>'}
+  ];
+  const PIPS = {1: [5], 2: [3, 7], 3: [3, 5, 7], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9]};
+  // Rotation that brings each face to the front (cube faces: 1 front, 6 back, 3 right, 4 left, 2 top, 5 bottom).
+  const FACE_TURN = {1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180]};
+
+  let root = null, offs = [], gen = 0;
+  const timers = new Set();
+  let curtain = null, duel = null, banner = null, promo = null, dlg = null;
+  let queue = [];
+
+  const reduced = () => CM.motion.reduced();
+  const ease = () => CM.motion.ease;
+  function h(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
   }
-  function choose(d) {
-    show({title: `${d.seat} seat, choose.`, dismissible: false,
-      body: `<p>Trial by Combat. Stamina: attacker ${d.h[0]} / defender ${d.h[1]}. Guard beats Strike; Feint beats Guard; Strike beats Feint. Ties drain both; the defender holds a double knockout.</p>`,
-      actions: gestures.map((g, i) => ({label: g, kind: 'quiet', onClick: () => { CM.session.duelChoose(i, d.seat); }}))});
+  function button(cls, text, onClick) {
+    const b = h('button', cls, text);
+    b.type = 'button';
+    if (onClick) b.addEventListener('click', onClick);
+    return b;
+  }
+  function later(fn, ms) {
+    const t = setTimeout(() => { timers.delete(t); fn(); }, ms);
+    timers.add(t);
+    return t;
+  }
+  const svg = (inner, cls) => `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true" focusable="false">${inner}</svg>`;
+  const cardName = id => (cards[id] ? cards[id][1] : '');
+  const army = seat => CM.session.armyOf(seat) || seat;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  // Cover state per layer; 'cover' is emitted only on a change.
+  const covering = {curtain: false, duel: false};
+  function cover(kind, on) {
+    if (covering[kind] === on) return;
+    covering[kind] = on;
+    CM.bus.emit('cover', {covered: on, kind});
+  }
+  const LOCK_MS = 300;
+  const locked = D => performance.now() < D.lockUntil;
+  function onRepeat(e) {
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ') && (curtain || duel)) { e.preventDefault(); e.stopPropagation(); }
+  }
+
+  // A running world sweep holds back the curtain and game over.
+  const blocked = () => !!(banner && banner.sweeping);
+  function whenFree(fn) { if (blocked()) queue.push(fn); else fn(); }
+  function flush() { while (queue.length && !blocked()) queue.shift()(); }
+
+  function openDialog(options) {
+    const handle = CM.shell.dialog(options);
+    dlg = handle;
+    handle.closed.then(() => { if (dlg === handle) dlg = null; });
+    return handle;
+  }
+
+  // ---------------------------------------------------------------- handoff curtain
+  function summary(m) {
+    if (!m || m.from == null) return '';
+    const who = m.seat + (m.army && m.army !== m.seat ? ` (${m.army} army)` : '');
+    return `${who} played ${square(m.from)} → ${square(m.to)}${m.card ? ` with ${cardName(m.card)}` : ''}.`;
+  }
+  function details(m) {
+    const out = [];
+    if (m.outcome === 'capture won') out.push('Won the duel');
+    if (m.outcome === 'defended') out.push('Lost the duel; the attacker fell');
+    else if (m.captured) out.push(`Captured a ${PIECE[m.captured.toLowerCase()].toLowerCase()}`);
+    if (m.gain) out.push(`+${plural(m.gain, 'point')}`);
+    if (m.promo) out.push(`Promoted to a ${PIECE[m.promo].toLowerCase()}`);
+    if (m.bonusMs) out.push(`+${Math.round(m.bonusMs / 1000)} s banked`);
+    return out.join(' · ');
+  }
+  function dieNode(value) {
+    const wrap = h('div', 'mo-die');
+    wrap.setAttribute('role', 'img');
+    wrap.setAttribute('aria-label', `Chaos die shows ${value}`);
+    wrap.dataset.value = value;
+    const burst = h('div', 'mo-die__burst');
+    const cube = h('div', 'mo-die__cube');
+    for (let f = 1; f <= 6; f++) {
+      const face = h('div', `mo-die__face mo-die__face--${f}`);
+      for (let i = 1; i <= 9; i++) {
+        const pip = h('span', 'mo-die__pip');
+        if (PIPS[f].includes(i)) pip.classList.add('is-on');
+        face.append(pip);
+      }
+      cube.append(face);
+    }
+    const [rx, ry] = FACE_TURN[value];
+    cube.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
+    wrap.append(burst, cube);
+    return {wrap, cube, burst};
+  }
+  function buildCurtain(d) {
+    const m = d.move || {};
+    const body = h('div', 'mo-curtain__content');
+    const kicker = h('p', 'mo-kicker mo-kicker--pause', 'Clocks paused');
+    const sub = d.to !== d.army ? h('p', 'mo-curtain__sub', `You command the ${d.army} army`) : null;
+    const slip = h('div', 'mo-slip');
+    slip.append(h('p', 'mo-slip__move', summary(m)));
+    const more = details(m);
+    if (more) slip.append(h('p', 'mo-slip__more', more));
+    if (m.world) {
+      const w = h('p', 'mo-slip__world');
+      w.append(h('strong', null, `${cardName(m.world)}: `), document.createTextNode(cards[m.world][2]));
+      slip.append(w);
+    }
+    const stage = h('div', 'mo-stage');
+    const anim = [];
+    if (m.dealt) {
+      const draw = h('div', 'mo-draw');
+      const deck = h('div', 'mo-draw__deck');
+      deck.innerHTML = CM.cardBack() + CM.cardBack();
+      const slot = h('div', 'mo-draw__slot');
+      const card = h('div', 'mo-draw__card');
+      card.innerHTML = CM.cardBack();
+      slot.append(card);
+      const row = h('div', 'mo-draw__row');
+      row.append(deck, slot);
+      draw.append(row, h('p', 'mo-caption', `${m.seat} drew a card`));
+      stage.append(draw);
+      anim.push(start => flyCard(deck, card, start));
+    } else if (m.seat) {
+      stage.append(h('p', 'mo-caption mo-caption--quiet', `${m.seat}'s deck is empty`));
+    }
+    if (m.roll) {
+      const six = m.roll === 6;
+      const block = h('div', 'mo-roll' + (six ? ' is-six' : ''));
+      const die = dieNode(m.roll);
+      const caption = h('p', 'mo-caption mo-roll__text');
+      const result = h('span', six ? 'mo-roll__awake' : null, six ? 'Chaos awakens for both players' : 'The Chaos card stays dormant');
+      if (six) result.insertAdjacentHTML('afterbegin', svg('<path d="m32 4 6 18 18-6-12 15 14 11-19 1 1 19-10-16-10 16 1-19-19-1 14-11L4 16l18 6Z"/>', 'mo-roll__spark'));
+      caption.append(h('strong', null, `Chaos die: ${m.roll}`), result);
+      block.append(die.wrap, caption);
+      stage.append(block);
+      anim.push(start => tumble(die, caption, six, start + (m.dealt ? 360 : 0)));
+    }
+    const go = button('btn btn--primary btn--large mo-curtain__go', `I'm ${d.to} — reveal`);
+    // lead and info are display:contents on wide screens and become two columns on short landscape.
+    const lead = h('div', 'mo-curtain__lead'), info = h('div', 'mo-curtain__info');
+    lead.append(kicker, ...(sub ? [sub] : []), go);
+    info.append(slip, ...(stage.childNodes.length ? [stage] : []));
+    body.append(lead, info);
+    return {body, kicker, go, anim};
+  }
+  function flyCard(deck, card, delay) {
+    if (reduced()) return;
+    const a = deck.getBoundingClientRect(), b = card.getBoundingClientRect();
+    const dx = a.left - b.left, dy = a.top - b.top;
+    card.animate([
+      {transform: `translate(${dx}px, ${dy}px) rotate(-8deg)`, opacity: 1},
+      {transform: `translate(${dx * .45}px, ${dy - 28}px) rotate(-4deg) scale(1.08)`, opacity: 1, offset: .5},
+      {transform: 'none', opacity: 1}
+    ], {duration: 420, delay, easing: ease().inPlace, fill: 'backwards'});
+  }
+  function tumble(die, caption, six, delay) {
+    if (reduced()) {
+      caption.animate([{opacity: 0}, {opacity: 1}], {duration: 150, delay: 0, fill: 'backwards'});
+      return;
+    }
+    const [rx, ry] = FACE_TURN[die.wrap.dataset.value];
+    const end = `rotateX(${rx}deg) rotateY(${ry}deg)`;
+    die.cube.animate([
+      {transform: `translate3d(-70px, -46px, 0) rotateX(${rx + 540}deg) rotateY(${ry + 460}deg)`, offset: 0},
+      {transform: `translate3d(-18px, 0, 0) rotateX(${rx + 250}deg) rotateY(${ry + 200}deg)`, offset: .45},
+      {transform: `translate3d(4px, -14px, 0) rotateX(${rx + 70}deg) rotateY(${ry + 50}deg)`, offset: .68},
+      {transform: `translate3d(0, 0, 0) ${end}`, offset: .86},
+      {transform: `translate3d(0, -3px, 0) ${end}`, offset: .93},
+      {transform: `translate3d(0, 0, 0) ${end}`, offset: 1}
+    ], {duration: 880, delay, easing: 'cubic-bezier(0.25,0.6,0.35,1)', fill: 'backwards'});
+    die.wrap.animate([{opacity: 0}, {opacity: 1}], {duration: 120, delay, fill: 'backwards'});
+    caption.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 220, delay: delay + 760, easing: ease().enter, fill: 'backwards'});
+    if (six) die.burst.animate([
+      {transform: 'scale(.3)', opacity: 0}, {transform: 'scale(1)', opacity: 1, offset: .35}, {transform: 'scale(1.7)', opacity: 0}
+    ], {duration: 700, delay: delay + 740, easing: ease().enter, fill: 'backwards'});
+  }
+  // instant: the duel layer already covers the table; the curtain replaces it in the same task, settled.
+  function openCurtain(d, g, instant) {
+    if (g !== gen || CM.match.phase !== 'handoff' || curtain) return;
+    const parts = buildCurtain(d);
+    const c = curtain = {ready: false, leaving: false, handle: null};
+    c.handle = openDialog({title: `Pass to ${d.to}`, body: parts.body, actions: [], dismissible: false, className: 'mo-curtain' + (instant ? ' is-instant' : '')});
+    if (instant) cover('curtain', true);
+    const title = c.handle.element.querySelector('.cm-dialog__title');
+    if (title) parts.kicker.after(title);
+    parts.body.addEventListener('keydown', onRepeat, true);
+    parts.go.focus({preventScroll: true});
+    const settle = instant ? LOCK_MS : (reduced() ? CM.motion.dur.fade : CM.motion.dur.curtain) + 60;
+    for (const run of parts.anim) run(reduced() ? 0 : instant ? 200 : 560);
+    later(() => {
+      if (curtain !== c || c.leaving) return;
+      c.ready = true;
+      c.handle.element.classList.add('is-ready');
+      cover('curtain', true);
+    }, settle);
+    parts.go.addEventListener('click', () => {
+      if (!c.ready || c.leaving || curtain !== c) return;
+      c.leaving = true;
+      CM.session.reveal();
+      dropCurtain();
+    });
+    c.handle.closed.then(() => { if (curtain === c) curtain = null; cover('curtain', false); flush(); });
+  }
+  function dropCurtain() {
+    if (!curtain) return;
+    const c = curtain;
+    c.leaving = true;
+    c.handle.element.classList.add('is-leaving');
+    c.handle.close();
+  }
+
+  // ---------------------------------------------------------------- world banner
+  // The banner waits for the played card's flight to the board centre (hand: ≤ 400 ms) to finish.
+  function queueBanner(id) {
+    endBanner();
+    if (!cards[id]) return;
+    if (reduced()) { showBanner(id); return; }
+    const b = banner = {el: null, sweeping: true, anim: null, offKey: () => {}, pending: true};
+    later(() => { if (banner === b) { banner = null; showBanner(id); } }, 440);
+  }
+  function showBanner(id) {
+    endBanner();
+    const card = cards[id];
+    if (!card) return;
+    const el = h('div', 'mo-banner' + (reduced() ? ' is-static' : ''));
+    el.setAttribute('role', 'status');
+    const band = h('div', 'mo-banner__band');
+    const text = h('div', 'mo-banner__text');
+    text.append(h('p', 'mo-kicker mo-kicker--chaos', 'The world changes'), h('p', 'mo-banner__name', card[1]), h('p', 'mo-banner__rule', card[2]));
+    band.append(text);
+    el.append(band);
+    const rect = CM.table && CM.table.boardRect && CM.table.boardRect();
+    el.style.top = rect ? `${rect.top + rect.height / 2}px` : '50%';
+    const b = banner = {el, sweeping: !reduced(), anim: null};
+    const onKey = e => { if (e.key === 'Escape' && banner === b) { e.preventDefault(); endBanner(); } };
+    b.offKey = () => document.removeEventListener('keydown', onKey, true);
+    document.addEventListener('keydown', onKey, true);
+    if (reduced()) {
+      band.append(button('btn btn--quiet mo-banner__close', 'Dismiss', endBanner));
+    } else {
+      band.addEventListener('click', endBanner);
+      band.setAttribute('aria-label', `${card[1]}. ${card[2]} Tap to skip.`);
+    }
+    root.append(el);
+    if (!reduced()) {
+      b.anim = band.animate([
+        {transform: 'translateX(-105%)', offset: 0, easing: ease().enter},
+        {transform: 'translateX(0)', offset: .24},
+        {transform: 'translateX(0)', offset: .8, easing: ease().exit},
+        {transform: 'translateX(105%)', offset: 1}
+      ], {duration: 1600, fill: 'both'});
+      text.animate([{transform: 'translateX(-40px)'}, {transform: 'none'}], {duration: 700, easing: ease().enter});
+      b.anim.finished.then(() => { if (banner === b) endBanner(); }, () => {});
+    }
+  }
+  function endBanner() {
+    const b = banner;
+    if (!b) return;
+    banner = null;
+    b.offKey();
+    if (b.anim) b.anim.cancel();
+    if (b.el) b.el.remove();
+    flush();
+  }
+
+  // ---------------------------------------------------------------- duel
+  function fighter(side, piece) {
+    const el = h('div', `mo-fighter mo-fighter--${side}`);
+    const art = h('div', 'mo-fighter__piece');
+    art.innerHTML = chessman(piece);
+    const name = h('p', 'mo-fighter__name');
+    const role = h('p', 'mo-fighter__role', side === 'a' ? 'Attacker' : 'Defender');
+    const pips = h('div', 'mo-pips');
+    const pick = h('p', 'mo-pick');
+    el.append(art, name, role, pips, pick);
+    return {el, art, name, pips, pick, max: 0};
+  }
+  function setPips(f, now, max, animate) {
+    if (!f.max) {
+      f.max = max;
+      for (let i = 0; i < max; i++) f.pips.append(h('span', 'mo-pip'));
+      f.pips.setAttribute('role', 'img');
+    }
+    [...f.pips.children].forEach((pip, i) => {
+      const lost = i >= now;
+      if (lost && !pip.classList.contains('is-lost') && animate && !reduced()) {
+        pip.animate([{transform: 'scale(1.5)', opacity: 1}, {transform: 'scale(.8)', opacity: .35}], {duration: 420, delay: 280, easing: ease().exit, fill: 'backwards'});
+      }
+      pip.classList.toggle('is-lost', lost);
+    });
+    f.pips.setAttribute('aria-label', `Stamina ${now} of ${f.max}`);
+  }
+  function openDuel(d) {
+    const s = CM.match.s;
+    const att = (s && s.b[d.from]) || (d.army === 'White' ? 'P' : 'p');
+    const def = (s && s.b[d.to]) || (d.army === 'White' ? 'p' : 'P');
+    const body = h('div', 'mo-duel__content');
+    const head = h('div', 'mo-duel__head');
+    const round = h('p', 'mo-duel__round');
+    head.append(h('p', 'mo-kicker mo-kicker--chaos', 'Trial by Combat'), round);
+    const arena = h('div', 'mo-arena');
+    const A = fighter('a', att), B = fighter('b', def);
+    A.name.textContent = `${d.attacker} · ${PIECE[att.toLowerCase()]}`;
+    B.name.textContent = `${d.defender} · ${PIECE[def.toLowerCase()]}`;
+    const vs = h('div', 'mo-vs', 'vs');
+    arena.append(A.el, vs, B.el);
+    // Views: choose (secret pick), pass (sealed), result (round or done).
+    const choose = h('div', 'mo-view mo-view--choose');
+    const prompt = h('p', 'mo-view__title');
+    const hint = h('p', 'mo-view__hint', 'Choose in secret. Ties cost both fighters 1 stamina; the defender survives a double knockout.');
+    const grid = h('div', 'mo-gestures');
+    const gestureButtons = GESTURES.map((g, i) => {
+      const b = button('mo-gesture', null, () => {
+        if (!duel || duel.stage !== 'choose' || locked(duel)) return;
+        CM.session.duelChoose(i, duel.seat);
+      });
+      b.dataset.g = i;
+      b.innerHTML = `<span class="mo-gesture__face">${svg(GESTURES[i].icon, 'mo-gesture__icon')}<span class="mo-gesture__name">${g.name}</span><span class="mo-gesture__rule">${g.rule}</span></span>`;
+      b.setAttribute('aria-label', `${g.name}, ${g.rule}`);
+      grid.append(b);
+      return b;
+    });
+    choose.append(prompt, grid, hint);
+    const pass = h('div', 'mo-view mo-view--pass');
+    const passTitle = h('p', 'mo-view__title');
+    const passGo = button('btn btn--primary btn--large', '', () => { if (duel && duel.stage === 'sealed' && !locked(duel)) showChoose(); });
+    pass.append(h('p', 'mo-kicker', 'Choice sealed'), passTitle, h('p', 'mo-view__hint', 'Hand over the device. The first choice stays hidden.'), passGo);
+    const result = h('div', 'mo-view mo-view--result');
+    const line = h('p', 'mo-view__title mo-result__line');
+    const sub = h('p', 'mo-view__hint');
+    const next = button('btn btn--primary btn--large', '', () => {
+      if (!duel || locked(duel)) return;
+      if (duel.stage === 'round') showChoose();
+      else if (duel.stage === 'done' && duel.pending) finishDuel();
+    });
+    result.append(line, sub, next);
+    body.append(head, arena, choose, pass, result);
+    const handle = openDialog({title: 'Trial by Combat', body, actions: [], dismissible: false, className: 'mo-duel'});
+    const t = handle.element.querySelector('.cm-dialog__title');
+    if (t) t.classList.add('visually-hidden');
+    const D = duel = {handle, stage: '', seat: d.seat, d, A, B, round, prompt, gestureButtons, passTitle, passGo, line, sub, next, views: {choose, pass, result}, arena, lockUntil: 0, pending: null};
+    body.addEventListener('keydown', onRepeat, true);
+    later(() => { if (duel === D) cover('duel', true); }, (reduced() ? CM.motion.dur.fade : CM.motion.dur.screen) + 60);
+    setPips(A, d.h[0], d.h[0]);
+    setPips(B, d.h[1], d.h[1]);
+    handle.closed.then(() => { if (duel && duel.handle === handle) duel = null; cover('duel', false); flush(); });
+  }
+  function showView(name) {
+    for (const [k, v] of Object.entries(duel.views)) v.hidden = k !== name;
+    duel.lockUntil = performance.now() + LOCK_MS;
+  }
+  function showChoose() {
+    const D = duel;
+    D.stage = 'choose';
+    D.A.pick.textContent = ''; D.B.pick.textContent = '';
+    D.arena.classList.remove('is-revealed');
+    D.prompt.textContent = `${D.seat}, choose your move`;
+    D.round.textContent = `Round ${D.d.round}`;
+    showView('choose');
+    if (!reduced()) D.views.choose.animate([{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}], {duration: 240, easing: ease().enter});
+    D.gestureButtons[0].focus({preventScroll: true});
+  }
+  function roundLine(a, b, d) {
+    const A = GESTURES[a].name, B = GESTURES[b].name;
+    if (a === b) return `Both chose ${A}. Both fighters lose 1 stamina.`;
+    if (b === (a + 1) % 3) return `${B} beats ${A}. ${d.attacker}'s attacker loses 1 stamina.`;
+    return `${A} beats ${B}. ${d.defender}'s defender loses 1 stamina.`;
+  }
+  function clash(D, a, b) {
+    D.A.pick.textContent = GESTURES[a].name;
+    D.B.pick.textContent = GESTURES[b].name;
+    D.arena.classList.add('is-revealed');
+    if (reduced()) return;
+    const lunge = (el, dir) => el.animate([
+      {transform: 'none'}, {transform: `translateX(${dir * 34}px) scale(1.06)`, offset: .4}, {transform: `translateX(${dir * -6}px)`, offset: .7}, {transform: 'none'}
+    ], {duration: 520, easing: ease().inPlace});
+    lunge(D.A.art, 1); lunge(D.B.art, -1);
+    for (const p of [D.A.pick, D.B.pick]) p.animate([{opacity: 0, transform: 'scale(.6)'}, {opacity: 1, transform: 'scale(1.1)', offset: .6}, {opacity: 1, transform: 'none'}], {duration: 360, delay: 160, easing: ease().enter, fill: 'backwards'});
+  }
+  function onDuel(d) {
+    if (!duel) openDuel(d);
+    const D = duel;
+    D.d = d; D.seat = d.seat;
+    if (d.stage === 'choose') { showChoose(); return; }
+    if (d.stage === 'sealed') {
+      D.stage = 'sealed';
+      D.passTitle.textContent = `Pass to ${d.seat}`;
+      D.passGo.textContent = `I'm ${d.seat} — choose`;
+      showView('pass');
+      D.passGo.focus({preventScroll: true});
+      return;
+    }
+    const [a, b] = d.last;
+    D.stage = d.stage;
+    D.round.textContent = d.stage === 'done' ? 'Final round' : `Round ${d.round - 1}`;
+    clash(D, a, b);
+    setPips(D.A, d.h[0], D.A.max, true);
+    setPips(D.B, d.h[1], D.B.max, true);
+    if (d.stage === 'round') {
+      D.line.textContent = roundLine(a, b, d);
+      D.sub.textContent = `Stamina ${d.h[0]} – ${d.h[1]}. ${d.seat} chooses first next round.`;
+      D.next.textContent = `Round ${d.round}: pass to ${d.seat}`;
+    } else {
+      D.line.textContent = d.outcome === 'capture won'
+        ? `${d.attacker} wins the duel and takes ${square(d.to)}.`
+        : `${d.defender} holds ${square(d.to)}. The attacker falls.`;
+      D.sub.textContent = roundLine(a, b, d);
+      setContinue(D);
+      D.A.el.classList.toggle('is-down', d.outcome === 'defended');
+      D.B.el.classList.toggle('is-down', d.outcome !== 'defended');
+    }
+    showView('result');
+    D.next.focus({preventScroll: true});
+  }
+  // After the result the duel stays up until the move has settled ('handoff' or 'over' arrived).
+  function setContinue(D) {
+    const ready = !!D.pending;
+    D.next.disabled = !ready;
+    D.next.textContent = ready ? 'Continue' : 'Resolving�K';
+    if (ready && (!document.activeElement || document.activeElement === document.body || D.handle.element.contains(document.activeElement))) D.next.focus({preventScroll: true});
+  }
+  function settleDuel(kind, d, g) {
+    duel.pending = {kind, d, g};
+    if (duel.stage === 'done') setContinue(duel);
+  }
+  // Swap straight to the curtain (same dialog, already opaque) or to the game-over dialog.
+  function finishDuel() {
+    const D = duel, p = D && D.pending;
+    if (!p) return;
+    duel = null;
+    cover('duel', false);
+    if (p.kind === 'handoff') openCurtain(p.d, p.g, true);
+    else { D.handle.close(); showOver(p.d, p.g); }
+    flush();
+  }
+
+  // ---------------------------------------------------------------- promotion
+  function openPromo(d) {
+    closePromo(false);
+    const s = CM.match.s;
+    const white = s ? s.turn === 'White' : true;
+    const order = ['q', 'n', 'r', 'b'];
+    const el = h('div', 'mo-promo');
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'Promote pawn');
+    const scrim = h('div', 'mo-promo__scrim');
+    scrim.addEventListener('pointerdown', e => { e.preventDefault(); CM.session.promote(null); });
+    const strip = h('div', 'mo-promo__strip');
+    const choices = order.map(p => {
+      const b = button('mo-promo__piece', null, () => CM.session.promote(p));
+      b.dataset.piece = p;
+      b.setAttribute('aria-label', `Promote to ${PIECE[p].toLowerCase()}`);
+      b.innerHTML = chessman(white ? p.toUpperCase() : p);
+      return b;
+    });
+    const cancel = button('mo-promo__cancel', null, () => CM.session.promote(null));
+    cancel.setAttribute('aria-label', 'Cancel promotion');
+    cancel.innerHTML = svg('<path d="M20 20 44 44M44 20 20 44"/>', 'mo-promo__x');
+    strip.append(...choices, cancel);
+    el.append(scrim, strip);
+    root.append(el);
+    const items = [...choices, cancel];
+    const P = promo = {el, strip, items, to: d.to, opener: document.activeElement, up: false};
+    const place = () => {
+      const sq = CM.table && CM.table.squareRect ? CM.table.squareRect(d.to) : null;
+      const board = CM.table && CM.table.boardRect ? CM.table.boardRect() : null;
+      let size, left, top, up = false;
+      if (sq && sq.width) {
+        size = sq.width;
+        const total = size * 4 + Math.max(36, size * .5);
+        up = board ? sq.top + sq.height / 2 > board.top + board.height / 2 : sq.top > innerHeight / 2;
+        left = sq.left;
+        top = up ? sq.bottom - total : sq.top;
+        el.classList.remove('is-centred');
+      } else {
+        size = Math.max(52, Math.min(84, innerHeight / 6));
+        const total = size * 4 + Math.max(36, size * .5);
+        left = innerWidth / 2 - size / 2;
+        top = Math.max(8, innerHeight / 2 - total / 2);
+        el.classList.add('is-centred');
+      }
+      P.up = up;
+      strip.classList.toggle('is-up', up);
+      strip.style.setProperty('--sq', `${size}px`);
+      strip.style.left = `${left}px`;
+      strip.style.top = `${top}px`;
+    };
+    P.place = place;
+    place();
+    addEventListener('resize', place);
+    el.addEventListener('keydown', e => {
+      const i = items.indexOf(document.activeElement);
+      const step = k => { e.preventDefault(); items[(Math.max(0, i) + k + items.length) % items.length].focus(); };
+      if (e.key === 'Escape') { e.preventDefault(); CM.session.promote(null); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') step(P.up ? -1 : 1);
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') step(P.up ? 1 : -1);
+      else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
+      else if (e.key === 'Tab') step(e.shiftKey ? -1 : 1);
+    });
+    if (!reduced()) strip.animate([{opacity: 0, transform: `scaleY(.6)`}, {opacity: 1, transform: 'none'}], {duration: 150, easing: ease().enter});
+    else strip.animate([{opacity: 0}, {opacity: 1}], {duration: 120});
+    choices[0].focus({preventScroll: true});
+  }
+  function closePromo(restore = true) {
+    const P = promo;
+    if (!P) return;
+    promo = null;
+    removeEventListener('resize', P.place);
+    P.el.remove();
+    if (restore && P.opener && P.opener.isConnected && P.opener !== document.body) P.opener.focus({preventScroll: true});
+  }
+
+  // ---------------------------------------------------------------- game over
+  const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
+  // Result wording shared with the table (common.md "Result wording").
+  function describe(result) {
+    const r = String(result || '');
+    const m = r.match(/^(White|Black) seat wins(?: \((White|Black) army\))?\s*\u00b7?\s*(.*)$/);
+    if (m) {
+      const how = m[3].trim();
+      const world = Object.keys(cards).find(id => cards[id][0] === 5 && cards[id][1] === how);
+      const detail = how === 'time' ? 'on time' : world ? cards[world][1] : how ? `by ${how}` : '';
+      return {headline: `${m[1]} wins`, detail, army: m[2] && m[2] !== m[1] ? m[2] : null};
+    }
+    if (/^Draw/.test(r)) { const how = (r.split('\u00b7')[1] || '').trim(); return {headline: 'Draw', detail: how ? `by ${how}` : '', army: null}; }
+    return {headline: r ? 'Game over' : '', detail: '', army: null};
+  }
+  function showOver(d, g) {
+    if (g !== gen || CM.match.phase !== 'over') return;
+    const v = describe(d.result);
+    const winner = (v.headline.match(/^(White|Black) wins$/) || [])[1] || null;
+    const M = CM.match;
+    const body = h('div', 'mo-over');
+    if (winner) {
+      const crown = h('div', 'mo-over__crown');
+      crown.innerHTML = chessman(army(winner) === 'White' ? 'K' : 'k');
+      body.append(crown);
+    }
+    body.append(h('p', 'mo-over__how', cap(v.detail) + (v.army ? ` �P commanding the ${v.army} army` : '')));
+    const scores = h('div', 'mo-over__scores');
+    for (const seat of ['White', 'Black']) {
+      const tile = h('div', 'mo-score' + (seat === winner ? ' is-winner' : ''));
+      tile.append(h('span', 'mo-score__seat', seat), h('span', 'mo-score__pts tabular', String(M.scores[seat] || 0)), h('span', 'mo-score__unit', 'points'));
+      scores.append(tile);
+    }
+    body.append(scores);
+    const handle = openDialog({title: v.headline, body, dismissible: false, className: 'mo-over-dialog', actions: [
+      {label: 'Title', kind: 'quiet', onClick: () => { CM.session.quit(); CM.shell.go('title'); }},
+      {label: 'Rematch', kind: 'primary', onClick: ev => {
+        const btn = ev.currentTarget;
+        if (btn.disabled) return false;
+        btn.disabled = true;
+        if (CM.session.start()) return undefined;
+        btn.disabled = false;
+        CM.shell.toast('Both decks need to be full for a rematch. Open Collection from the title screen.');
+        return false;
+      }}
+    ]});
+    const title = handle.element.querySelector('.cm-dialog__title');
+    const how = body.querySelector('.mo-over__how');
+    if (title && how) how.before(title);
+  }
+
+  // ---------------------------------------------------------------- pause menu and how to play
+  function confirm(title, text, label, act) {
+    openDialog({title, body: `<p class="mo-confirm">${CM.esc(text)}</p>`, dismissible: true, actions: [
+      {label: 'Keep playing', kind: 'quiet'},
+      {label, kind: 'danger', onClick: act}
+    ]});
+  }
+  function pause() {
+    const M = CM.match;
+    const body = h('div', 'mo-menu');
+    const live = M.phase === 'play' || M.phase === 'promote';
+    if (live) body.append(h('p', 'mo-menu__note', `${CM.session.activeSeat()} to move. The clock keeps running.`));
+    const resume = button('btn btn--primary btn--large mo-menu__btn', 'Resume', () => dlg && dlg.close());
+    const how = button('btn btn--quiet mo-menu__btn', 'How to play', () => howToPlay({back: pause}));
+    body.append(resume, how);
+    if (CM.shell.fullscreen.supported()) {
+      const fs = button('btn btn--quiet mo-menu__btn', CM.shell.fullscreen.active() ? 'Exit fullscreen' : 'Fullscreen');
+      fs.dataset.fullscreen = '';
+      fs.setAttribute('aria-pressed', String(CM.shell.fullscreen.active()));
+      body.append(fs);
+    }
+    const resign = button('btn btn--danger mo-menu__btn', 'Resign', () => {
+      const seat = CM.session.activeSeat();
+      confirm('Resign this game?', `${seat} concedes and ${enemy(seat)} wins.`, 'Resign', () => { CM.session.resign(); });
+    });
+    resign.disabled = !live;
+    const quit = button('btn btn--quiet mo-menu__btn', 'Quit to title', () => {
+      confirm('Quit to title?', 'This match ends without a result.', 'Quit', () => { CM.session.quit(); CM.shell.go('title'); });
+    });
+    body.append(resign, quit);
+    return openDialog({title: 'Menu', body, actions: [], dismissible: true, className: 'mo-menu-dialog'});
+  }
+  const HOW = [
+    {title: 'Move and draw', text: 'Each turn, make one chess move. You then draw a card and pass the device. Clocks, hands and points belong to each player; captures score their chess value.',
+      art: '<rect x="6" y="10" width="40" height="40" rx="3" fill="#ebecd0"/><path d="M6 20h10v10H6zM26 20h10v10H26zM16 30h10v10H16zM36 30h10v10H36zM16 10h10v10H16zM36 10h10v10H36zM6 40h10v10H6zM26 40h10v10H26z" fill="#739552"/><path d="M21 44V24" stroke="#1b2420" stroke-width="3" stroke-linecap="round"/><path d="m15 29 6-7 6 7" fill="none" stroke="#1b2420" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="44" y="22" width="16" height="22" rx="3" fill="#17382b" stroke="#f4c14f" stroke-width="2" transform="rotate(10 52 33)"/>'},
+    {title: 'Play a card before moving', text: 'Pick a card, then move. Its rule bends chess for that one move, like a pawn stepping sideways. Gold diamonds mark squares only the card unlocks. Played cards are spent.',
+      art: '<rect x="4" y="12" width="22" height="30" rx="3" fill="#fbf1d9" stroke="#e7a23b" stroke-width="2"/><path d="M9 20h12M9 25h8" stroke="#5c6a61" stroke-width="2" stroke-linecap="round"/><path d="M28 27h10" stroke="#f4c14f" stroke-width="3" stroke-linecap="round"/><path d="m35 22 5 5-5 5" fill="none" stroke="#f4c14f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="42" y="16" width="20" height="20" fill="#739552"/><path d="m52 19 7 7-7 7-7-7Z" fill="#f4c14f" stroke="#1b2420" stroke-width="1.5"/>'},
+    {title: 'Chaos cards and the d6', text: 'Chaos cards arrive dormant. Whenever one is drawn, roll a d6: a six awakens Chaos for both players. The first Chaos card played changes how the game is won for the rest of the match.',
+      art: '<path d="m40 8 3 8 8-3-4 8 8 3-8 3 4 8-8-3-3 8-3-8-8 3 4-8-8-3 8-3-4-8 8 3Z" fill="#e05a4a" opacity=".85"/><rect x="10" y="22" width="30" height="30" rx="6" fill="#fffaf0" stroke="#1b2420" stroke-width="2.5"/><g fill="#1b2420"><circle cx="18" cy="30" r="2.6"/><circle cx="32" cy="30" r="2.6"/><circle cx="18" cy="37" r="2.6"/><circle cx="32" cy="37" r="2.6"/><circle cx="18" cy="44" r="2.6"/><circle cx="32" cy="44" r="2.6"/></g>'}
+  ];
+  function howToPlay(options) {
+    const o = options || {};
+    const body = h('div', 'mo-howto');
+    HOW.forEach((sec, i) => {
+      const s = h('section', 'mo-howto__step');
+      const art = h('div', 'mo-howto__art');
+      art.innerHTML = svg(sec.art, 'mo-howto__svg');
+      const text = h('div', 'mo-howto__text');
+      text.append(h('h3', 'mo-howto__title', `${i + 1}. ${sec.title}`), h('p', null, sec.text));
+      s.append(art, text);
+      body.append(s);
+    });
+    const actions = o.back ? [{label: 'Back to menu', kind: 'quiet', onClick: () => { o.back(); return false; }}] : [];
+    actions.push({label: 'Got it', kind: 'primary'});
+    return openDialog({title: 'How to play', body, actions, dismissible: true, className: 'mo-howto-dialog'});
+  }
+
+  // ---------------------------------------------------------------- wiring
+  function reset() {
+    gen++;
+    for (const t of timers) clearTimeout(t);
+    timers.clear();
+    queue = [];
+    closePromo(false);
+    endBanner();
+    if (duel) { const D = duel; duel = null; D.handle.close(); }
+    if (curtain) { const c = curtain; curtain = null; c.leaving = true; c.handle.element.classList.add('is-leaving'); c.handle.close(); }
+    if (dlg && /mo-over-dialog|mo-curtain|mo-duel/.test(dlg.element.className)) dlg.close();
   }
   const handlers = {
     handoff(d) {
-      show({title: `Pass to ${d.to} seat.`, dismissible: false,
-        body: `<p>${CM.esc(summary(d.move))}</p>${d.move.dealt ? `<div style="--card-w:96px">${CM.cardBack()}</div>` : ''}<p>You command the ${d.army} army.</p>`,
-        actions: [{label: 'Reveal my hand', kind: 'primary', onClick: () => { CM.session.reveal(); }}]});
+      const g = gen;
+      if (banner && !banner.sweeping) endBanner();
+      if (duel) { settleDuel('handoff', d, g); return; }
+      later(() => whenFree(() => openCurtain(d, g)), 180);
     },
-    reveal() { if (open) open.close(); open = null; },
-    promote(d) {
-      show({title: 'Promote pawn', dismissible: true,
-        onClose: () => { if (CM.match.phase === 'promote') CM.session.promote(null); },
-        actions: Object.keys(pieceNames).map(p => ({label: pieceNames[p], kind: 'quiet', onClick: () => { CM.session.promote(p); }}))});
-    },
-    duel(d) {
-      if (d.stage === 'choose') choose(d);
-      else if (d.stage === 'sealed' || d.stage === 'round') {
-        show({title: `Pass to ${d.seat} seat.`, dismissible: false,
-          body: d.stage === 'round' ? `<p>Round result: ${gestures[d.last[0]]} vs ${gestures[d.last[1]]}. Stamina ${d.h[0]} / ${d.h[1]}.</p>` : '<p>Choice sealed. Choose your response in private.</p>',
-          actions: [{label: 'Choose', kind: 'primary', onClick: () => { choose(d); return false; }}]});
-      }
-    },
+    reveal() { if (banner && !banner.sweeping) endBanner(); if (curtain && !curtain.leaving) dropCurtain(); },
+    world(d) { queueBanner(d.id); },
+    duel: onDuel,
+    promote: openPromo,
+    select() { if (promo && CM.match.phase !== 'promote') closePromo(); },
+    move() { closePromo(false); },
     over(d) {
-      show({title: 'Game over', dismissible: false, body: `<p>${CM.esc(d.result)}</p>`, actions: [
-        {label: 'Title', kind: 'quiet', onClick: () => { CM.session.quit(); CM.shell.go('title'); }},
-        {label: 'Rematch', kind: 'primary', onClick: () => {
-          if (CM.session.start()) return;
-          CM.session.quit(); CM.shell.go('setup'); CM.shell.toast('Fill both decks before a rematch.');
-        }}]});
+      closePromo(false);
+      const g = gen;
+      if (duel) { settleDuel('over', d, g); return; }
+      later(() => whenFree(() => showOver(d, g)), reduced() ? 0 : 420);
     },
-    world(d) { CM.shell.toast(`World rule changed: ${cards[d.id][1]}`); },
-    quit() { if (open) open.close(); open = null; }
+    start: reset,
+    quit: reset
   };
   CM.layers.moments = {
-    mount() { offs = Object.entries(handlers).map(([n, fn]) => CM.bus.on(n, fn)); },
-    unmount() { offs.forEach(f => f()); offs = []; }
+    mount(el) {
+      root = el || document.getElementById('overlay');
+      root.classList.add('mo-layer');
+      offs = Object.entries(handlers).map(([n, fn]) => CM.bus.on(n, fn));
+    },
+    unmount() {
+      offs.forEach(f => f()); offs = [];
+      reset();
+      if (root) root.classList.remove('mo-layer');
+      root = null;
+    }
   };
+  CM.moments = {pause, howToPlay, describe};
 })();

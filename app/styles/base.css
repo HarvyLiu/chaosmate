@@ -134,7 +134,7 @@ button.chip { min-height: 32px; }
   transition: opacity var(--dur-curtain) var(--ease-exit), transform var(--dur-curtain) var(--ease-exit);
 }
 .cm-dialog.is-in { opacity: 1; transform: none; transition-timing-function: var(--ease-enter); }
-.cm-dialog::backdrop { background: rgba(5, 15, 11, .72); opacity: 0; transition: opacity var(--dur-curtain) linear; }
+.cm-dialog::backdrop { background: rgba(11, 32, 25, .7); opacity: 0; transition: opacity var(--dur-curtain) linear; }
 .cm-dialog.is-in::backdrop { opacity: 1; }
 .cm-dialog__title { font-size: 1.6rem; margin-bottom: var(--space-3); }
 .cm-dialog__body { display: grid; gap: var(--space-3); }

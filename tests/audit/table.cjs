@@ -1,0 +1,288 @@
+'use strict';
+// Table audit (writer B). Layout at five sizes, board centring, clock visibility, side-column
+// alignment, node churn during select / move / capture, hover on movable vs non-movable pieces,
+// keyboard move e2→e4, Escape (deselect, cancel drag), drag move, rAF pacing during a move,
+// orientation flip only while the moments layer reports `cover {covered:true}` (or, if it never
+// does, on reveal while the curtain is still open), reduced motion. Fails on any page error.
+// Screenshots: %TEMP%\opencode\v3\table-*.png. Usage: node tests/audit/table.cjs
+const path = require('node:path'), os = require('node:os'), {pathToFileURL} = require('node:url');
+const cdp = require('./cdp.cjs');
+const url = pathToFileURL(path.join(__dirname, '..', '..', 'index.html')).href;
+const shots = path.join(process.env.TEMP || os.tmpdir(), 'opencode', 'v3');
+let passed = 0;
+const notes = [];
+function ok(cond, msg) { if (!cond) throw new Error(msg); passed++; }
+const problems = page => { const e = page.errors(); return [...e.exceptions, ...e.console, ...e.log, ...e.failed]; };
+const clean = (page, tag) => { const p = problems(page); ok(p.length === 0, `${tag}: page errors: ${p.join(' | ')}`); };
+
+async function toTable(page) {
+  await page.waitFor('CM.shell.current() === "title"', 5000);
+  await page.eval(() => {
+    // Record cover events and the cover state at the moment the board flips.
+    window.__cover = undefined; window.__flips = [];
+    CM.bus.on('cover', d => { window.__cover = !!(d && d.covered); });
+    for (const n of ['start', 'handoff', 'reveal']) CM.bus.on(n, () => { window.__last = n; });
+    CM.session.start(); return CM.shell.go('table');
+  });
+  await page.waitFor('CM.shell.current() === "table" && !document.documentElement.classList.contains("is-transitioning") && CM.match.phase === "play"', 5000);
+  await page.eval(() => {
+    const board = document.querySelector('[data-board]');
+    let was = board.classList.contains('is-flipped');
+    new MutationObserver(() => {
+      const now = board.classList.contains('is-flipped');
+      if (now === was) return;
+      was = now;
+      if (window.__last !== 'start') window.__flips.push({cover: window.__cover, dialog: document.getElementById('dialog').open, phase: CM.match.phase, after: window.__last});
+    }).observe(board, {attributes: true, attributeFilter: ['class']});
+  });
+  await page.wait(250);
+}
+// Every flip during a match happened while covered: after `cover {covered:true}`, or, if the moments
+// layer never sent a cover event, while the curtain dialog was still open.
+async function flipsCovered(page, tag) {
+  const all = await page.eval('window.__flips'), flips = all;
+  const bad = all.filter(f => !(f.cover === true || (f.cover === undefined && f.dialog)));
+  ok(bad.length === 0, `${tag}: board flipped while uncovered ${JSON.stringify(bad)}`);
+  return flips;
+}
+// Wait until nothing covers the board (the moments layer may still be leaving after reveal).
+async function boardFree(page) {
+  await page.waitFor(`(() => { const b = document.querySelector('[data-board]').getBoundingClientRect();
+    return [[.5, .5], [.06, .06], [.94, .06], [.06, .94], [.94, .94]].every(([x, y]) => { const e = document.elementFromPoint(b.left + b.width * x, b.top + b.height * y); return !!e && !!e.closest('[data-board]'); }); })()`, 3000);
+}
+async function passTurn(page) {
+  await page.waitFor('CM.match.phase === "handoff"', 3000);
+  await page.waitFor('document.getElementById("dialog").open', 3000);
+  await page.waitFor('window.__cover === true', 2500).catch(() => notes.push('no cover {covered:true} within 2.5 s of the handoff'));
+  await page.eval(() => CM.session.reveal());
+  await page.waitFor('CM.match.phase === "play"', 2000);
+  await boardFree(page);
+}
+async function move(page, from, to) {
+  await page.click(`[data-sq="${from}"]`);
+  ok(await page.eval(`CM.match.selected === ${from}`), `selected ${from}`);
+  await page.click(`[data-sq="${to}"]`);
+}
+
+async function layout(w, h, mobile, shot) {
+  await cdp.run(url, {width: w, height: h, mobile, touch: mobile}, async page => {
+    await toTable(page);
+    const m = await page.eval(() => {
+      const R = s => { const e = document.querySelector(s); return e && getComputedStyle(e).display !== 'none' ? e.getBoundingClientRect() : null; };
+      const r = R('[data-board]');
+      const inView = b => b.left >= -0.5 && b.top >= -0.5 && b.right <= innerWidth + 0.5 && b.bottom <= innerHeight + 0.5 && b.width > 0;
+      const clocks = [...document.querySelectorAll('.bar__clock')].map(c => {
+        const b = c.getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return {inView: inView(b), onTop: !!hit && (c.contains(hit) || hit === c)};
+      });
+      const top = R('.bar--top'), bottom = R('.bar--bottom'), left = R('.tbl__left'), right = R('.tbl__right');
+      const opp = R('.tbl__opp'), deck = R('.tbl__deck'), hand = R('[data-hand-slot]');
+      const dashed = [...document.querySelectorAll('.tbl, .tbl *')].some(e => getComputedStyle(e).borderStyle.includes('dashed') ||
+        getComputedStyle(e, '::before').borderStyle.includes('dashed') || getComputedStyle(e, '::after').borderStyle.includes('dashed'));
+      return {
+        kind: CM.shell.viewport(), sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight,
+        board: {w: r.width, h: r.height, cx: r.left + r.width / 2, left: r.left, right: r.right, inView: inView(r)}, cx: innerWidth / 2,
+        clocks, squares: document.querySelectorAll('#screen [data-sq]').length, dashed,
+        resign: !!document.querySelector('.tbl__resign'),
+        playedShown: getComputedStyle(document.querySelector('.tbl__played')).visibility === 'visible',
+        cols: left && right && getComputedStyle(document.querySelector('.tbl__left')).display !== 'contents' ? {
+          lw: left.width, rw: right.width, lt: left.top, rt: right.top, lb: left.bottom, rb: right.bottom,
+          barTop: top.top, barBottom: bottom.bottom, oppTop: opp.top, oppH: opp.height, topH: top.height, deckBottom: deck.bottom
+        } : null,
+        hand: hand && {gapBoard: hand.left - r.right, gapEdge: innerWidth - hand.right, h: hand.height, top: hand.top},
+        bottomBar: bottom && bottom.bottom
+      };
+    });
+    const tag = `${w}×${h}`;
+    ok(m.squares === 64, `${tag}: 64 squares`);
+    ok(m.sw <= w, `${tag}: no horizontal overflow (${m.sw})`);
+    ok(m.sh <= h, `${tag}: no vertical scroll (${m.sh})`);
+    ok(Math.abs(m.board.w - m.board.h) < 1 && m.board.w >= 280, `${tag}: board square (${m.board.w}×${m.board.h})`);
+    ok(m.board.inView, `${tag}: board fully visible`);
+    if (m.kind !== 'portrait') ok(Math.abs(m.board.cx - m.cx) <= 8, `${tag}: board centred (${(m.board.cx - m.cx).toFixed(1)} px)`);
+    ok(m.clocks.length === 2 && m.clocks.every(c => c.inView), `${tag}: both clocks in view`);
+    ok(m.clocks.every(c => c.onTop), `${tag}: no clock covered by another element`);
+    ok(!m.dashed, `${tag}: no dashed borders`);
+    ok(!m.resign, `${tag}: no table Resign button`);
+    ok(!m.playedShown, `${tag}: "Last played" hidden before any card is played`);
+    if (m.cols) {
+      const c = m.cols;
+      ok(Math.abs(c.lw - 240) < 1 && Math.abs(c.rw - 240) < 1, `${tag}: both side columns 240 px (${c.lw}/${c.rw})`);
+      ok(Math.abs(c.lt - c.barTop) < 1.5 && Math.abs(c.rt - c.barTop) < 1.5, `${tag}: columns top-aligned with the opponent bar`);
+      ok(Math.abs(c.lb - c.barBottom) < 1.5 && Math.abs(c.rb - c.barBottom) < 1.5, `${tag}: columns bottom-aligned with your bar`);
+      ok(Math.abs(c.oppTop - c.barTop) < 1.5 && Math.abs(c.oppH - c.topH) < 1.5, `${tag}: opponent tray level with the opponent bar`);
+      ok(Math.abs(c.deckBottom - c.barBottom) < 1.5, `${tag}: deck tray level with your bar`);
+    }
+    if (m.kind === 'compact') ok(m.hand.gapBoard >= 12 && m.hand.gapEdge >= 8, `${tag}: hand slot 12 px from the board, 8 px from the edge (${m.hand.gapBoard}/${m.hand.gapEdge})`);
+    if (m.kind === 'portrait') ok(Math.abs(m.hand.h - 96) < 1 && m.hand.top >= m.bottomBar - 0.5, `${tag}: 96 px hand strip below your bar (${m.hand.h})`);
+    if (shot) await page.screenshot(path.join(shots, `table-${w}x${h}.png`));
+    clean(page, tag);
+    console.log(`ok ${tag} (${m.kind}) board ${Math.round(m.board.w)} px`);
+  });
+}
+
+async function interaction() {
+  await cdp.run(url, {width: 1440, height: 900}, async page => {
+    await toTable(page);
+    // Hover: movable piece lifts, non-movable does not; the square's box never changes.
+    const hov = async sq => {
+      const c = await page.center(`[data-sq="${sq}"]`);
+      const before = await page.eval(s => JSON.stringify(document.querySelector(`[data-sq="${s}"]`).getBoundingClientRect()), sq);
+      await page.mouse(c.x, c.y, 'move'); await page.mouse(c.x + 1, c.y, 'move'); await page.wait(200);
+      return page.eval((s, b0) => {
+        const sqEl = document.querySelector(`[data-sq="${s}"]`);
+        return {lifted: document.querySelectorAll('.pc.is-hover').length, cursor: getComputedStyle(sqEl).cursor, same: JSON.stringify(sqEl.getBoundingClientRect()) === b0};
+      }, sq, before);
+    };
+    const mv = await hov(51), still = await hov(0);
+    ok(mv.lifted === 1 && mv.cursor === 'pointer' && mv.same, 'hover on movable d2 lifts the piece, pointer cursor');
+    ok(still.lifted === 0 && still.cursor === 'default' && still.same, 'hover on non-movable a8: no lift, default cursor');
+    await page.screenshot(path.join(shots, 'table-hover-1440x900.png'));
+
+    // Escape deselects.
+    await page.click('[data-sq="51"]');
+    ok(await page.eval('CM.match.selected === 51'), 'click selects d2');
+    await page.key('Escape');
+    ok(await page.eval('CM.match.selected === -1'), 'Escape deselects');
+
+    // Select + non-capture move: no square or piece nodes removed; frames stay under 50 ms.
+    await page.eval('window.__sq52 = document.querySelector("[data-sq=\'52\']")');
+    await page.mutations.start(['.sq', '.pc']);
+    await page.click('[data-sq="52"]');
+    await page.wait(200);
+    await page.screenshot(path.join(shots, 'table-selected-1440x900.png'));
+    const jank = await page.jank(async () => { await page.click('[data-sq="36"]'); await page.wait(600); });
+    console.log(`  move: worst main-thread work ${jank.worstWork} ms, rAF max ${jank.rafMax} ms (info) over ${jank.frames} frames`);
+    const counts = await page.mutations.stop();
+    ok(counts['.sq'] === 0 && counts['.pc'] === 0, `select + move removed no nodes (${JSON.stringify(counts)})`);
+    ok(jank.worstWork < 50, `main-thread work per frame < 50 ms during the move (worst ${jank.worstWork}; ${JSON.stringify(jank.entries)})`);
+    ok(await page.eval('document.querySelectorAll(".pc").length === 32'), '32 pieces after the move');
+    await page.waitFor('CM.match.phase === "handoff"', 1000);
+    await page.waitFor('window.__cover === true', 2500).catch(() => notes.push('moments sent no cover {covered:true}; flip falls back to reveal'));
+    await page.eval(() => CM.session.reveal());
+    await page.waitFor('CM.match.phase === "play"', 2000);
+    const flip = await page.eval(() => {
+      const b = document.querySelector('[data-board]').getBoundingClientRect(), e2 = document.querySelector('[data-sq="52"]').getBoundingClientRect();
+      return {flipped: document.querySelector('[data-board]').classList.contains('is-flipped'), e2Top: e2.top < b.top + b.height / 2, same: window.__sq52 === document.querySelector('[data-sq="52"]')};
+    });
+    ok(flip.flipped && flip.e2Top && flip.same, 'board flipped for Black, squares kept identity');
+    ok((await flipsCovered(page, 'first handoff')).length === 1, 'exactly one flip, while covered');
+    await boardFree(page);
+    await page.wait(500);
+    await page.screenshot(path.join(shots, 'table-black-1440x900.png'));
+    // 1…d5 then 2.exd5: one piece removed.
+    await move(page, 11, 27); await passTurn(page);
+    await page.mutations.start(['.sq', '.pc']);
+    await move(page, 36, 27);
+    await page.wait(500);
+    const cap = await page.mutations.stop();
+    ok(cap['.pc'] === 1 && cap['.sq'] === 0, `capture removed exactly one piece (${JSON.stringify(cap)})`);
+    ok(await page.eval('document.querySelectorAll(".pc").length === 31'), '31 pieces after exd5');
+    ok(await page.eval('[...document.querySelectorAll("[data-pts]")].some(e => e.textContent === "+1")'), 'capture points shown');
+    await passTurn(page);
+    await page.wait(1200); // let the hand rise-in and flips finish before the screenshot
+    ok(await page.eval('document.getAnimations().filter(a => a.playState === "running" && a.effect && a.effect.getComputedTiming().iterations !== Infinity).length === 0'), 'midgame: all animations settled');
+    await page.screenshot(path.join(shots, 'table-midgame-1440x900.png'));
+    await flipsCovered(page, 'midgame');
+
+    // Drag then Escape cancels it: piece back home, nothing moved.
+    const a0 = await page.center('[data-sq="12"]');
+    await page.mouse(a0.x, a0.y, 'move'); await page.mouse(a0.x, a0.y, 'down');
+    await page.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: a0.x + 20, y: a0.y + 30, button: 'left', buttons: 1});
+    ok(await page.eval('!!document.querySelector(".pc.is-drag")'), 'drag started');
+    await page.key('Escape');
+    await page.mouse(a0.x + 20, a0.y + 30, 'up');
+    await page.wait(200);
+    ok(await page.eval('!document.querySelector(".pc.is-drag") && CM.match.phase === "play" && CM.match.s.b[12] === "p" && !document.querySelector(".pc[style*=translate]")'), 'Escape cancels the drag');
+
+    // Keyboard: rematch, then a1 → e2 by arrows, Enter, Up Up, Enter.
+    await page.eval(() => CM.session.start());
+    await page.wait(200);
+    ok(await page.eval('document.querySelectorAll(".pc").length === 32 && !document.querySelector("[data-board]").classList.contains("is-flipped")'), 'rematch resets the board');
+    ok(await page.eval('getComputedStyle(document.querySelector(".tbl__played")).visibility === "hidden"'), 'rematch hides Last played');
+    await page.eval('document.querySelector(".sq[tabindex=\'0\']").focus()');
+    ok(await page.eval('document.activeElement.dataset.sq') === '56', 'roving focus starts on a1');
+    for (const k of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowUp']) await page.key(k);
+    ok(await page.eval('document.activeElement.dataset.sq') === '52', 'arrows reach e2');
+    await page.key('Enter');
+    ok(await page.eval('CM.match.selected === 52'), 'Enter selects e2');
+    ok((await page.eval('document.querySelector("[data-sq=\'36\']").getAttribute("aria-label")')) === 'e4, empty, legal destination', 'aria-label on a target square');
+    await page.key('ArrowUp'); await page.key('ArrowUp'); await page.key('Enter');
+    ok(await page.eval('CM.match.s.b[36] === "P"'), 'keyboard move e2→e4');
+    await passTurn(page);
+    // Drag: 1…e5 by dragging the pawn.
+    const a = await page.center('[data-sq="12"]'), b = await page.center('[data-sq="28"]');
+    await page.mouse(a.x, a.y, 'move'); await page.mouse(a.x, a.y, 'down');
+    for (let i = 1; i <= 6; i++) {
+      await page.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: a.x + (b.x - a.x) * i / 6, y: a.y + (b.y - a.y) * i / 6, button: 'left', buttons: 1});
+      if (i === 3) ok(await page.eval('!!document.querySelector(".pc.is-drag") && CM.match.selected === 12'), 'drag lifts the piece and selects it');
+    }
+    await page.mouse(b.x, b.y, 'up');
+    await page.wait(50);
+    ok(await page.eval('CM.match.s.b[28] === "p"'), 'drag move e7→e5');
+    ok(await page.eval('typeof CM.table.boardRect().width === "number" && CM.table.squareRect(28).width > 0 && CM.table.handHost() instanceof Element'), 'CM.table hooks');
+    await flipsCovered(page, 'whole run');
+    clean(page, 'interaction');
+  });
+}
+
+async function cardRun() {
+  // A card move: Last played appears for the next seat after reveal; result wording on game over.
+  await cdp.run(url, {width: 1366, height: 768}, async page => {
+    await toTable(page);
+    await page.eval(() => { CM.match.hands.White = ['watch', 'mask']; CM.bus.emit('reveal', {seat: 'White', newest: null}); });
+    await page.wait(600);
+    ok(await page.eval('CM.session.arm(0)'), 'arm Pocket Watch');
+    await page.eval(() => { CM.session.select(52); CM.session.select(36); });
+    await passTurn(page);
+    await page.wait(1000);
+    ok(await page.eval('getComputedStyle(document.querySelector(".tbl__played")).visibility === "visible" && !!document.querySelector(".tbl__played .cm-card")'), 'Last played shows the played card');
+    await page.screenshot(path.join(shots, 'table-card-1366x768.png'));
+    await page.eval(() => CM.session.resign());
+    await page.wait(800);
+    const txt = await page.eval('document.querySelector("[data-obj]").textContent');
+    ok(/White wins/.test(txt) && !/seat wins|army\)/.test(txt), 'result wording: ' + txt.trim());
+    await page.screenshot(path.join(shots, 'table-over-1366x768.png'));
+    await flipsCovered(page, 'card run');
+    clean(page, 'card run');
+  });
+}
+
+async function reducedRun() {
+  await cdp.run(url, {width: 1366, height: 768, reducedMotion: true}, async page => {
+    await toTable(page);
+    await page.eval(() => {
+      window.__transformAnims = 0;
+      const orig = Element.prototype.animate;
+      Element.prototype.animate = function (k, o) {
+        const list = Array.isArray(k) ? k : [k];
+        if (list.some(f => f && f.transform && f.transform !== 'none') && this.closest && this.closest('.tbl')) window.__transformAnims++;
+        return orig.call(this, k, o);
+      };
+    });
+    await page.click('[data-sq="52"]');
+    await page.click('[data-sq="36"]');
+    ok(await page.eval('CM.match.phase === "resolving"'), 'reduced motion: still resolving right after the move');
+    await page.waitFor('CM.match.phase === "handoff"', 600);
+    await passTurn(page);
+    ok(await page.eval('document.querySelector("[data-board]").classList.contains("is-flipped")'), 'reduced motion: flipped');
+    const running = await page.eval('document.getAnimations().filter(a => a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest(".tbl") && a.effect.getKeyframes().some(k => k.transform && k.transform !== "none")).length');
+    ok(running === 0 && await page.eval('window.__transformAnims') === 0, 'reduced motion: no transform animations on the table');
+    await page.screenshot(path.join(shots, 'table-reduced-1366x768.png'));
+    await flipsCovered(page, 'reduced');
+    clean(page, 'reduced');
+  });
+}
+
+(async () => {
+  await layout(1440, 900, false, true);
+  await layout(1280, 720, false, false);
+  await layout(1366, 768, false, true);
+  await layout(844, 390, true, true);
+  await layout(390, 844, true, true);
+  await interaction();
+  await cardRun();
+  await reducedRun();
+  for (const n of notes) console.log('note: ' + n);
+  console.log(`PASS table ${passed} checks`);
+})().catch(e => { for (const n of notes) console.log('note: ' + n); console.error('FAIL table after ' + passed + ' checks: ' + e.message); process.exit(1); });

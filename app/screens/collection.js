@@ -1,30 +1,451 @@
 'use strict';
-// PLACEHOLDER — owned by writer E (collection). Plain but usable: add from the pool, remove from the deck.
+// Collection (writer E): Hearthstone-style deck builder. One screen, the deck panel is always present.
+// params {seat:'White'|'Black', back:'setup'|'title'}. Built once at mount; afterwards only classes,
+// attributes and text change. Deck rows are keyed by card id and added/removed with FLIP.
+// Grid tiles: stationary .cl-tile slot → .cl-tile__hit (add) → .cl-tile__visual (moves on hover/dip/shake).
 (function () {
-  let offs = [];
-  function paint(root, state) {
-    const list = CM.decks.get(state.seat);
-    root.innerHTML = `<div style="padding:16px;display:grid;gap:12px">
-      <div><button class="btn btn--quiet" data-back>Back</button>
-      ${['White', 'Black'].map(s => `<button class="chip" data-seat="${s}" aria-pressed="${s === state.seat}">${s}</button>`).join(' ')}
-      <b>${list.length} / ${CM.decks.size()}</b> <button class="btn btn--quiet" data-reset>Restore starter</button></div>
-      <ul data-list>${[...new Set(list)].map(id => `<li><button class="btn btn--quiet" data-remove="${id}">${cards[id][1]} ×${list.filter(x => x === id).length} −</button></li>`).join('')}</ul>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;--card-w:120px">${CM.decks.pool().map(id => {
-        const why = CM.decks.reason(list, id);
-        return `<button data-add="${id}" ${why ? 'aria-disabled="true"' : ''} title="${why || 'Add'}" aria-label="Add ${cards[id][1]}${why ? ': ' + why : ''}" style="padding:0;border:0;background:none;${why ? 'opacity:.5' : ''}">${CM.card(id, {variant: 'mini'})}<small>${why || '+ Add'}</small></button>`;
-      }).join('')}</div></div>`;
-    root.querySelector('[data-back]').onclick = () => CM.shell.go(state.back || 'title');
-    root.querySelector('[data-reset]').onclick = () => CM.decks.reset(state.seat);
-    root.querySelectorAll('[data-seat]').forEach(b => b.onclick = () => { state.seat = b.dataset.seat; paint(root, state); });
-    root.querySelectorAll('[data-add]').forEach(b => b.onclick = () => CM.decks.add(state.seat, b.dataset.add));
-    root.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => CM.decks.remove(state.seat, b.dataset.remove));
+  const SEATS = ['White', 'Black'];
+  const LONG_PRESS = 450;
+  let st = null;
+
+  const esc = s => CM.esc(s);
+  const nameOf = id => cards[id][1];
+  const rarity = r => CM.rarity(r);
+  const count = (list, id) => list.reduce((n, k) => n + (k === id), 0);
+  const ICON = {
+    back: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    info: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 10.5v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="7.3" r="1.5" fill="currentColor"/></svg>',
+    search: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    minus: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M5 12h14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="m6 15 6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  };
+
+  // ---------- build (once per mount) ----------
+  function sortedIds() {
+    return Object.keys(cards).sort((a, b) => cards[a][0] - cards[b][0] || nameOf(a).localeCompare(nameOf(b)));
   }
+  function tileHTML(id) {
+    const n = esc(nameOf(id)), r = cards[id][0];
+    return `<div class="cl-tile" data-id="${esc(id)}" data-rank="${r}" role="listitem">` +
+      `<button type="button" class="cl-tile__hit" data-add="${esc(id)}" aria-label="Add ${n}" aria-describedby="cl-cap-${esc(id)}">` +
+      `<span class="cl-tile__visual">${CM.card(id, {variant: 'full'})}` +
+      `<span class="cl-tile__cap" id="cl-cap-${esc(id)}"></span>` +
+      `<span class="cl-tile__count" aria-hidden="true"><span class="cl-tile__pips"></span><span class="cl-tile__num">0/2</span></span></span></button>` +
+      `<button type="button" class="cl-tile__info" data-info="${esc(id)}" aria-label="Inspect ${n}"><span class="cl-tile__i">${ICON.info}</span></button></div>`;
+  }
+  function build(root) {
+    const chips = ['<button type="button" class="chip cl-chip" data-filter="-1" aria-pressed="true">All</button>']
+      .concat(ranks.map((label, r) => `<button type="button" class="chip cl-chip rarity-${rarity(r)}" data-filter="${r}" aria-pressed="false"><span class="cl-chip__dot" aria-hidden="true"></span>${esc(label)}</button>`));
+    const quotas = ranks.map((label, r) => `<li class="cl-quota__item rarity-${rarity(r)}" data-quota="${r}">` +
+      `<span class="cl-quota__name">${esc(label)}</span><span class="cl-quota__num tabular">0/0</span>` +
+      `<span class="cl-quota__bar" aria-hidden="true"><span class="cl-quota__fill"></span></span></li>`).join('');
+    root.innerHTML = `<div class="cl">
+      <header class="cl-top">
+        <button type="button" class="btn btn--quiet cl-back" data-back>${ICON.back}<span class="cl-back__label"></span></button>
+        <h1 class="cl-title">Collection</h1>
+        <div class="segmented cl-seats" role="group" aria-label="Deck owner">${SEATS.map(s =>
+          `<button type="button" data-seat="${s}" aria-pressed="false"><span class="cl-seat-dot cl-seat-dot--${s.toLowerCase()}" aria-hidden="true"></span>${s}</button>`).join('')}</div>
+        <div class="cl-summary"><span class="cl-summary__text"></span><button type="button" class="btn btn--quiet cl-change" data-setup aria-label="Change table rules in setup" hidden>Change</button></div>
+      </header>
+      <section class="cl-main" aria-label="Cards">
+        <div class="cl-tools">
+          <div class="cl-chips" role="group" aria-label="Filter by rarity">${chips.join('')}</div>
+          <button type="button" class="btn btn--quiet btn--icon cl-search-toggle" data-search-toggle aria-label="Search cards" aria-expanded="false" aria-controls="cl-search">${ICON.search}</button>
+          <label class="cl-search" id="cl-search">${ICON.search}<span class="visually-hidden">Search cards</span>
+            <input type="search" placeholder="Search cards" autocomplete="off" spellcheck="false" data-search></label>
+        </div>
+        <div class="cl-grid" role="list" aria-label="Card collection">
+          <h2 class="cl-group" data-group="out" role="presentation">Not allowed in this table <span class="cl-group__note">Change the table rules in setup to use these</span></h2>
+          ${sortedIds().map(tileHTML).join('')}
+          <p class="cl-empty" hidden></p>
+        </div>
+      </section>
+      <div class="cl-scrim" data-scrim aria-hidden="true"></div>
+      <aside class="cl-deck" aria-label="Deck">
+        <button type="button" class="cl-deck__handle" aria-expanded="false" aria-controls="cl-deck-body" data-handle>
+          <span class="cl-deck__grip" aria-hidden="true"></span>
+          <span class="cl-deck__handle-label">Deck <b class="tabular" data-handle-count>0/0</b></span>
+          <span class="cl-deck__handle-bar" aria-hidden="true"><span class="cl-deck__handle-fill"></span></span>
+          <span class="cl-deck__handle-status" data-handle-status></span>
+          <span class="cl-deck__chev" aria-hidden="true">${ICON.chevron}</span>
+        </button>
+        <div class="cl-deck__body" id="cl-deck-body">
+          <header class="cl-deck__head">
+            <span class="cl-deck__box" aria-hidden="true">${CM.cardBack()}</span>
+            <span class="cl-deck__titles"><h2 class="cl-deck__name"></h2><span class="cl-deck__fmt"></span></span>
+            <span class="cl-deck__count tabular"><b data-n>0</b><span data-size>/ 0</span></span>
+          </header>
+          <div class="cl-deck__bar" role="progressbar" aria-label="Cards in deck" aria-valuemin="0"><span class="cl-deck__fill"></span></div>
+          <ul class="cl-quota" aria-label="Rarity limits">${quotas}</ul>
+          <ol class="cl-rows" aria-label="Cards in deck"></ol>
+          <p class="cl-rows__empty" hidden>Your deck is empty. Pick cards from the collection to add them.</p>
+          <footer class="cl-deck__foot">
+            <p class="cl-status" role="status" aria-live="polite"></p>
+            <button type="button" class="btn btn--quiet cl-reset" data-reset>Reset to starter</button>
+          </footer>
+        </div>
+      </aside>
+    </div>`;
+    const q = s => root.querySelector(s);
+    st.el = {
+      shell: q('.cl'), grid: q('.cl-grid'), groupOut: q('[data-group="out"]'), empty: q('.cl-empty'),
+      search: q('[data-search]'), searchToggle: q('[data-search-toggle]'), chips: [...root.querySelectorAll('[data-filter]')], seats: [...root.querySelectorAll('[data-seat]')],
+      back: q('[data-back]'), backLabel: q('.cl-back__label'), summary: q('.cl-summary__text'), setupLink: q('[data-setup]'),
+      deck: q('.cl-deck'), body: q('.cl-deck__body'), handle: q('[data-handle]'), handleCount: q('[data-handle-count]'),
+      handleFill: q('.cl-deck__handle-fill'), handleStatus: q('[data-handle-status]'), scrim: q('[data-scrim]'),
+      name: q('.cl-deck__name'), fmt: q('.cl-deck__fmt'), n: q('[data-n]'), size: q('[data-size]'),
+      bar: q('.cl-deck__bar'), fill: q('.cl-deck__fill'), rows: q('.cl-rows'), rowsEmpty: q('.cl-rows__empty'),
+      status: q('.cl-status'), reset: q('[data-reset]'),
+      quotas: [...root.querySelectorAll('[data-quota]')].map(li => ({li, num: li.querySelector('.cl-quota__num'), fill: li.querySelector('.cl-quota__fill')}))
+    };
+    for (const tile of root.querySelectorAll('.cl-tile')) {
+      st.tiles.set(tile.dataset.id, {
+        tile, hit: tile.querySelector('.cl-tile__hit'), visual: tile.querySelector('.cl-tile__visual'),
+        num: tile.querySelector('.cl-tile__num'), pips: tile.querySelector('.cl-tile__pips'), cap: tile.querySelector('.cl-tile__cap'),
+        info: tile.querySelector('.cl-tile__info'), order: 0, told: ''
+      });
+    }
+    st.el.backLabel.textContent = st.back === 'setup' ? 'Setup' : 'Title';
+    st.el.back.setAttribute('aria-label', st.back === 'setup' ? 'Back to setup' : 'Back to title');
+    st.el.setupLink.hidden = st.back !== 'setup';
+  }
+
+  // ---------- update (classes, attributes, text only) ----------
+  function captionFor(list, id) {
+    const why = CM.decks.reason(list, id);
+    if (why) return why;
+    return `Add · ${count(list, id) + 1}/${CM.decks.cap(id)} copies`;
+  }
+  function update() {
+    if (!st) return;
+    const E = st.el, seat = st.seat, list = CM.decks.get(seat), size = CM.decks.size(), pool = CM.decks.pool();
+    const S = CM.settings, quotas = CM.decks.quotas();
+    for (const b of E.seats) b.setAttribute('aria-pressed', String(b.dataset.seat === seat));
+    E.summary.textContent = `${S.format} · ${S.preset} · ${size}-card decks`;
+    E.name.textContent = `${seat}'s deck`;
+    E.fmt.textContent = `${S.format} · ${S.preset}`;
+    E.n.textContent = String(list.length);
+    E.size.textContent = `/ ${size}`;
+    E.bar.setAttribute('aria-valuemax', String(size));
+    E.bar.setAttribute('aria-valuenow', String(list.length));
+    const ratio = size ? Math.min(1, list.length / size) : 0;
+    E.fill.style.transform = `scaleX(${ratio})`;
+    E.handleFill.style.transform = `scaleX(${ratio})`;
+    E.handleCount.textContent = `${list.length}/${size}`;
+    E.shell.classList.toggle('is-ready', list.length === size);
+    const missing = size - list.length;
+    const status = missing === 0 ? 'Ready' : `Add ${missing} more card${missing === 1 ? '' : 's'}`;
+    E.status.textContent = status;
+    E.status.classList.toggle('is-ready', missing === 0);
+    E.handleStatus.textContent = missing === 0 ? 'Ready' : `${missing} to go`;
+    E.handle.setAttribute('aria-label', `${seat}'s deck, ${list.length} of ${size} cards. ${status}`);
+    quotas.forEach((max, r) => {
+      const used = list.filter(id => cards[id][0] === r).length, row = E.quotas[r];
+      row.num.textContent = max ? `${used}/${max}` : '—';
+      row.fill.style.transform = `scaleX(${max ? Math.min(1, used / max) : 0})`;
+      row.li.classList.toggle('is-full', max > 0 && used >= max);
+      row.li.classList.toggle('is-off', max === 0);
+      row.li.setAttribute('aria-label', max ? `${ranks[r]}: ${used} of ${max}` : `${ranks[r]}: not in this table`);
+    });
+    // Grid tiles: counters, classes and order (CSS order keeps nodes in place when groups change).
+    let outCount = 0;
+    sortedIds().forEach((id, i) => {
+      const t = st.tiles.get(id), allowed = pool.includes(id), c = count(list, id), cap = CM.decks.cap(id);
+      const why = CM.decks.reason(list, id);
+      if (!allowed) outCount++;
+      t.tile.style.order = String(allowed ? i : 1000 + i);
+      t.tile.classList.toggle('is-out', !allowed);
+      // "Deck full" is about the deck, not the card: the card is not dimmed, the reason shows on hover/focus.
+      t.tile.classList.toggle('is-blocked', !!why && why !== 'Deck full');
+      t.tile.classList.toggle('is-deck-full', why === 'Deck full');
+      t.tile.classList.toggle('is-in', c > 0);
+      t.tile.classList.toggle('is-max', c >= cap);
+      t.num.textContent = `${c}/${cap}`;
+      if (t.pips.childElementCount !== cap) t.pips.replaceChildren(...Array.from({length: cap}, () => document.createElement('i')));
+      [...t.pips.children].forEach((p, k) => p.classList.toggle('is-on', k < c));
+      t.cap.textContent = t.told && why ? t.told : captionFor(list, id);
+      if (!why) t.told = '';
+      t.hit.setAttribute('aria-disabled', String(!!why));
+      t.hit.setAttribute('aria-label', `Add ${nameOf(id)}, ${ranks[cards[id][0]]}, ${c} of ${cap} in deck`);
+    });
+    E.groupOut.style.order = '999';
+    st.outCount = outCount;
+    applyFilter();
+    syncRows(list);
+  }
+
+  function applyFilter() {
+    const E = st.el, words = st.query.trim().toLowerCase();
+    let shown = 0, shownOut = 0;
+    for (const [id, t] of st.tiles) {
+      const [r, name, rule] = cards[id];
+      const ok = (st.filter < 0 || r === st.filter) && (!words || name.toLowerCase().includes(words) || rule.toLowerCase().includes(words));
+      t.tile.hidden = !ok;
+      if (ok) { shown++; if (t.tile.classList.contains('is-out')) shownOut++; }
+    }
+    E.groupOut.hidden = shownOut === 0;
+    E.empty.hidden = shown > 0;
+    E.empty.style.order = '2000';
+    E.empty.textContent = words ? `No cards match "${st.query.trim()}".` : 'No cards of this rarity.';
+    for (const c of E.chips) c.setAttribute('aria-pressed', String(Number(c.dataset.filter) === st.filter));
+  }
+
+  // ---------- deck rows (keyed, FLIP) ----------
+  function artSVG(id) {
+    const t = document.createElement('template');
+    t.innerHTML = CM.card(id, {variant: 'mini'});
+    const svg = t.content.querySelector('svg');
+    return svg ? svg.outerHTML : '';
+  }
+  function makeRow(id) {
+    const li = document.createElement('li');
+    li.className = 'cl-row-slot';
+    li.dataset.id = id;
+    li.innerHTML = `<button type="button" class="cl-row rarity-${rarity(cards[id][0])}" data-remove="${esc(id)}">` +
+      `<span class="cl-row__gem" aria-hidden="true"></span><span class="cl-row__name">${esc(nameOf(id))}</span>` +
+      `<span class="cl-row__art" aria-hidden="true">${artSVG(id)}</span>` +
+      `<span class="cl-row__count tabular" aria-hidden="true"></span><span class="cl-row__minus" aria-hidden="true">${ICON.minus}</span></button>`;
+    return {li, btn: li.firstChild, count: li.querySelector('.cl-row__count'), n: 0};
+  }
+  function syncRows(list) {
+    const E = st.el;
+    const ids = [...new Set(list)].sort((a, b) => cards[a][0] - cards[b][0] || nameOf(a).localeCompare(nameOf(b)));
+    const want = new Set(ids);
+    const current = [...E.rows.children].map(li => li.dataset.id);
+    const sameOrder = current.length === ids.length && current.every((id, i) => id === ids[i]);
+    const ticks = [];
+    const apply = () => {
+      for (const [id, row] of st.rows) if (!want.has(id)) { row.li.remove(); st.rows.delete(id); }
+      ids.forEach((id, i) => {
+        let row = st.rows.get(id);
+        if (!row) { row = makeRow(id); st.rows.set(id, row); row.fresh = true; }
+        if (E.rows.children[i] !== row.li) E.rows.insertBefore(row.li, E.rows.children[i] || null);
+      });
+    };
+    if (sameOrder) apply();
+    else {
+      const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest('.cl-row-slot');
+      const focusIdx = focused ? [...E.rows.children].indexOf(focused) : -1;
+      CM.motion.flip([...E.rows.children], apply, {duration: CM.motion.dur.slide});
+      if (focused && !focused.isConnected) { // the removed row had focus: keep keyboard users in the list
+        const next = E.rows.children[Math.min(focusIdx, E.rows.children.length - 1)];
+        (next ? next.firstChild : E.reset).focus({preventScroll: true});
+      }
+    }
+    for (const id of ids) {
+      const row = st.rows.get(id), n = count(list, id);
+      if (row.n !== n && !row.fresh) ticks.push(row.count);
+      row.n = n;
+      row.count.textContent = n > 1 ? `×${n}` : '';
+      row.li.classList.toggle('is-pair', n > 1);
+      row.btn.setAttribute('aria-label', `Remove one ${nameOf(id)}, ${n} in deck`);
+      if (row.fresh) {
+        row.fresh = false;
+        if (!CM.motion.reduced()) row.li.animate([{opacity: 0, transform: 'translateX(-12px)'}, {opacity: 1, transform: 'none'}],
+          {duration: 220, easing: CM.motion.ease.enter, delay: st.flying ? 160 : 0, fill: 'backwards'});
+      }
+    }
+    if (!CM.motion.reduced()) for (const el of ticks) el.animate([{transform: 'scale(1.45)'}, {transform: 'scale(1)'}], {duration: 260, easing: CM.motion.ease.enter});
+    E.rowsEmpty.hidden = ids.length > 0;
+  }
+
+  // ---------- interactions ----------
+  function later(fn, ms) {
+    const id = setTimeout(() => { st && st.timers.delete(id); fn(); }, ms);
+    st.timers.add(id);
+    return id;
+  }
+  function add(id) {
+    const t = st.tiles.get(id);
+    const list = CM.decks.get(st.seat);
+    const why = CM.decks.reason(list, id);
+    if (why || !CM.decks.add(st.seat, id)) { refuse(t, why || 'Cannot add this card'); return false; }
+    t.told = '';
+    dip(t);
+    fly(t, id);
+    return true;
+  }
+  function refuse(t, why) {
+    t.told = why;
+    t.cap.textContent = why;
+    t.tile.classList.add('is-told');
+    clearTimeout(t.toldTimer);
+    st.timers.delete(t.toldTimer);
+    t.toldTimer = later(() => { t.tile.classList.remove('is-told'); }, 1600);
+    CM.shell.toast(`${nameOf(t.tile.dataset.id)}: ${why}`);
+    if (CM.motion.reduced()) return;
+    for (const a of t.visual.getAnimations()) if (a.id === 'cl-fx') a.cancel();
+    const a = t.visual.animate([
+      {transform: 'translateX(0)'}, {transform: 'translateX(-6px)'}, {transform: 'translateX(6px)'},
+      {transform: 'translateX(-6px)'}, {transform: 'translateX(6px)'}, {transform: 'translateX(0)'}
+    ], {duration: 320, easing: 'linear', composite: 'add'});
+    a.id = 'cl-fx';
+  }
+  function dip(t) {
+    if (CM.motion.reduced()) return;
+    for (const a of t.visual.getAnimations()) if (a.id === 'cl-fx') a.cancel();
+    const a = t.visual.animate([{transform: 'scale(1)'}, {transform: 'scale(.93)', offset: .35}, {transform: 'scale(1)'}],
+      {duration: 240, easing: CM.motion.ease.inPlace, composite: 'add'});
+    a.id = 'cl-fx';
+  }
+  function deckTarget(id) {
+    const E = st.el;
+    if (isSheet() && !st.sheetOpen) return E.handleCount;
+    const row = st.rows.get(id);
+    if (row) {
+      const r = row.li.getBoundingClientRect(), box = E.rows.getBoundingClientRect();
+      if (r.height && r.bottom > box.top && r.top < box.bottom) return row.li;
+      row.li.scrollIntoView({block: 'nearest'});
+      return row.li;
+    }
+    return E.n;
+  }
+  function fly(t, id) {
+    if (CM.motion.reduced()) return;
+    const face = t.visual.querySelector('.cm-card');
+    const from = face.getBoundingClientRect(), target = deckTarget(id);
+    if (!target || !from.width) return;
+    const to = target.getBoundingClientRect();
+    const ghost = document.createElement('div');
+    ghost.className = 'cl-ghost';
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.cssText = `left:${from.left}px;top:${from.top}px;--card-w:${from.width}px`;
+    ghost.innerHTML = CM.card(id, {variant: 'full'});
+    st.el.shell.append(ghost);
+    const s = Math.max(.12, Math.min(.4, (to.height * 1.6) / from.height));
+    const dx = (to.left + Math.min(to.width, 140) / 2) - (from.left + from.width / 2);
+    const dy = (to.top + to.height / 2) - (from.top + from.height / 2);
+    st.flying = true;
+    const a = ghost.animate([
+      {transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1},
+      {transform: `translate(${dx * .35}px, ${dy * .35 - 24}px) scale(${(1 + s) / 2}) rotate(-4deg)`, opacity: 1, offset: .4},
+      {transform: `translate(${dx}px, ${dy}px) scale(${s}) rotate(0deg)`, opacity: 0}
+    ], {duration: 340, easing: CM.motion.ease.inPlace});
+    const done = () => { ghost.remove(); if (st) st.flying = false; };
+    a.finished.then(done, done);
+  }
+
+  function inspect(id, opener) {
+    const actions = [];
+    const why = CM.decks.reason(CM.decks.get(st.seat), id);
+    if (!why) actions.push({label: `Add to ${st.seat}'s deck`, kind: 'primary', onClick: () => { if (st) add(id); }});
+    if (opener && typeof opener.focus === 'function' && document.activeElement !== opener) opener.focus({preventScroll: true});
+    if (typeof CM.inspect === 'function') return CM.inspect(id, {actions});
+    const body = document.createElement('div');
+    body.className = 'cl-inspect';
+    body.innerHTML = `<div class="cl-inspect__card">${CM.card(id, {variant: 'full'})}</div>` +
+      `<p class="cl-inspect__note">${esc(why ? why : `${count(CM.decks.get(st.seat), id)} of ${CM.decks.cap(id)} copies in ${st.seat}'s deck`)}</p>`;
+    return CM.shell.dialog({title: nameOf(id), body, className: 'cl-inspect-dialog', actions: actions.concat([{label: 'Close', kind: 'quiet'}])});
+  }
+
+  function confirmReset() {
+    const seat = st.seat, S = CM.settings;
+    CM.shell.dialog({
+      title: 'Reset to starter?',
+      body: `<p>${esc(seat)}'s ${esc(S.format)} · ${esc(S.preset)} deck goes back to the starter list. Your changes to it are lost.</p>`,
+      actions: [{label: 'Keep my deck', kind: 'quiet', autofocus: true}, {label: 'Reset deck', kind: 'danger', onClick: () => CM.decks.reset(seat)}]
+    });
+  }
+
+  // Portrait and compact landscape (phones) use the collapsible bottom sheet.
+  const isSheet = () => /\bis-(portrait|compact)\b/.test(document.documentElement.className);
+  // Compact landscape: search is an icon button that expands over the chip row.
+  function setSearch(open, focus) {
+    const E = st.el;
+    st.searchOpen = !!open;
+    E.shell.classList.toggle('is-search-open', st.searchOpen);
+    E.searchToggle.setAttribute('aria-expanded', String(st.searchOpen));
+    if (focus) (st.searchOpen ? E.search : E.searchToggle).focus({preventScroll: true});
+  }
+  function setSheet(open) {
+    const E = st.el;
+    st.sheetOpen = !!open && isSheet();
+    E.shell.classList.toggle('is-sheet-open', st.sheetOpen);
+    E.handle.setAttribute('aria-expanded', String(st.sheetOpen));
+    if (isSheet() && !st.sheetOpen) E.body.setAttribute('inert', ''); else E.body.removeAttribute('inert');
+  }
+
+  function onClick(e) {
+    const T = e.target.closest.bind(e.target);
+    let b;
+    if ((b = T('[data-add]'))) {
+      if (st.suppressClick) { st.suppressClick = false; return; }
+      add(b.dataset.add);
+    } else if ((b = T('[data-info]'))) inspect(b.dataset.info, b);
+    else if ((b = T('[data-remove]'))) CM.decks.remove(st.seat, b.dataset.remove);
+    else if ((b = T('[data-filter]'))) { st.filter = Number(b.dataset.filter); applyFilter(); }
+    else if ((b = T('[data-seat]'))) { if (b.dataset.seat !== st.seat) { st.seat = b.dataset.seat; for (const t of st.tiles.values()) t.told = ''; update(); } }
+    else if (T('[data-back]')) CM.shell.go(st.back === 'setup' ? 'setup' : 'title');
+    else if (T('[data-setup]')) CM.shell.go('setup');
+    else if (T('[data-reset]')) confirmReset();
+    else if (T('[data-search-toggle]')) setSearch(!st.searchOpen, true);
+    else if (T('[data-handle]')) setSheet(!st.sheetOpen);
+    else if (T('[data-scrim]')) setSheet(false);
+  }
+  function onKey(e) {
+    if (e.key === 'Escape' && st.sheetOpen && !document.querySelector('dialog[open]')) {
+      e.preventDefault();
+      setSheet(false);
+      st.el.handle.focus({preventScroll: true});
+    }
+  }
+  // Long-press on touch inspects (and the click that follows is swallowed).
+  function onPointerDown(e) {
+    if (e.pointerType === 'mouse') return;
+    const hit = e.target.closest('[data-add]');
+    if (!hit) return;
+    cancelPress();
+    st.press = {x: e.clientX, y: e.clientY, id: hit.dataset.add, hit,
+      timer: later(() => { st.press = null; st.suppressClick = true; later(() => { if (st) st.suppressClick = false; }, 800); inspect(hit.dataset.add); }, LONG_PRESS)};
+    hit.closest('.cl-tile').classList.add('is-pressing');
+  }
+  function onPointerMove(e) {
+    if (st.press && Math.hypot(e.clientX - st.press.x, e.clientY - st.press.y) > 8) cancelPress();
+  }
+  function cancelPress() {
+    if (!st || !st.press) return;
+    clearTimeout(st.press.timer); st.timers.delete(st.press.timer);
+    st.press.hit.closest('.cl-tile').classList.remove('is-pressing');
+    st.press = null;
+  }
+  function endPress() {
+    for (const t of st.el.grid.querySelectorAll('.is-pressing')) t.classList.remove('is-pressing');
+    cancelPress();
+  }
+
   CM.screens.collection = {
     mount(root, params) {
-      const state = {seat: params.seat === 'Black' ? 'Black' : 'White', back: params.back};
-      paint(root, state);
-      offs = [CM.bus.on('deck', () => paint(root, state))];
+      const p = params || {};
+      st = {root, seat: SEATS.includes(p.seat) ? p.seat : 'White', back: p.back === 'setup' ? 'setup' : 'title',
+        filter: -1, query: '', tiles: new Map(), rows: new Map(), offs: [], timers: new Set(), sheetOpen: false, press: null, flying: false};
+      build(root);
+      update();
+      setSheet(false);
+      const E = st.el, on = (el, type, fn, opt) => { el.addEventListener(type, fn, opt); st.offs.push(() => el.removeEventListener(type, fn, opt)); };
+      on(E.shell, 'click', onClick);
+      on(document, 'keydown', onKey);
+      on(E.grid, 'pointerdown', onPointerDown);
+      on(E.grid, 'pointermove', onPointerMove);
+      on(E.grid, 'pointerup', endPress);
+      on(E.grid, 'pointercancel', endPress);
+      on(E.grid, 'contextmenu', e => { if (e.target.closest('[data-add]')) e.preventDefault(); });
+      on(E.search, 'input', () => { st.query = E.search.value; applyFilter(); });
+      on(E.search, 'keydown', e => {
+        if (e.key !== 'Escape') return;
+        if (E.search.value) { e.stopPropagation(); E.search.value = ''; st.query = ''; applyFilter(); }
+        else if (st.searchOpen) { e.stopPropagation(); setSearch(false, true); }
+      });
+      on(E.search, 'blur', e => { if (st && st.searchOpen && !E.search.value && e.relatedTarget !== E.searchToggle) setSearch(false); });
+      st.offs.push(CM.bus.on('deck', d => { if (!d || d.seat === st.seat) update(); }));
+      st.offs.push(CM.bus.on('settings', update));
+      st.offs.push(CM.bus.on('viewport', () => setSheet(st.sheetOpen)));
     },
-    unmount() { offs.forEach(f => f()); offs = []; }
+    unmount() {
+      if (!st) return;
+      st.offs.forEach(f => f());
+      st.timers.forEach(clearTimeout);
+      for (const g of st.root.querySelectorAll('.cl-ghost')) g.remove();
+      st = null;
+    }
   };
 })();

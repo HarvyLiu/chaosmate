@@ -1,1 +1,250 @@
-/* Stub created by the foundation so index.html loads cleanly; owned by writer C (hand fan). */
+/* Hand fan (CM.hand) and the card inspect dialog (CM.inspect). Writer C.
+   Hit slots (.hand__slot) are stationary and tile the fan; only the inner visual (.hand__lift) moves.
+   JS sets per-slot geometry (left/top/width/height) and --rest-top, --rest-rot, --ty-hover, --ty-armed.
+   Only transform and opacity animate. */
+.hand {
+  --hand-cw: 150px;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: calc(var(--hand-cw) * 1.4 * .55 + 4px);
+  margin-inline: auto;
+  pointer-events: none;            /* empty parts of the hand never block the table */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.is-compact .hand { --hand-cw: 92px; }
+.is-portrait .hand { --hand-cw: 84px; }
+.hand.is-unsized { width: min(calc(100vw - 32px), 1040px); }
+
+.hand__fan { position: absolute; inset: 0; }
+
+/* ---------- Slot (hit area) ---------- */
+.hand__slot {
+  position: absolute;
+  left: 0; top: 0;
+  display: block;
+  margin: 0; padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.hand__slot:disabled { cursor: default; pointer-events: none; }
+.hand__slot:focus-visible { outline: none; }  /* the ring is drawn on the card itself */
+/* While lifted or armed, the hit area extends up over the raised card (pseudo-elements do not change the slot's box). */
+.hand__slot::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: 100%;
+  height: 0;
+}
+.hand__slot.is-armed::before { height: var(--hand-ext-armed, 0px); }
+.hand__slot.is-hover::before, .hand__slot:focus-visible::before { height: var(--hand-ext-hover, 0px); }
+.hand__slot.is-hover, .hand__slot:focus-visible { z-index: 60 !important; }
+.hand__slot.is-tucked { pointer-events: none; }
+.hand__slot.is-tucked .hand__lift { opacity: 0; }
+.hand.is-waiting .hand__anim { opacity: 0; }
+.hand.is-hidden .hand__slot { cursor: default; }
+/* Small cards: the rarity band keeps only its gem (no truncated label). */
+.hand.is-small .cm-card__rank, .hand.is-small .cm-card__no { visibility: hidden; }
+.hand.is-idle .hand__slot { cursor: default; }
+
+/* ---------- Visual ---------- */
+.hand__lift {
+  --ty: 0px; --rot: var(--rest-rot, 0deg); --s: 1; --push: 0px;
+  position: absolute;
+  left: 0;
+  top: var(--rest-top, 0px);
+  width: var(--card-w);
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  transform: translate(var(--push), var(--ty)) rotate(var(--rot)) scale(var(--s));
+  transition: transform var(--dur-hover) var(--ease-inplace);
+  will-change: transform;
+}
+.hand.is-reflow .hand__lift { transition: none; }
+.hand__anim { position: relative; display: block; width: var(--card-w); }
+.hand__flip { position: relative; display: block; transform-style: preserve-3d; }
+.hand__face { display: block; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.hand__face > .cm-card { display: flex; }
+
+/* In the hand the name sits above the art so it shows while the card peeks. */
+.hand__face .cm-card__band, .hand-fly .cm-card__band { order: -2; }
+.hand__face .cm-card__name, .hand-fly .cm-card__name { order: -1; }
+.hand__face .cm-card__name, .hand-fly .cm-card__name { font-size: max(11px, calc(var(--u) * 14)); }
+
+/* Face-down side for the reveal flip: a real card back without the .cm-card class. */
+.hand__back {
+  position: absolute; inset: 0;
+  display: block;
+  transform: rotateY(180deg);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.hand__backcard {
+  --u: calc(var(--card-w, 160px) / 160);
+  position: relative;
+  display: block;
+  width: var(--card-w);
+  aspect-ratio: 5 / 7;
+  overflow: hidden;
+  border-radius: max(6px, calc(var(--u) * 10));
+}
+.hand__backcard > span { display: block; }
+
+/* Gold glint swept across the newest card after it flips. */
+.hand__glint {
+  position: absolute; inset: 0;
+  border-radius: max(6px, calc(var(--card-w) / 16));
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 236, 170, .75) 48%, rgba(244, 193, 79, .35) 56%, transparent 70%);
+  mix-blend-mode: screen;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Armed ring and keyboard focus ring (never animate shadows: the ring fades by opacity). */
+.hand__anim::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: max(8px, calc(var(--card-w) / 14));
+  box-shadow: 0 0 0 3px var(--gold), 0 0 0 5px var(--gold-dark), 0 0 22px 4px rgba(244, 193, 79, .55);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-select) var(--ease-inplace);
+}
+.hand__slot.is-armed .hand__anim::after { opacity: 1; }
+.hand__slot:focus-visible .hand__anim { outline: var(--focus-ring); outline-offset: 5px; border-radius: max(8px, calc(var(--card-w) / 14)); }
+.hand__slot.is-armed .hand__lift { --ty: var(--ty-armed, 0px); }
+
+/* Locked (dormant) cards: dimmed face and a small seal. */
+.hand__seal { display: none; }
+.hand__slot.is-locked .hand__face { filter: saturate(.3) brightness(.62); }
+.hand__slot.is-locked .hand__seal {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: calc(var(--card-w) * .5);
+  padding: 3px 9px 4px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-0);
+  color: var(--cream-0);
+  box-shadow: inset 0 0 0 1.5px var(--chaos), 0 3px 8px rgba(0, 0, 0, .4);
+  font: 800 11px/1 var(--font-ui);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: translateX(-50%) rotate(-6deg);
+}
+
+/* Hover (pointer devices) and keyboard focus: the visual rises fully into view, straight and larger,
+   with its neighbours pushed outward. The slot itself never moves. */
+@media (hover: hover) and (pointer: fine) {
+  .hand__slot.is-hover .hand__lift { --ty: var(--ty-hover, 0px); --rot: 0deg; --s: var(--hand-s-hover, 1.2); --push: 0px; }
+  .hand__slot.is-hover ~ .hand__slot .hand__lift { --push: var(--hand-push, 0px); }
+  .hand__slot:has(~ .hand__slot.is-hover) .hand__lift { --push: calc(-1 * var(--hand-push, 0px)); }
+}
+.hand__slot:focus-visible .hand__lift { --ty: var(--ty-hover, 0px); --rot: 0deg; --s: var(--hand-s-hover, 1.2); --push: 0px; }
+
+/* "+N" in the compact ladder: opens the spread with every card. */
+.hand__more {
+  position: absolute;
+  z-index: 30;
+  min-width: 44px; min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--gold);
+  color: var(--ink-0);
+  box-shadow: 0 3px 0 var(--gold-dark), 0 6px 14px rgba(0, 0, 0, .4);
+  font: 800 .95rem/1 var(--font-ui);
+  pointer-events: auto;
+}
+.hand__more[hidden] { display: none; }
+.hand.is-spread .hand__more, .hand.is-hidden .hand__more { display: none; }
+
+/* ---------- Compact spread (touch, landscape phones) ---------- */
+.hand__scrim { display: none; }
+.hand.is-spread .hand__scrim {
+  display: block;
+  position: fixed; inset: 0;
+  z-index: 39;
+  margin: 0; padding: 0; border: 0;
+  background: rgba(5, 15, 11, .78);
+  pointer-events: auto;
+  cursor: pointer;
+  animation: hand-fade var(--dur-hover) var(--ease-enter) both;
+}
+.hand.is-spread .hand__fan { position: fixed; inset: 0; z-index: 40; }
+@keyframes hand-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------- Played card in flight (lives on <body> so the hand box never clips it) ---------- */
+.hand-fly {
+  position: fixed;
+  z-index: 45;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+}
+.hand-fly .hand__anim::after, .hand-fly .hand__seal, .hand-fly .hand__glint { display: none; }
+
+/* ---------- Reduced motion: no lift or slide; hover shows an outline only ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .hand__lift { transition: none; }
+  .hand__slot.is-hover .hand__lift, .hand__slot:focus-visible .hand__lift {
+    --ty: 0px; --rot: var(--rest-rot, 0deg); --s: 1; --push: 0px;
+  }
+  .hand__slot.is-armed .hand__lift { --ty: var(--ty-armed, 0px); }
+  .hand__slot ~ .hand__slot .hand__lift, .hand__slot:has(~ .hand__slot.is-hover) .hand__lift { --push: 0px !important; }
+  .hand__slot.is-hover .hand__anim { outline: 3px solid var(--gold); outline-offset: 3px; border-radius: max(8px, calc(var(--card-w) / 14)); }
+  .hand__slot::before { height: 0 !important; }
+  .hand__slot.is-armed::before { height: var(--hand-ext-armed, 0px) !important; }
+}
+
+/* ---------- Inspect dialog (CM.inspect) ----------
+   The card carries name and rarity; the dialog title stays only as the accessible name. */
+.cm-dialog.cm-inspect {
+  --inspect-w: min(260px, calc((100dvh - 96px) / 1.4));
+  width: fit-content;
+  max-width: calc(100vw - 32px);
+  overflow: auto;
+}
+.cm-dialog.cm-inspect[open] {
+  display: grid;
+  grid-template-columns: auto minmax(180px, 240px);
+  grid-template-rows: 1fr auto;
+  grid-template-areas: "card info" "card actions";
+  column-gap: var(--space-6);
+}
+.cm-inspect .cm-dialog__title {
+  position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.cm-inspect .cm-dialog__body, .cm-inspect .inspect { display: contents; }
+.cm-inspect .inspect__card { grid-area: card; --card-w: var(--inspect-w); }
+.cm-inspect .inspect__card .cm-card { box-shadow: inset 0 0 0 max(1px, calc(var(--u) * 1.5)) var(--rarity), 0 4px 0 rgba(0, 0, 0, .35), 0 16px 32px rgba(0, 0, 0, .45); }
+.cm-inspect .inspect__info { grid-area: info; align-self: center; }
+.cm-inspect .cm-dialog__actions { grid-area: actions; flex-direction: column-reverse; align-items: stretch; margin-top: var(--space-4); }
+.inspect__extra {
+  padding: var(--space-3) var(--space-4);
+  border-radius: 10px;
+  background: rgba(255, 250, 240, .07);
+  box-shadow: inset 3px 0 0 var(--gold);
+  color: var(--cream-1);
+  font-size: .95rem;
+  line-height: 1.4;
+}
+.is-portrait .cm-dialog.cm-inspect[open] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  grid-template-areas: "card" "info" "actions";
+  justify-items: center;
+  text-align: center;
+}
+.is-portrait .cm-inspect .inspect__card { --card-w: min(260px, calc(100vw - 96px), calc((100dvh - 240px) / 1.4)); }
+.is-portrait .cm-inspect .inspect__info { margin-top: var(--space-4); }
+.is-portrait .cm-inspect .cm-dialog__actions { flex-direction: row; justify-content: center; }

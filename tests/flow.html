@@ -47,7 +47,8 @@ function privacyLeaks() {
     for (const n of el.querySelectorAll('[aria-label],[title]')) text += ' ' + (n.getAttribute('aria-label') || '') + ' ' + (n.getAttribute('title') || '');
   }
   if (played) text = text.split(played).join(' ');
-  const faces = document.querySelectorAll('.cm-card:not(.cm-card--back), .cm-face, [data-card]').length;
+  // The played card (still finishing its fade in .hand-fly) is public, like its name.
+  const faces = [...document.querySelectorAll('.cm-card:not(.cm-card--back), .cm-face, [data-card]')].filter(n => !n.closest('.hand-fly')).length;
   const names = [...new Set([...M.hands.White, ...M.hands.Black])].map(id => cards[id][1]).filter(n => text.includes(n));
   return faces ? [`${faces} card faces`, ...names] : names;
 }
@@ -271,13 +272,17 @@ async function run() {
     ok(S.arm(0), 'arm Pocket Watch'); await new Promise(r => setTimeout(r, 0));
     ok(document.getElementById('screen').textContent.includes('Masquerade'), 'own hand visible during play');
     const sq = document.querySelector('#screen [data-sq="52"]'); sq.click(); document.querySelector('#screen [data-sq="36"]').click();
-    await new Promise(r => setTimeout(r, 50));
+    // The table settles after its move/card animation (260 ms, 480 ms with a card); poll instead of guessing.
+    for (let t = 0; t < 1500 && M.phase !== 'handoff'; t += 20) await new Promise(r => setTimeout(r, 20));
     eq(M.phase, 'handoff', 'table settles the move');
+    // The curtain rises 180 ms after handoff (after the hand drops); wait for it.
+    for (let t = 0; t < 1500 && !(document.getElementById('dialog').open && document.getElementById('dialog').textContent.includes('Pocket Watch')); t += 20) await new Promise(r => setTimeout(r, 20));
     ok(document.querySelector('#screen [data-sq="52"]') === sq, 'squares keep identity across a move');
     ok(M.hands.White.includes('tower') && document.getElementById('dialog').textContent.includes('Pocket Watch'), 'drawn Bell Tower held; played card is public');
     eq(privacyLeaks(), [], 'no card face or hand card name in the DOM during handoff');
     ok(document.getElementById('dialog').open, 'handoff curtain open');
-    S.reveal(); await new Promise(r => setTimeout(r, 450));
+    S.reveal();
+    for (let t = 0; t < 1500 && document.getElementById('dialog').open; t += 20) await new Promise(r => setTimeout(r, 20));
     ok(!document.getElementById('dialog').open, 'curtain closes on reveal');
     S.quit(); await CM.shell.go('title');
     const opener = document.querySelector('#screen button'); opener.focus();

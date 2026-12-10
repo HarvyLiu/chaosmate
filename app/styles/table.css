@@ -1,1 +1,358 @@
-/* Stub created by the foundation so index.html loads cleanly; owned by writer B (match table). */
+/* Match table (writer B): centred board, player bars, side columns, hand slot.
+   Layout by grid areas per viewport class (is-wide / is-compact / is-portrait, set by CM.shell).
+   Board size comes from --board (clamp/min, no JS). Animate transform and opacity only. */
+
+/* ---------- Grid: wide (default) ---------- */
+.tbl {
+  --side: 240px;
+  --gap: 32px;
+  --bar-gap: 10px;
+  --bar-row: calc(var(--bar-h) + var(--bar-gap));
+  --board: min(calc(100dvh - 2 * var(--bar-row) - var(--hand-peek) - 32px), calc(100vw - 2 * var(--side) - 2 * var(--gap) - 32px), 760px);
+  position: relative;
+  height: 100dvh;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--board) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) var(--bar-row) var(--board) var(--bar-row) minmax(0, 1fr) var(--hand-peek);
+  grid-template-areas:
+    ".    .      ."
+    "left top    right"
+    "left board  right"
+    "left bottom right"
+    ".    .      ."
+    "hand hand   hand";
+  column-gap: var(--gap);
+  padding: 0 16px;
+  user-select: none;
+}
+
+/* ---------- Side columns ----------
+   Both 240 px, spanning exactly from the top bar's top to the bottom bar's bottom.
+   Left: menu row (level with the opponent bar), objective, move list filling the rest.
+   Right: opponent's hand tray (level with the opponent bar), last played card (only once a card
+   has been played), your deck tray (level with your bar). */
+.tbl__left, .tbl__right {
+  display: flex; flex-direction: column; gap: var(--space-3);
+  width: min(var(--side), 100%);
+  min-height: 0;
+}
+.tbl__left { grid-area: left; justify-self: end; }
+.tbl__right { grid-area: right; justify-self: start; }
+.tbl__menu-row { display: flex; align-items: center; gap: var(--space-3); height: var(--bar-h); flex: none; }
+.tbl__format {
+  display: inline-flex; align-items: center; min-height: 30px; padding: 0 var(--space-3);
+  border-radius: var(--radius-pill); background: rgba(11, 32, 25, .6);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .12);
+  color: var(--cream-1); font: 700 .85rem/1 var(--font-ui); letter-spacing: .02em;
+  font-variant-numeric: tabular-nums;
+}
+.tbl__label {
+  font: 700 .72rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase;
+  color: var(--cream-2); margin-bottom: var(--space-2);
+}
+
+/* Objective card: cream paper, coral edge when a world rule is in play. */
+.tbl__obj {
+  position: relative; flex: none;
+  display: grid; gap: var(--space-1);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-radius: var(--radius-panel);
+  background: var(--cream-1); color: var(--ink-0);
+  box-shadow: 0 4px 0 var(--felt-0), var(--shadow-soft);
+}
+.tbl__obj::before {
+  content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 4px;
+  border-radius: 0 4px 4px 0; background: var(--board-dark);
+}
+.tbl__obj.is-world::before { background: var(--chaos); }
+.tbl__obj.is-over::before { background: var(--gold-dark); }
+.tbl__obj::after { /* flash ring when the objective changes (opacity only) */
+  content: ""; position: absolute; inset: -4px; border-radius: calc(var(--radius-panel) + 4px);
+  box-shadow: 0 0 0 3px var(--gold), 0 0 24px rgba(244, 193, 79, .6);
+  opacity: 0; pointer-events: none;
+}
+.tbl__kicker { font: 700 .7rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+.tbl__obj.is-world .tbl__kicker { color: var(--chaos-dark); }
+.tbl__obj-title { font: 850 1.3rem/1.1 var(--font-display); letter-spacing: var(--display-tracking); }
+.tbl__obj-text { font-size: .9rem; line-height: 1.35; color: var(--ink-1); }
+.tbl__obj-text:empty { display: none; }
+
+/* Moves: six persistent rows in a panel that fills the rest of the column. */
+.tbl__moves {
+  flex: 1 1 auto; min-height: 0; overflow: hidden;
+  padding: var(--space-3) var(--space-2) var(--space-2);
+  border-radius: var(--radius-panel);
+  background: rgba(11, 32, 25, .55);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .09);
+}
+.tbl__moves .tbl__label { padding-left: var(--space-3); }
+.tbl__mlist { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: 32px; gap: 2px; align-content: start; }
+.tbl__mlist[data-empty]::before { content: "No moves yet."; padding-left: var(--space-3); color: var(--cream-2); font-size: .9rem; line-height: 32px; }
+.mv {
+  display: grid; grid-template-columns: 2.6em 10px 1fr auto; align-items: center; gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border-radius: 8px; color: var(--cream-1); font-size: .95rem; font-variant-numeric: tabular-nums;
+}
+.mv[hidden] { display: none; }
+.mv.is-latest { background: rgba(255, 250, 240, .1); }
+.mv__n { color: var(--cream-2); font-size: .8rem; }
+.mv__dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cream-0); box-shadow: inset 0 0 0 1.5px var(--felt-0); }
+.mv[data-army="Black"] .mv__dot { background: #283a39; box-shadow: inset 0 0 0 1.5px var(--cream-2); }
+.mv__t { font-weight: 650; }
+.mv__card { width: 9px; height: 9px; transform: rotate(45deg); background: var(--gold); box-shadow: 0 0 0 1.5px var(--felt-0); opacity: 0; }
+.mv.has-card .mv__card { opacity: 1; }
+
+/* Trays: bar-height panels in the right column. */
+.tbl__tray {
+  flex: none; display: flex; align-items: center; gap: var(--space-3);
+  height: var(--bar-h); padding: 0 var(--space-4) 0 var(--space-2);
+  border-radius: 12px;
+  background: rgba(11, 32, 25, .62);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .09);
+}
+.tbl__tray-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tbl__tray-name { font: 850 1rem/1.1 var(--font-display); letter-spacing: var(--display-tracking); color: var(--cream-0); white-space: nowrap; }
+.tbl__count { font: 600 .8rem/1 var(--font-ui); color: var(--cream-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tbl__fan { --card-w: 26px; position: relative; flex: none; width: 84px; height: 44px; }
+.tbl__fan-card {
+  position: absolute; left: 29px; top: 4px;
+  transform-origin: 50% 130%;
+  transform: translateX(calc((var(--i) - (var(--n, 1) - 1) / 2) * 7px)) rotate(calc((var(--i) - (var(--n, 1) - 1) / 2) * 7deg));
+  transition: transform var(--dur-slide) var(--ease-inplace), opacity var(--dur-slide) var(--ease-inplace);
+}
+.tbl__fan-card .cm-card { box-shadow: 0 1px 0 rgba(0, 0, 0, .3); }
+.tbl__fan-card.is-out { opacity: 0; transform: translateY(8px); }
+.tbl__deck { margin-top: auto; }
+.tbl__pile { --card-w: 26px; position: relative; flex: none; width: 40px; height: 44px; }
+.tbl__pile::before { /* empty deck: a faint solid card shape */
+  content: ""; position: absolute; left: 4px; top: 4px; width: var(--card-w); aspect-ratio: 5 / 7;
+  border-radius: 5px; background: rgba(255, 250, 240, .08); opacity: 0;
+}
+.tbl__pile.is-empty::before { opacity: 1; }
+.tbl__pile-card { position: absolute; left: 4px; top: 4px; transform: translate(calc(var(--i) * 3px), calc(var(--i) * -2px)); transition: opacity var(--dur-hover) linear; }
+.tbl__pile-card .cm-card { box-shadow: 0 1px 0 rgba(0, 0, 0, .3); }
+.tbl__pile-card.is-out { opacity: 0; }
+
+/* Last played: hidden until a card has been played. */
+.tbl__played {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  opacity: 0; visibility: hidden;
+  transition: opacity var(--dur-select) var(--ease-inplace), visibility 0s linear var(--dur-select);
+}
+.tbl__played.is-shown { opacity: 1; visibility: visible; transition: opacity var(--dur-select) var(--ease-inplace); }
+.tbl__played-slot { --card-w: 140px; position: relative; width: var(--card-w); aspect-ratio: 5 / 7; border-radius: var(--radius-card); }
+.tbl__played-face { position: absolute; inset: 0; }
+.tbl__played-face .cm-card { pointer-events: none; }
+/* ---------- Player bars ---------- */
+.bar {
+  display: flex; align-items: center; gap: var(--space-3);
+  height: var(--bar-h); min-width: 0;
+  padding: 0 6px 0 8px;
+  border-radius: 12px;
+  background: rgba(11, 32, 25, .62);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .09);
+}
+.bar--top { grid-area: top; align-self: start; }
+.bar--bottom { grid-area: bottom; align-self: end; }
+.bar__disc {
+  flex: none; display: grid; place-items: center;
+  width: 40px; height: 40px; padding: 6px; border-radius: 10px;
+  background: var(--felt-0); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .16);
+}
+.bar[data-seat="Black"] .bar__disc { background: var(--cream-2); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .2); }
+.bar__disc .chessman { width: 100%; height: 100%; }
+.bar__who { display: flex; flex-direction: column; justify-content: center; min-width: 0; flex: 1 1 auto; }
+.bar__name { font: 850 1.1rem/1.1 var(--font-display); letter-spacing: var(--display-tracking); color: var(--cream-0); white-space: nowrap; }
+.bar__army { font-size: .78rem; color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar__army:empty { display: none; }
+.bar__pts {
+  flex: none; min-width: 0; padding: 4px 8px; border-radius: var(--radius-pill);
+  background: rgba(255, 250, 240, .1); color: var(--cream-0);
+  font: 700 .85rem/1 var(--font-ui); font-variant-numeric: tabular-nums;
+}
+.bar__pts:empty { display: none; }
+.bar__clock {
+  position: relative; isolation: isolate; flex: none;
+  display: grid; place-items: center end;
+  min-width: 118px; height: 44px; padding: 0 14px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .3);
+  color: var(--cream-1);
+  font-size: 1.7rem; line-height: 1;
+}
+.bar__clock::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  background: var(--cream-0); opacity: 0;
+  transition: opacity var(--dur-select) var(--ease-inplace);
+}
+.bar.is-running .bar__clock { color: var(--ink-0); }
+.bar.is-running .bar__clock::before { opacity: 1; }
+.bar.is-low .bar__clock { color: #ff8f80; }
+.bar.is-low.is-running .bar__clock { color: #fff; }
+.bar.is-low .bar__clock::before { background: var(--chaos-dark); }
+.bar.is-low.is-running .bar__time { animation: tbl-pulse 1s ease-in-out infinite; }
+@keyframes tbl-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+.bar.is-winner { box-shadow: inset 0 0 0 2px var(--gold); }
+.bar.is-winner .bar__name::after { content: " · Winner"; color: var(--gold); font-size: .85em; }
+
+/* ---------- Board ---------- */
+.board {
+  grid-area: board;
+  position: relative;
+  width: var(--board); height: var(--board);
+  border-radius: var(--radius-board);
+  box-shadow: 0 0 0 5px var(--felt-0), 0 9px 0 0 var(--felt-0), 0 14px 32px rgba(0, 0, 0, .45);
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.board__squares, .board__pieces {
+  position: absolute; inset: 0;
+  display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+}
+.board__squares { border-radius: inherit; overflow: hidden; }
+.board__pieces { pointer-events: none; }
+.sq {
+  position: relative; display: block; min-width: 0; min-height: 0;
+  margin: 0; padding: 0; border: 0; border-radius: 0;
+  background: var(--board-light);
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+.sq--dark { background: var(--board-dark); }
+.sq:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; z-index: 1; }
+.tbl.is-play .sq.is-movable, .tbl.is-play .sq.is-target { cursor: pointer; }
+.sq::before, .sq::after { content: ""; position: absolute; pointer-events: none; opacity: 0; }
+.sq::after { transform: scale(.5); }
+.sq.is-dot::after, .sq.is-cap::after { transform: none; }
+/* Fill overlays: last move, selection. */
+.sq::before { inset: 0; background: var(--hl-last); }
+.sq.is-last::before { opacity: 1; transition: opacity var(--dur-select) var(--ease-inplace); }
+.sq.is-sel::before { opacity: 1; background: var(--hl-selected); }
+.sq.is-check { background-image: var(--hl-check); }
+/* Marks: legal dot, capture ring, card-only diamond. */
+/* Local targets from the art review: dot 33% at .18, capture ring 6 px at the same opacity. */
+.board { --tbl-dot: rgba(0, 0, 0, .18); --tbl-dot-size: 33%; }
+.sq.is-dot::after {
+  opacity: 1; inset: calc((100% - var(--tbl-dot-size)) / 2); border-radius: 50%; background: var(--tbl-dot);
+  transition: opacity var(--dur-select) var(--ease-inplace), transform var(--dur-select) var(--ease-inplace);
+}
+.sq.is-cap::after { opacity: 1; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 6px var(--tbl-dot); transition: opacity var(--dur-select) var(--ease-inplace); }
+.sq.is-card::after {
+  opacity: 1; inset: 36%; border-radius: 3px;
+  background: var(--hl-card-fill); box-shadow: 0 0 0 2px var(--hl-card-outline);
+  transform: rotate(45deg);
+}
+.sq.is-card.is-cap::after { inset: 7% 7% auto auto; width: 22%; height: 22%; }
+@starting-style {
+  .sq.is-dot::after { opacity: 0; transform: scale(.4); }
+  .sq.is-cap::after, .sq.is-last::before { opacity: 0; }
+}
+/* Coordinates inside edge squares, board colours inverted. */
+.sq__r, .sq__f {
+  position: absolute; pointer-events: none;
+  font: 700 clamp(9px, calc(var(--board) / 46), 15px)/1 var(--font-ui);
+  color: var(--board-dark);
+}
+.sq--dark .sq__r, .sq--dark .sq__f { color: var(--board-light); }
+.sq__r { left: 5%; top: 5%; }
+.sq__f { right: 6%; bottom: 4%; }
+
+/* Pieces: the outer .pc is grid-placed and carries FLIP/drag transforms; .pc__g is the inner
+   visual that lifts on hover. */
+.pc { position: relative; z-index: 1; min-width: 0; min-height: 0; }
+.pc.is-moving { z-index: 3; }
+.pc.is-drag { z-index: 5; }
+.pc.is-gone { z-index: 2; }
+.pc__g {
+  display: block; width: 100%; height: 100%; padding: 6%;
+  transition: transform var(--dur-hover) var(--ease-inplace);
+}
+.pc__g .chessman { filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .22)); }
+.pc.is-drag .pc__g { transform: scale(1.12); }
+@media (hover: hover) and (pointer: fine) {
+  .pc.is-hover .pc__g { transform: translateY(-3%) scale(1.03); }
+}
+
+/* ---------- Hand slot ---------- */
+.tbl__hand { grid-area: hand; position: relative; z-index: 6; min-width: 0; min-height: 0; }
+
+/* ---------- Compact landscape (phones) ----------
+   Left: menu, opponent bar, objective in the gap, own bar. Right: the hand slot, ≥ 12 px from
+   the board (column gap) and ≥ 8 px from the screen edge (padding). */
+.is-compact .tbl {
+  --gap: 12px;
+  --bar-h: 48px;
+  --board: min(calc(100dvh - 16px), calc(100vw - 400px));
+  grid-template-columns: minmax(0, 1fr) var(--board) minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "menu   board hand"
+    "top    board hand"
+    "obj    board hand"
+    "bottom board hand";
+  row-gap: var(--space-2);
+  padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+}
+.is-compact .tbl__left { display: contents; }
+.is-compact .tbl__menu-row { grid-area: menu; height: auto; }
+.is-compact .tbl__obj { grid-area: obj; align-self: center; padding: var(--space-2) var(--space-3) var(--space-3); }
+.is-compact .tbl__obj-title { font-size: 1.05rem; }
+.is-compact .tbl__obj-text { font-size: .8rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.is-compact .tbl__moves, .is-compact .tbl__right { display: none; }
+.is-compact .board { grid-row: 1 / -1; align-self: center; }
+.is-compact .bar { align-self: auto; gap: var(--space-2); padding: 0 4px 0 6px; border-radius: 10px; }
+.is-compact .bar__disc { width: 32px; height: 32px; padding: 4px; border-radius: 8px; }
+.is-compact .bar__name { font-size: 1rem; }
+.is-compact .bar__clock { min-width: 92px; height: 38px; padding: 0 10px; font-size: 1.35rem; }
+.is-compact .tbl__hand { grid-row: 1 / -1; align-self: stretch; }
+
+/* ---------- Portrait ----------
+   The top row and the bars + board are centred as one group above a 96 px hand strip. */
+.is-portrait .tbl {
+  --gap: 8px;
+  --bar-h: 52px;
+  --bar-gap: 6px;
+  --portrait-hand: 96px;
+  --board: min(calc(100vw - 16px), calc(100dvh - 72px - 2 * var(--bar-row) - var(--portrait-hand)), 640px);
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto var(--bar-row) var(--board) var(--bar-row) minmax(0, 1fr) var(--portrait-hand);
+  grid-template-areas:
+    ".      ."
+    "menu   obj"
+    "top    top"
+    "board  board"
+    "bottom bottom"
+    ".      ."
+    "hand   hand";
+  column-gap: var(--space-2);
+  row-gap: 0;
+  padding: max(8px, env(safe-area-inset-top)) 8px 0;
+}
+.is-portrait .tbl__left { display: contents; }
+.is-portrait .tbl__menu-row { grid-area: menu; height: auto; margin-bottom: var(--space-2); }
+.is-portrait .tbl__format { display: none; }
+.is-portrait .tbl__obj {
+  grid-area: obj; align-self: center; display: flex; align-items: baseline; gap: var(--space-2);
+  min-height: var(--hit-min); margin-bottom: var(--space-2); padding: 6px var(--space-4); border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+.is-portrait .tbl__obj::before { display: none; }
+.is-portrait .tbl__obj::after { border-radius: var(--radius-pill); }
+.is-portrait .tbl__kicker { display: none; }
+.is-portrait .tbl__obj-title { flex: none; font-size: 1rem; }
+.is-portrait .tbl__obj-text { font-size: .8rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.is-portrait .tbl__moves, .is-portrait .tbl__right { display: none; }
+.is-portrait .board, .is-portrait .bar { justify-self: center; width: var(--board); }
+.is-portrait .bar__clock { min-width: 100px; height: 40px; font-size: 1.45rem; }
+/* The rotate hint shows at the top on the portrait table, clear of the hand. */
+html.is-portrait[data-screen="table"] #toast { top: max(12px, env(safe-area-inset-top)); bottom: auto; transform: translateY(-12px); }
+html.is-portrait[data-screen="table"] #toast.is-shown { transform: none; }
+/* ---------- Reduced motion: no slides, lifts or pulses ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .pc__g, .pc.is-hover .pc__g, .pc.is-drag .pc__g { transform: none !important; }
+  .bar.is-low.is-running .bar__time { animation: none; }
+  .tbl__fan-card.is-out { transform: none; }
+  .sq.is-movable:hover { outline: 2px solid rgba(244, 193, 79, .7); outline-offset: -2px; }
+}
