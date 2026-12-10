@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en" data-no-boot>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chaosmate online flow checks</title><link rel="icon" href="data:,">
+<style>#log{position:fixed;z-index:9;top:0;left:0;margin:0;padding:6px 10px;background:#fff;color:#000;font:12px/1.4 monospace;white-space:pre-wrap;max-width:100vw}</style>
+</head>
+<body>
+<pre id="log">Running...</pre>
+<script src="../game.js"></script>
+<script src="../app/core/bus.js"></script><script src="../app/core/settings.js"></script><script src="../app/core/decks.js"></script><script src="../app/core/session.js"></script>
+<script src="../app/core/config.js"></script><script src="../app/core/online.js"></script>
+<script>
+'use strict';
+// Online mode of CM.session and CM.online without a server: recorded server messages go in through a
+// fake link (session) or a fake WebSocket and fetch (CM.online). Prints PASS n checks / FAIL ....
+const log = document.getElementById('log');
+const errors = [];
+addEventListener('error', e => errors.push(e.message || String(e.error)));
+let checks = 0;
+function ok(cond, msg) { if (!cond) throw new Error(msg); checks++; }
+const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function until(cond, ms = 3000) { for (let i = 0; i < ms / 20 && !cond(); i++) await wait(20); return cond(); }
+function seeded(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+let t = 0; const now = () => t;
+const S = CM.session, M = CM.match;
+const events = [];
+for (const name of ['select','arm','move','draw','world','handoff','reveal','duel','promote','clock','over','start','quit','net','settings'])
+  CM.bus.on(name, d => events.push([name, d]));
+const names = from => events.slice(from).map(e => e[0]).filter(n => n !== 'clock');
+const last = name => { for (let i = events.length - 1; i >= 0; i--) if (events[i][0] === name) return events[i][1]; return null; };
+const count = name => events.filter(e => e[0] === name).length;
+const backup = {settings: localStorage.getItem('cm.settings'), decks: localStorage.getItem('cmDecks'), online: localStorage.getItem('cm.online')};
+const DOT = '\u00b7';
+function defaults() { CM.settings.set({format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}); }
+function viewFor(o) {
+  return Object.assign({s: start(), hand: [], handCount: {White: 0, Black: 0}, deckCount: {White: 10, Black: 10}, fresh: false,
+    clocks: {White: 180000, Black: 180000}, running: 'White', scores: {White: 0, Black: 0}, result: '', lastMove: null,
+    format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos.slice(), phase: 'play', fight: null}, o);
+}
+const lobby = state => ({state, seats: {White: {taken: true, connected: true, ready: true, graceUntil: null}, Black: {taken: true, connected: true, ready: true, graceUntil: null}}, expiresAt: null, rematch: {White: false, Black: false}});
+const upd = (v, list, view, startsIn = 0) => ({t: 'update', v, events: list.map(([name, detail]) => ({name, detail})), view, now: Date.now(), startsIn});
+const welcome = (v, view, seat = 'Black') => ({t: 'welcome', p: 1, code: 'KXRT', seat, v, lobby: lobby(view ? 'playing' : 'waiting'), view, now: Date.now(), startsIn: 0});
+const mv = (from, to, s0, seat, extra) => ({from, to, piece: s0.b[from], captured: '', gain: 0, card: null, outcome: null, promo: null, army: s0.turn, seat, ...extra});
+
+async function session() {
+  localStorage.removeItem('cmDecks'); localStorage.removeItem('cm.online'); CM.decks.reload(); defaults();
+  const sent = [];
+  const sentLast = () => sent[sent.length - 1];
+  ok(S.attach({seat: 'Black', send: m => sent.push(m), now}), 'attach');
+  eq([M.seat, M.phase], ['Black', 'idle'], 'attached, idle');
+  ok(!S.start(), 'start() refused while online');
+  let from = events.length;
+  ok(S.receive(welcome(0, null)), 'lobby welcome accepted');
+  eq(names(from), [], 'lobby welcome emits nothing');
+
+  // --- match start
+  t = 0; from = events.length;
+  const s0 = start();
+  S.receive(upd(1, [['start', {format: 'Blitz', preset: 'Standard', online: true}]], viewFor({s: s0}), 260));
+  eq(names(from), ['start'], 'start update emits start');
+  eq(last('start'), {format: 'Blitz', preset: 'Standard', online: true}, 'start detail');
+  eq([M.phase, M.seat, M.s.turn, M.format, M.hands.Black, M.decks.White.length, M.decks.Black.length],
+    ['play', 'Black', 'White', 'Blitz', [], 10, 10], 'CM.match from the start view');
+  ok(M.decks.White.every(x => x === null) && M.decks.Black.every(x => x === null), 'decks are nulls');
+  ok(!S.select(52) && !S.select(12) && M.selected === -1, 'select refused on the opponent\'s turn');
+  ok(!S.arm(0) && M.held === -1, 'arm refused on the opponent\'s turn');
+  ok(!S.promote('q') && !S.duelChoose(0, 'Black') && !S.reveal(), 'promote, duel and reveal refused');
+  // display clock: White runs from receipt + startsIn, clamps at 0, never ends the match
+  t = 200; S.tick(t); eq(M.clocks.White, 180000, 'clock waits for startsIn');
+  t = 1260; S.tick(t); eq([M.clocks.White, M.clocks.Black], [179000, 180000], 'only the running seat counts down');
+  t = 1e9; S.tick(t); eq([M.clocks.White, M.phase, M.result], [0, 'play', ''], 'clock clamps at 0 and never ends the match');
+  eq(sent, [], 'nothing sent yet');
+
+  // --- White's quiet move reaches Black
+  t = 0; from = events.length;
+  const s1 = resolveMove(s0, 52, 36);
+  S.receive(upd(2, [['move', mv(52, 36, s0, 'White')], ['draw', {seat: 'White', id: null, roll: null, text: '', awakened: false}]],
+    viewFor({s: s1, handCount: {White: 1, Black: 0}, deckCount: {White: 9, Black: 10}, running: 'Black'}), 260));
+  eq(names(from), ['move', 'draw'], 'quiet move: move, draw');
+  eq([M.phase, M.hands.White, M.s.b[36], M.decks.White.length], ['resolving', [null], 'P', 9], 'opponent hand is nulls');
+  ok(!S.select(12), 'input locked while resolving');
+  from = events.length;
+  ok(S.settle(), 'settle');
+  eq(names(from), ['reveal'], 'reveal when Black becomes active');
+  eq([last('reveal'), M.phase], [{seat: 'Black', newest: null}, 'play'], 'reveal detail');
+
+  // --- Black moves: intent sent, no optimistic change; error unlocks
+  ok(S.select(12) && M.selected === 12, 'Black selects e7');
+  S.select(28);
+  eq(sentLast(), {t: 'move', v: 2, from: 12, to: 28, card: null, promo: null}, 'move intent sent');
+  eq([M.phase, M.s.b[28], M.s.b[12]], ['resolving', '', 'p'], 'no optimistic board change');
+  ok(!S.settle() && !S.select(12), 'locked until the server answers');
+  from = events.length;
+  S.receive({t: 'error', code: 'stale', message: '', v: 2});
+  eq([M.phase, M.selected, names(from)], ['play', -1, ['select']], 'error without welcome unlocks input');
+  ok(S.select(12) && M.selected === 12, 'can select again after error');
+  S.select(28);
+  from = events.length;
+  S.receive({t: 'error', code: 'illegal', message: '', v: 2});
+  S.receive(welcome(2, viewFor({s: s1, handCount: {White: 1, Black: 0}, deckCount: {White: 9, Black: 10}, running: 'Black'})));
+  eq(names(from), ['select', 'start'], 'error then welcome: unlock, rebuild');
+  eq([M.phase, M.seat, M.hands.White, last('start').online], ['play', 'Black', [null], true], 'welcome snapshot');
+  S.select(12); S.select(28);
+  eq(sent.filter(m => m.t === 'move').length, 3, 'three move intents');
+  // the answer: Black's own draw; settle called inside the move listener is deferred
+  from = events.length;
+  const s2 = resolveMove(s1, 12, 28);
+  const off = CM.bus.on('move', () => S.settle());
+  S.receive(upd(3, [['move', mv(12, 28, s1, 'Black')], ['draw', {seat: 'Black', id: 'boots', roll: null, text: '', awakened: false}]],
+    viewFor({s: s2, hand: ['boots'], fresh: true, handCount: {White: 1, Black: 1}, deckCount: {White: 9, Black: 9}, running: 'White'}), 260));
+  off();
+  eq(names(from), ['move', 'draw'], 'own move: move, draw, no reveal (White to move)');
+  eq([M.phase, M.hands.Black, M.fresh.Black, last('draw').id], ['play', ['boots'], true, 'boots'], 'own hand ids');
+  ok(!S.arm(0) && !S.select(11), 'arm and select refused on the opponent\'s turn');
+
+  // --- White's card move with a world
+  from = events.length;
+  const s3 = resolveMove({...s2, awake: true}, 62, 45, undefined, 'race');
+  S.receive(upd(4, [['move', mv(62, 45, s2, 'White', {card: 'race'})], ['world', {id: 'race'}],
+    ['draw', {seat: 'White', id: null, roll: null, text: '', awakened: false}]],
+    viewFor({s: s3, hand: ['boots'], fresh: true, handCount: {White: 1, Black: 1}, deckCount: {White: 8, Black: 9}, running: 'Black'}), 480));
+  eq(names(from), ['move', 'world', 'draw'], 'card move: move, world, draw');
+  eq([M.s.mode, M.phase], ['race', 'resolving'], 'world in the view');
+  S.settle();
+  eq([last('reveal'), M.fresh.Black], [{seat: 'Black', newest: 'boots'}, false], 'reveal shows the own fresh card');
+
+  // --- a duel round
+  ok(S.select(11), 'select d7'); S.select(27);
+  eq(sentLast().t, 'move', 'move sent');
+  from = events.length;
+  const fight = {from: 11, to: 27, promo: null, card: null, army: 'Black', attacker: 'Black', defender: 'White', chooser: 'Black', round: 1, h: [2, 2], last: null, sealed: false};
+  const duel = (stage, f, extra) => ({stage, seat: f.chooser, attacker: f.attacker, defender: f.defender, army: f.army, from: f.from, to: f.to, h: f.h, round: f.round, last: f.last, ...extra});
+  const dv = f => viewFor({s: {...s3, mode: 'duel'}, hand: ['boots'], handCount: {White: 1, Black: 1}, deckCount: {White: 8, Black: 9}, running: f.chooser, phase: 'duel', fight: f});
+  S.receive(upd(5, [['duel', duel('choose', fight)]], dv(fight)));
+  eq([names(from), M.phase, M.fight.chooser, M.fight.choices], [['duel'], 'duel', 'Black', []], 'duel opens from the server');
+  ok(!S.duelChoose(0, 'White'), 'only own seat may choose');
+  ok(S.duelChoose(0, 'Black'), 'attacker picks');
+  eq(sentLast(), {t: 'duel', v: 5, pick: 0}, 'duel intent sent');
+  ok(!S.duelChoose(1, 'Black'), 'one pick per turn while waiting');
+  const sealed = {...fight, chooser: 'White', sealed: true};
+  S.receive(upd(6, [['duel', duel('sealed', sealed)]], dv(sealed)));
+  eq([last('duel').stage, M.phase], ['sealed', 'duel'], 'sealed');
+  ok(!S.duelChoose(1, 'Black'), 'defender\'s turn: Black refused');
+  // reconnect mid-duel: welcome rebuilds and re-emits the stage
+  from = events.length;
+  S.receive(welcome(6, dv(sealed)));
+  eq([names(from), last('duel').stage, last('duel').seat], [['start', 'duel'], 'sealed', 'White'], 'welcome mid-duel: start, duel');
+  from = events.length;
+  const s4 = resolveMove(s3, 11, 27);
+  S.receive(upd(7, [['duel', duel('done', {...sealed, h: [2, 0], last: [0, 2]}, {outcome: 'capture won', seat: null})],
+    ['move', mv(11, 27, s3, 'Black', {outcome: 'capture won'})], ['draw', {seat: 'Black', id: 'boots', roll: null, text: '', awakened: false}]],
+    viewFor({s: s4, hand: ['boots', 'boots'], fresh: true, handCount: {White: 1, Black: 2}, deckCount: {White: 8, Black: 8}, running: 'White'}), 260));
+  eq(names(from), ['duel', 'move', 'draw'], 'duel end: duel, move, draw');
+  eq([M.fight, M.phase], [null, 'resolving'], 'fight cleared');
+  from = events.length; S.settle();
+  eq([names(from), M.phase], [[], 'play'], 'no reveal when the opponent becomes active');
+
+  // --- resign by either seat, then over
+  ok(S.resign('White'), 'resign on the opponent\'s turn');
+  eq(sentLast(), {t: 'resign'}, 'resign sent');
+  from = events.length;
+  const result = `White seat wins ${DOT} resignation`;
+  S.receive(upd(8, [['over', {result}]], viewFor({s: s4, phase: 'over', result, running: null})));
+  eq([names(from), M.phase, M.result], [['over'], 'over', result], 'over');
+  ok(!S.select(52) && !S.resign() && !S.tick(5000), 'no input after over');
+
+  // --- mate on a move: over comes once, after settle
+  S.receive(welcome(9, viewFor({s: s1, handCount: {White: 1, Black: 0}, running: 'Black'})));
+  S.select(12); S.select(28);
+  from = events.length;
+  const mate = `Black seat wins (Black army) ${DOT} checkmate`;
+  S.receive(upd(10, [['move', mv(12, 28, s1, 'Black')], ['over', {result: mate}]], viewFor({s: s2, phase: 'over', result: mate, running: null})));
+  eq([names(from), M.phase], [['move'], 'resolving'], 'over waits for the move to settle');
+  S.settle();
+  eq([names(from), last('over').result, M.phase], [['move', 'over'], mate, 'over'], 'over once after settle');
+  ok(count('handoff') === 0, 'no handoff ever online');
+
+  // --- detach, then Pass & Play in the same page
+  ok(S.detach() && M.seat === null, 'detach');
+  t = 0; from = events.length;
+  ok(S.start({random: seeded(1), now}), 'Pass & Play starts after detach');
+  ok(S.select(52) && M.selected === 52, 'White selects e2'); S.select(36);
+  ok(S.settle() && M.phase === 'handoff' && last('handoff').to === 'Black', 'handoff in Pass & Play');
+  ok(S.reveal() && M.phase === 'play' && S.activeSeat() === 'Black', 'reveal in Pass & Play');
+  t = 1000; S.tick(t); eq(M.clocks.Black, 179000, 'Pass & Play clock runs');
+  // attach stops a local match; quit() online detaches
+  ok(S.attach({seat: 'White', send: () => {}, now}) && M.phase === 'idle' && M.seat === 'White', 'attach clears a local match');
+  S.quit(); eq([M.seat, M.phase, last('quit')], [null, 'idle', {}], 'quit detaches');
+  ok(S.start({random: seeded(2), now}) && M.phase === 'play', 'Pass & Play after quit');
+  S.quit();
+}
+
+// ---- CM.online with a fake WebSocket and fetch
+const sockets = [], requests = [];
+let reply = null;
+class FakeSocket {
+  constructor(url, protocols) { this.url = url; this.protocols = protocols; this.sent = []; this.readyState = 0; sockets.push(this); }
+  send(data) { this.sent.push(typeof data === 'string' && data !== 'ping' ? JSON.parse(data) : data); }
+  close(code) { this.readyState = 3; this.closedWith = code || 1000; }
+  open() { this.readyState = 1; this.onopen && this.onopen(); }
+  deliver(msg) { this.onmessage && this.onmessage({data: JSON.stringify(msg)}); }
+  drop(code = 1006) { this.readyState = 3; this.onclose && this.onclose({code}); }
+}
+// Saves a valid draft for `seat` under the current settings that differs from the starter list, so a
+// deck sent for the wrong seat shows up (with no drafts both seats get the same starter list).
+function altDraft(seat) {
+  const base = CM.decks.starter(), sorted = l => JSON.stringify(l.slice().sort());
+  for (let i = 0; i < base.length; i++) for (const id of CM.decks.pool()) {
+    const list = base.slice(); list[i] = id;
+    if (!CM.decks.valid(list) || sorted(list) === sorted(base)) continue;
+    const all = JSON.parse(localStorage.getItem('cmDecks') || '{}');
+    all[CM.decks.key(seat)] = list;
+    localStorage.setItem('cmDecks', JSON.stringify(all)); CM.decks.reload();
+    return list;
+  }
+  throw new Error('no alternative draft for ' + seat);
+}
+async function online() {
+  eq([CM.config.server(), CM.config.http()], ['ws://127.0.0.1:8787', 'http://127.0.0.1:8787'], 'local default server');
+  window.WebSocket = FakeSocket;
+  window.fetch = async (url, init) => {
+    requests.push({url, body: JSON.parse(init.body)});
+    const r = typeof reply === 'function' ? reply() : reply;
+    return new Response(JSON.stringify(r.body), {status: r.status, headers: {'content-type': 'application/json'}});
+  };
+  const O = CM.online;
+  localStorage.removeItem('cm.online');
+  CM.settings.set({format: 'Rapid', preset: 'Quiet Table'});
+  const mine = CM.settings.values();
+  eq(O.state().state, 'closed', 'closed at first');
+  ok(O.stored() === null, 'nothing stored');
+
+  // bad code: no request
+  let r = await O.join('KIRT');
+  eq([r.ok, r.error.code, requests.length], [false, 'bad_code', 0], 'I is not a code letter');
+  // HTTP errors keep the server code
+  reply = {status: 429, body: {t: 'error', code: 'rate_limited', message: 'slow down', retryAfter: 30}};
+  r = await O.join('kxrt');
+  eq([r.error.code, r.error.retryAfter, O.state().state], ['rate_limited', 30, 'closed'], '429 maps to rate_limited');
+  reply = {status: 404, body: {}};
+  r = await O.join('KXRT'); eq(r.error.code, 'not_found', 'bare 404 maps to not_found');
+  reply = () => { throw new Error('offline'); };
+  r = await O.join('KXRT'); eq(r.error.code, 'server', 'network failure maps to server');
+
+  // join: settings adopted, entry stored, socket hello
+  const room = {format: 'Bullet', preset: 'Standard', worlds: ['hill']};
+  reply = {status: 200, body: {code: 'KXRT', seat: 'Black', token: 'tok-black', settings: room}};
+  let from = events.length;
+  r = await O.join(' kx-rt ');
+  eq([r.ok, r.code, r.seat], [true, 'KXRT', 'Black'], 'join ok');
+  eq(requests[requests.length - 1], {url: 'http://127.0.0.1:8787/api/rooms/KXRT/join', body: {p: 1}}, 'join request');
+  eq([CM.settings.format, CM.settings.preset, CM.settings.worlds], ['Bullet', 'Standard', ['hill']], 'room settings adopted');
+  eq(O.stored() && [O.stored().code, O.stored().seat, 'token' in O.stored()], ['KXRT', 'Black', false], 'stored entry without token');
+  eq(JSON.parse(localStorage.getItem('cm.online')).token, 'tok-black', 'token in storage');
+  let ws = sockets[sockets.length - 1];
+  eq(ws.url, 'ws://127.0.0.1:8787/api/rooms/KXRT/ws?p=1', 'socket url carries no token');
+  eq(ws.protocols, ['cm1', 'tok.tok-black'], 'seat token offered as a subprotocol');
+  const alt = altDraft('Black');
+  eq(CM.decks.get('Black'), alt, 'Black draft saved under the room settings');
+  ok(JSON.stringify(CM.decks.get('White')) !== JSON.stringify(CM.decks.get('Black')), 'the two seats hold different decks');
+  ws.open();
+  eq(ws.sent[0], {t: 'hello', token: 'tok-black'}, 'hello first');
+  ws.deliver(welcome(0, null));
+  eq([O.state().state, O.state().code, O.state().seat, last('net').state], ['lobby', 'KXRT', 'Black', 'lobby'], 'lobby after welcome');
+  ok(O.ready(), 'ready');
+  eq([ws.sent[1].t, ws.sent[1].deck], ['ready', CM.decks.get('Black')], 'ready sends the Black deck under room settings');
+  eq(ws.sent[1].deck.length, 6, 'Bullet deck');
+  // match start attaches the session
+  from = events.length;
+  ws.deliver(upd(1, [['start', {format: 'Bullet', preset: 'Standard', online: true}]], viewFor({s: start(), format: 'Bullet', worlds: ['hill'], deckCount: {White: 6, Black: 6}}), 260));
+  eq([M.seat, M.phase, O.state().state, names(from).filter(n => n !== 'net')], ['Black', 'play', 'playing', ['start']], 'start attaches the session');
+  // an intent goes through the socket
+  ws.deliver(upd(2, [['move', mv(52, 36, start(), 'White')]], viewFor({s: resolveMove(start(), 52, 36), format: 'Bullet', worlds: ['hill'], running: 'Black'})));
+  S.settle(); S.select(12); S.select(28);
+  eq(ws.sent[ws.sent.length - 1], {t: 'move', v: 2, from: 12, to: 28, card: null, promo: null}, 'move goes out on the socket');
+  ws.deliver({t: 'error', code: 'illegal', message: 'no', v: 2});
+  eq([O.state().error, M.phase], [{code: 'illegal', message: 'no'}, 'play'], 'error reaches net and unlocks');
+  // loss and reconnect with backoff
+  ws.drop(1006);
+  eq(O.state().state, 'reconnecting', 'reconnecting after a drop');
+  const n = sockets.length;
+  ok(await until(() => sockets.length > n, 2000), 'a new socket within the first backoff step');
+  ws = sockets[sockets.length - 1];
+  ws.open();
+  eq(ws.sent[0], {t: 'hello', token: 'tok-black'}, 'hello again');
+  from = events.length;
+  ws.deliver(welcome(2, viewFor({s: resolveMove(start(), 52, 36), format: 'Bullet', worlds: ['hill'], running: 'Black'})));
+  eq([O.state().state, names(from).filter(n => n !== 'net')], ['playing', ['start']], 'welcome rebuilds the match');
+  // over, then the rematch swaps seats
+  ws.deliver(upd(3, [['over', {result: `White seat wins ${DOT} resignation`}]], viewFor({phase: 'over', result: 'x', format: 'Bullet', worlds: ['hill'], running: null})));
+  eq([M.phase, O.state().state], ['over', 'lobby'], 'over: back to the lobby state');
+  ok(O.ready(), 'rematch ready');
+  eq(ws.sent[ws.sent.length - 1].deck, CM.decks.get('White'), 'rematch sends the deck of the swapped seat');
+  ws.deliver(upd(4, [['start', {format: 'Bullet', preset: 'Standard', online: true}]], viewFor({format: 'Bullet', worlds: ['hill']}), 260));
+  eq([O.state().seat, M.seat, JSON.parse(localStorage.getItem('cm.online')).seat], ['White', 'White', 'White'], 'seat swapped on rematch');
+  // room closes: entry cleared, settings back, session detached
+  ws.deliver({t: 'closed', reason: 'expired'});
+  eq([O.state().state, last('net').reason, O.stored(), M.seat], ['closed', 'expired', null, null], 'closed');
+  eq(CM.settings.values(), mine, 'user settings restored');
+
+  // create: deck sent after welcome; leave restores and sends leave
+  reply = {status: 201, body: {code: 'ABCD', seat: 'White', token: 'tok-white'}};
+  const deck = CM.decks.get('White');
+  r = await O.create({format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}, deck);
+  eq([r.ok, r.code, r.seat], [true, 'ABCD', 'White'], 'create ok');
+  eq(requests[requests.length - 1].body, {p: 1, settings: {format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}}, 'create request');
+  eq(CM.settings.format, 'Blitz', 'create adopts the room settings');
+  ws = sockets[sockets.length - 1]; ws.open();
+  ws.deliver(welcome(0, null, 'White'));
+  eq(ws.sent.map(m => m.t), ['hello', 'ready'], 'create: hello, then ready with the deck');
+  ok(O.leave(), 'leave');
+  eq([ws.sent[ws.sent.length - 1], O.state().state, last('net').reason, O.stored()], [{t: 'leave'}, 'closed', 'left', null], 'leave sent, closed');
+  eq(CM.settings.values(), mine, 'leave restores settings');
+
+  // resume from storage; a 4004 close ends it
+  localStorage.setItem('cm.online', JSON.stringify({server: 'ws://127.0.0.1:8787', code: 'KXRT', seat: 'Black', token: 'tok-r', at: Date.now(), settings: room, own: mine}));
+  eq(O.stored().code, 'KXRT', 'stored() sees a fresh entry');
+  ok(O.resume(), 'resume');
+  ws = sockets[sockets.length - 1]; ws.open();
+  eq([ws.sent[0], CM.settings.format], [{t: 'hello', token: 'tok-r'}, 'Bullet'], 'resume says hello with the stored token');
+  ws.drop(4004);
+  eq([O.state().state, O.stored(), CM.settings.values()], ['closed', null, mine], 'room gone: closed, cleared, restored');
+  // reload while a match is over: the welcome shows phase over, so the rematch uses the swapped seat
+  localStorage.setItem('cm.online', JSON.stringify({server: 'ws://127.0.0.1:8787', code: 'KXRT', seat: 'Black', token: 'tok-o', at: Date.now(), settings: room, own: mine}));
+  ok(O.resume(), 'resume during over');
+  ws = sockets[sockets.length - 1]; ws.open();
+  ws.deliver({...welcome(5, viewFor({phase: 'over', result: 'x', format: 'Bullet', worlds: ['hill'], running: null})), lobby: lobby('over')});
+  eq([O.state().seat, M.seat, M.phase], ['Black', 'Black', 'over'], 'welcome during over: old seat, phase over');
+  ok(JSON.stringify(CM.decks.get('White')) !== JSON.stringify(CM.decks.get('Black')), 'the two seats still hold different decks');
+  ok(O.ready(), 'rematch ready after a reload');
+  eq(ws.sent[ws.sent.length - 1].deck, CM.decks.get('White'), 'after a reload the rematch sends the deck of the swapped seat');
+  ws.deliver({...upd(6, [['start', {format: 'Bullet', preset: 'Standard', online: true}]], viewFor({format: 'Bullet', worlds: ['hill']}), 260), seat: 'White'});
+  eq([O.state().seat, M.seat, JSON.parse(localStorage.getItem('cm.online')).seat], ['White', 'White', 'White'], 'seat swapped on rematch after a reload');
+  ws.deliver({t: 'closed', reason: 'left'});
+  eq([O.state().state, O.stored(), CM.settings.values()], ['closed', null, mine], 'closed after the reload case');
+  localStorage.setItem('cm.online', JSON.stringify({server: 'ws://127.0.0.1:8787', code: 'KXRT', seat: 'Black', token: 'x', at: Date.now() - 5 * 3600 * 1000}));
+  ok(O.stored() === null && !O.resume(), 'an entry older than 4 h is ignored');
+  ok(errors.length === 0, 'no uncaught errors: ' + errors.join(' | '));
+}
+
+(async () => { await session(); await online(); })()
+  .then(() => { log.textContent = 'PASS ' + checks + ' checks'; }, e => { log.textContent = 'FAIL after ' + checks + ' checks: ' + e.message + '\n' + e.stack; })
+  .finally(() => {
+    for (const [k, v] of [['cm.settings', backup.settings], ['cmDecks', backup.decks], ['cm.online', backup.online]]) v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v);
+    document.documentElement.dataset.done = '1';
+  });
+</script>
+</body>
+</html>

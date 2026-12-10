@@ -1,0 +1,131 @@
+// Message protocol v1 (design section 2): constants, strict frame schema, settings and deck checks,
+// and the per-socket frame token bucket. Pure module: no mutable module-level state.
+import {cards, formats, makeDecks} from './gen/engine.js';
+import {TOKEN_RE} from './codes.js';
+
+export const P = 1;
+
+export const ERR = Object.freeze({
+  bad_request: 'bad_request', protocol: 'protocol', bad_settings: 'bad_settings', bad_code: 'bad_code',
+  not_found: 'not_found', rate_limited: 'rate_limited', bad_token: 'bad_token',
+  not_your_turn: 'not_your_turn', illegal: 'illegal', stale: 'stale', bad_deck: 'bad_deck', server: 'server'
+});
+
+export const CLOSE = Object.freeze({
+  replaced: 4000, protocol: 4001, hello: 4003, gone: 4004, rate_limited: 4008, too_big: 1009
+});
+
+export const CLOSED_REASONS = Object.freeze(['expired', 'abandoned', 'left']);
+
+// WebSocket subprotocols (design sections 2 and 3.3): the client offers ['cm1', 'tok.<seat token>'] and
+// every 101 answers 'cm1' (browsers fail a handshake that offered protocols and got none back). The
+// token copy is read only for an upgrade past the global failed-join budget; `hello` stays the
+// authentication. Never log the header or echo the token.
+export const SUBPROTOCOL = 'cm1';
+export function offeredProtocols(header) {
+  const list = typeof header === 'string' ? header.split(',').map(s => s.trim()).filter(Boolean) : [];
+  const tok = list.find(s => s.startsWith('tok.'));
+  const token = tok && TOKEN_RE.test(tok.slice(4)) ? tok.slice(4) : null;
+  return {cm1: list.includes(SUBPROTOCOL), token};
+}
+export const protocolHeaders = header => offeredProtocols(header).cm1 ? {'Sec-WebSocket-Protocol': SUBPROTOCOL} : {};
+
+export const MAX_FRAME_BYTES = 4096;
+export const MAX_DECK = 32; // Largest format deck is 18; validDeck enforces the exact size.
+export const MAX_V = 2 ** 31 - 1;
+export const MAX_CLOCK_MS = 24 * 3600 * 1000;
+export const MAX_SHIFT_MS = 30 * 24 * 3600 * 1000;
+export const BUCKET = Object.freeze({capacity: 30, windowMs: 10000});
+
+export const FORMATS = Object.freeze(Object.keys(formats)); // Bullet, Blitz, Rapid (settings.js order)
+export const PRESETS = Object.freeze(['Standard', 'Quiet Table', 'House Rules']);
+export const CHAOS = Object.freeze(Object.keys(cards).filter(id => cards[id][0] === 5));
+export const SEATS = Object.freeze(['White', 'Black']);
+
+const PROMOS = ['q', 'r', 'b', 'n'];
+const BAD = Object.freeze({ok: false, code: ERR.bad_request});
+const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+const int = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
+export const isCard = id => typeof id === 'string' && Object.hasOwn(cards, id);
+
+// Each field reader returns [ok, value]. Missing nullable fields read as null.
+const field = {
+  v: x => [int(x, 0, MAX_V), x],
+  square: x => [int(x, 0, 63), x],
+  pick: x => [int(x, 0, 2), x],
+  card: x => (x === undefined || x === null ? [true, null] : [isCard(x), x]),
+  promo: x => (x === undefined || x === null ? [true, null] : [PROMOS.includes(x), x]),
+  token: x => [typeof x === 'string' && TOKEN_RE.test(x), x],
+  deck: x => [Array.isArray(x) && x.length <= MAX_DECK && x.every(isCard), Array.isArray(x) ? x.slice() : x]
+};
+
+const optional = read => x => (x === undefined ? [true, undefined] : read(x));
+const debugField = {
+  seed: optional(x => [int(x, 0, 2 ** 32 - 1), x]),
+  clocks: optional(x => [isObj(x) && SEATS.every(k => int(x[k], 0, MAX_CLOCK_MS)), isObj(x) ? {White: x.White, Black: x.Black} : x]),
+  shift: optional(x => [int(x, 0, MAX_SHIFT_MS), x])
+};
+
+// Client -> server schema: t -> {field name: reader}.
+const SCHEMA = {
+  hello: {token: field.token},
+  ready: {deck: field.deck},
+  move: {v: field.v, from: field.square, to: field.square, card: field.card, promo: field.promo},
+  duel: {v: field.v, pick: field.pick},
+  resign: {},
+  leave: {},
+  debug: debugField // Accepted by schema only; the room rejects it unless TEST_HOOKS and loopback.
+};
+
+export function frameBytes(text) {
+  return text.length * 3 <= MAX_FRAME_BYTES ? text.length : new TextEncoder().encode(text).length;
+}
+
+// -> {ok: true, msg} | {ok: false, code: 'bad_request'} (plus close: 1009 when over 4 KB).
+export function parseFrame(text) {
+  if (typeof text !== 'string') return BAD;
+  if (text.length > MAX_FRAME_BYTES || frameBytes(text) > MAX_FRAME_BYTES) {
+    return {ok: false, code: ERR.bad_request, close: CLOSE.too_big};
+  }
+  let raw;
+  try { raw = JSON.parse(text); } catch { return BAD; }
+  if (!isObj(raw) || typeof raw.t !== 'string' || !Object.hasOwn(SCHEMA, raw.t)) return BAD;
+  const shape = SCHEMA[raw.t], msg = {t: raw.t};
+  for (const name of Object.keys(shape)) {
+    const [ok, value] = shape[name](Object.hasOwn(raw, name) ? raw[name] : undefined);
+    if (!ok) return BAD;
+    if (value !== undefined) msg[name] = value;
+  }
+  return {ok: true, msg};
+}
+
+// Settings from create: normalised like settings.js clean(), but bad values are rejected, not defaulted.
+// -> {format, preset, worlds} (worlds in catalog order) | null
+export function validSettings(x) {
+  if (!isObj(x)) return null;
+  const {format, preset, worlds} = x;
+  if (typeof format !== 'string' || !FORMATS.includes(format)) return null;
+  if (typeof preset !== 'string' || !PRESETS.includes(preset)) return null;
+  if (!Array.isArray(worlds) || worlds.length > CHAOS.length) return null;
+  if (!worlds.every(id => typeof id === 'string' && CHAOS.includes(id))) return null;
+  if (new Set(worlds).size !== worlds.length) return null;
+  return {format, preset, worlds: CHAOS.filter(id => worlds.includes(id))};
+}
+
+// A ready deck: exactly the format's size and valid under the room's settings (decks.js rules).
+export function validDeck(deck, settings) {
+  const s = validSettings(settings);
+  if (!s || !Array.isArray(deck) || !deck.every(isCard)) return false;
+  const decks = makeDecks(s);
+  return deck.length === decks.size() && decks.valid(deck);
+}
+
+// Token bucket: 30 frames per 10 s. state is {tokens, at} or null (new socket: full bucket).
+// -> {ok, state}; store state and close 4008 when ok is false.
+export function takeFrame(state, now, {capacity, windowMs} = BUCKET) {
+  const at = state && Number.isFinite(state.at) ? state.at : now;
+  const prev = state && Number.isFinite(state.tokens) ? state.tokens : capacity;
+  const tokens = Math.min(capacity, prev + Math.max(0, now - at) * capacity / windowMs);
+  if (tokens < 1) return {ok: false, state: {tokens, at: Math.max(at, now)}};
+  return {ok: true, state: {tokens: tokens - 1, at: Math.max(at, now)}};
+}

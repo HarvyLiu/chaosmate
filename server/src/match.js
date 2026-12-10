@@ -1,0 +1,499 @@
+// Room rules: a pure JSON-state reducer over the generated engine (docs/design/online.md D2,
+// sections 1-5). No I/O, no module-level mutable state, no Date.now() or Math.random(): time
+// (`now`, epoch ms) and `random` (() => [0, 1)) are arguments. Inputs are never mutated; every
+// entry point works on a JSON copy and returns {room, out} (some add `error` or `seat`).
+// `room === null` in a result means: the room is gone, call ctx.storage.deleteAll().
+// Commit logic mirrors app/core/session.js line for line; server/test/parity.test.mjs guards it.
+//
+// ---- API for the Room Durable Object (F2) ----
+// createRoom({code, settings, hash, now})        -> {room, out: []}
+//     settings must already be normalised by protocol.validSettings; hash = SHA-256 hex of White's
+//     token (opaque string here). The creator holds White in match 1 (D10).
+// isLive(room, now)                               -> bool (claim answers `taken` while true)
+// join(room, {hash, now})                         -> {room, out, seat, settings} | {room, out: [], error: 'not_found'}
+//     Only while the second seat is free and no match has started. The joined seat must send
+//     `hello` within 30 s (alarm frees it otherwise).
+// opened(room, {sid, now})                        -> {room, out: []}  a socket was accepted; it must say
+//     `hello` within 10 s. `sid` is any string the DO keeps in the socket attachment.
+// hello(room, {sid, hash, now, random})           -> {room, out, seat} | {room, out, error: 'bad_token'}
+//     | {room: null, out, error: 'not_found'} when due-time processing closed the room.
+//     Binds the seat whose token hash matches. The DO closes older sockets of that seat (4000)
+//     and, on error, closes this one (4003). `out` holds the `welcome` and may start a match.
+// unopened(room, {sid})                           -> {room, out: []}  a socket closed before `hello`
+// dropped(room, {seat, now})                      -> {room, out}  the seat's LAST socket closed (or the
+//     DO's liveness check closed it). Starts grace in a live match; pauses grace while both are gone.
+// intent(room, {seat, msg, now, random})          -> {room, out}  msg already validated by
+//     protocol.parseFrame: t in ready | move | duel | resign | leave. Unknown t -> error bad_request.
+//     `hello` and `debug` frames are the DO's: debug seed = the DO's own seeded `random`, debug
+//     shift/clocks = debugShift/debugClocks below.
+// alarm(room, {now, random})                      -> {room, out}  idempotent; recomputes from stored
+//     times (flag-fall, grace expiry, hello deadlines, expiry, liveness tick). Every other entry
+//     point runs the same due-time processing first, so a late alarm never changes an outcome.
+// nextAlarm(room)                                 -> epoch ms | null  set the DO alarm to this after
+//     every change: earliest of flag time, graceUntil, expiresAt / 4 h cap (outside playing),
+//     hello deadlines, and the 30 s liveness tick (`room.liveAt`) while playing. When the alarm
+//     fires the DO runs its socket liveness check (auto-response timestamps > 45 s -> close socket,
+//     then dropped()) before calling alarm().
+// seatOf(room, hash)                              -> 'White' | 'Black' | null. Seats SWAP on rematch
+//     (D10), so keep the token hash (not the seat) in the socket attachment and map it here.
+// welcome(room, seat, now)                        -> the `welcome` message object
+// debugShift(room, ms) / debugClocks(room, {clocks, now})  -> {room, out: []}  TEST_HOOKS only:
+//     backdate every stored time by ms; set both clocks (ms left as of now).
+//
+// `out` entries, in send order:
+//   {to: 'White'|'Black', msg}           send JSON msg to that seat's socket (skip if none)
+//   {close: 'White'|'Black'|'*', code, reason}   close that seat's / every socket
+//   {closeSid: sid, code: 4003, reason}  close a socket that never said hello
+// Messages: `update` {t, seat, v, events, view, now, startsIn}, `lobby` {t, lobby}, `error` {t, code,
+// message, v} (always followed by a fresh `welcome` to the same seat), `closed` {t, reason}.
+// `v` (room.v) goes +1 only on a match start, an accepted move, a duel pick or a result.
+// Lobby changes (join, connect, drop, ready, grace) never change it.
+//
+// Room shape (stored as one JSON value):
+//   {code, created, settings: {format, preset, worlds}, v, state: 'waiting'|'ready'|'playing'|'over',
+//    expiresAt, liveAt, matches, rematch: {White, Black}, sockets: {sid: helloDeadline},
+//    seats: {White: Seat, Black: Seat}, m: Match | null}
+//   Seat = {hash, creator, connected, ready, deck, graceUntil, helloBy}
+//   Match = {s, hands, decks, scores, result, lastMove, fresh, fight, format, preset,
+//            phase: 'play'|'duel'|'over', clocks, running: seat|null, since}
+//   state: waiting = a seat is free; ready = both seats taken, before the first match.
+//   clocks[seat] = ms left at `since` for the running seat (left = clocks - max(0, now - since);
+//   `since` may be in the future during the settle allowance), exact for the other seat.
+// `fresh`: set as session.js commit does; the update after a move still shows the next seat's
+// pre-reveal value (the client builds reveal.newest from it), then the server clears it, which
+// is session.js reveal() with no curtain.
+// Leaving: in a live match = resignation; in the lobby before the first match the joiner's seat
+// is freed (the code admits a new joiner) and the creator closes the room; after `over` either
+// seat leaving closes the room. Closed reasons: 'left', 'expired', or 'abandoned' when a room
+// whose last match ended by abandonment expires.
+// An intent that arrives after the running flag fell is answered only by the `update [over]`.
+
+import {cards, formats, enemy, start as newGame, legal, resolveMove, controller, contested, ending, draw,
+  side, makeDecks} from './gen/engine.js';
+import {view, redact, lobby as lobbyOf, startsIn, clockLeft} from './view.js';
+
+export const P = 1;
+export const TIMES = Object.freeze({
+  hello: 10000, joinHello: 30000, grace: 120000, lobby: 15 * 60000, over: 15 * 60000,
+  cap: 4 * 3600000, live: 30000, settle: 260, settleCard: 480
+});
+export const SEATS = Object.freeze(['White', 'Black']);
+const MATERIAL = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0};
+const STAMINA = {p: 2, n: 3, b: 3, r: 4, q: 5};
+const MESSAGES = {
+  bad_request: 'That is not possible right now.',
+  not_your_turn: 'It is not your turn.',
+  illegal: 'That move is not allowed.',
+  stale: 'The game moved on before that arrived.',
+  bad_deck: 'That deck does not fit the room settings.',
+  bad_token: 'That seat token is not valid.',
+  not_found: 'That room is not open.'
+};
+
+const clone = x => JSON.parse(JSON.stringify(x));
+const blankSeat = () => ({hash: null, creator: false, connected: false, ready: false, deck: null, graceUntil: null, helloBy: null});
+const playable = (id, s) => !!cards[id] && (cards[id][0] !== 5 || (!!s && !!s.awake && !s.mode));
+const material = (pos, army) => pos.b.reduce((sum, p) => sum + (side(p) === army ? MATERIAL[p.toLowerCase()] : 0), 0);
+const activeSeat = m => controller(m.s, m.s.turn);
+
+// ---- messages ----
+export function welcome(room, seat, now) {
+  return {t: 'welcome', p: P, code: room.code, seat, v: room.v, lobby: lobbyOf(room), view: view(room, seat, now),
+    now, startsIn: startsIn(room.m, now)};
+}
+// `seat` = the recipient's seat, so a client that reloaded during `over` still learns its swapped
+// seat (D10) from the rematch `start` update.
+const updates = (room, events, now) => SEATS.map(seat => ({to: seat, msg: {t: 'update', seat, v: room.v,
+  events: redact(events, seat), view: view(room, seat, now), now, startsIn: startsIn(room.m, now)}}));
+const lobbyOut = room => SEATS.map(seat => ({to: seat, msg: {t: 'lobby', lobby: lobbyOf(room)}}));
+const fail = (room, seat, code, now) => ({room, out: [
+  {to: seat, msg: {t: 'error', code, message: MESSAGES[code] || code, v: room.v}},
+  {to: seat, msg: welcome(room, seat, now)}
+]});
+const closeRoom = reason => ({room: null, out: [
+  ...SEATS.map(seat => ({to: seat, msg: {t: 'closed', reason}})),
+  {close: '*', code: 4004, reason}
+]});
+
+// ---- queries ----
+export function seatOf(room, hash) {
+  if (!room || typeof hash !== 'string') return null;
+  return SEATS.find(seat => room.seats[seat].hash === hash) || null;
+}
+const expired = (room, now) => room.state !== 'playing' &&
+  ((room.expiresAt != null && now >= room.expiresAt) || now >= room.created + TIMES.cap);
+export const isLive = (room, now) => !!room && !expired(room, now);
+const flagAt = m => m && m.phase !== 'over' && m.running ? m.since + m.clocks[m.running] : null;
+
+export function nextAlarm(room) {
+  if (!room) return null;
+  const times = Object.values(room.sockets || {});
+  for (const seat of SEATS) {
+    const r = room.seats[seat];
+    if (r.helloBy != null) times.push(r.helloBy);
+    if (room.state === 'playing' && r.graceUntil != null) times.push(r.graceUntil);
+  }
+  if (room.state === 'playing') {
+    const f = flagAt(room.m);
+    if (f != null) times.push(f);
+    if (room.liveAt != null) times.push(room.liveAt);
+  } else {
+    if (room.expiresAt != null) times.push(room.expiresAt);
+    times.push(room.created + TIMES.cap);
+  }
+  return times.length ? Math.min(...times) : null;
+}
+
+// ---- lobby ----
+export function createRoom({code, settings, hash, now}) {
+  const room = {
+    code, created: now, settings: clone(settings), v: 0, state: 'waiting', expiresAt: now + TIMES.lobby,
+    liveAt: null, matches: 0, rematch: {White: false, Black: false}, sockets: {},
+    seats: {White: {...blankSeat(), hash, creator: true}, Black: blankSeat()}, m: null
+  };
+  return {room, out: []};
+}
+
+const touch = (room, now) => { if (room.state === 'waiting' || room.state === 'ready') room.expiresAt = now + TIMES.lobby; };
+
+export function join(input, {hash, now}) {
+  if (!input) return {room: input, out: [], error: 'not_found'};
+  const pre = due(input, now);
+  let room = pre.room;
+  const seat = room && room.state === 'waiting' && room.matches === 0 ? SEATS.find(k => !room.seats[k].hash) : null;
+  if (!seat || typeof hash !== 'string' || seatOf(room, hash)) return {room, out: pre.out, error: 'not_found'};
+  room.seats[seat] = {...blankSeat(), hash, helloBy: now + TIMES.joinHello};
+  room.state = 'ready';
+  touch(room, now);
+  return {room, out: [...pre.out, ...lobbyOut(room)], seat, settings: clone(room.settings)};
+}
+
+export function opened(input, {sid, now}) {
+  const room = clone(input);
+  room.sockets[sid] = now + TIMES.hello;
+  return {room, out: []};
+}
+
+export function unopened(input, {sid}) {
+  const room = clone(input);
+  delete room.sockets[sid];
+  return {room, out: []};
+}
+
+export function hello(input, {sid, hash, now, random}) {
+  // A hello that arrives wins over its own (not yet processed) 10 s deadline.
+  const pre = due(sid != null && input ? unopened(input, {sid}).room : input, now);
+  const room = pre.room;
+  if (!room) return {room, out: pre.out, error: 'not_found'};
+  const seat = seatOf(room, hash);
+  if (!seat) return {room, out: pre.out, error: 'bad_token'};
+  const r = room.seats[seat], other = room.seats[enemy(seat)];
+  r.connected = true; r.helloBy = null; r.graceUntil = null;
+  if (room.state === 'playing' && other.hash && !other.connected && other.graceUntil == null) other.graceUntil = now + TIMES.grace;
+  touch(room, now);
+  const out = [...pre.out, {to: seat, msg: welcome(room, seat, now)}, ...lobbyOut(room)];
+  const started = tryStart(room, now, random);
+  return {room, out: [...out, ...started], seat};
+}
+
+export function dropped(input, {seat, now}) {
+  const pre = due(input, now);
+  const room = pre.room;
+  if (!room || !SEATS.includes(seat)) return pre;
+  const r = room.seats[seat], other = room.seats[enemy(seat)];
+  if (!r.connected) return pre;
+  r.connected = false;
+  if (room.state === 'playing') {
+    if (other.connected) r.graceUntil = now + TIMES.grace;
+    else { r.graceUntil = null; other.graceUntil = null; } // both gone: grace pauses
+  }
+  touch(room, now);
+  return {room, out: [...pre.out, ...lobbyOut(room)]};
+}
+
+// ---- match start ----
+function shuffled(list, random) { // session.js shuffled(): same Fisher-Yates, injectable RNG
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function tryStart(room, now, random) {
+  const both = f => SEATS.every(seat => f(room.seats[seat], seat));
+  if (!both(r => r.hash && r.connected)) return [];
+  if (room.state === 'ready' && both(r => r.ready && r.deck)) return startMatch(room, now, random);
+  if (room.state === 'over' && both((r, seat) => room.rematch[seat] && r.deck)) {
+    [room.seats.White, room.seats.Black] = [room.seats.Black, room.seats.White]; // D10: colours swap
+    return startMatch(room, now, random);
+  }
+  return [];
+}
+
+function startMatch(room, now, random) {
+  const {format, preset} = room.settings;
+  const m = {
+    s: newGame(), hands: {White: [], Black: []}, decks: {White: [], Black: []},
+    clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, result: '', lastMove: null,
+    fresh: {White: false, Black: false}, fight: null, format, preset, phase: 'play', running: null, since: now
+  };
+  for (const seat of SEATS) { // White shuffle, then Black shuffle: session.js begin() order
+    m.decks[seat] = shuffled(room.seats[seat].deck, random);
+    m.clocks[seat] = formats[format][0] * 1000;
+  }
+  m.running = activeSeat(m);
+  m.since = now + TIMES.settle;
+  room.m = m;
+  room.state = 'playing'; room.expiresAt = null; room.liveAt = now + TIMES.live;
+  room.v++; room.matches++;
+  room.rematch = {White: false, Black: false};
+  for (const seat of SEATS) Object.assign(room.seats[seat], {ready: false, deck: null, graceUntil: null});
+  return updates(room, [{name: 'start', detail: {format, preset, online: true}}], now);
+}
+
+// ---- clocks and results ----
+// Charge elapsed time to the running seat. Returns true if its flag fell.
+function charge(m, now) {
+  if (!m || m.phase === 'over' || !m.running) return false;
+  const r = m.running;
+  m.clocks[r] = Math.max(0, m.clocks[r] - Math.max(0, now - m.since));
+  m.since = Math.max(m.since, now);
+  return m.clocks[r] <= 0;
+}
+
+function finish(room, result, now) {
+  const m = room.m;
+  m.result = result; m.phase = 'over'; m.fight = null; m.running = null; m.since = now;
+  room.state = 'over'; room.expiresAt = now + TIMES.over; room.liveAt = null;
+  for (const seat of SEATS) Object.assign(room.seats[seat], {graceUntil: null, ready: false});
+  room.rematch = {White: false, Black: false};
+  return {name: 'over', detail: {result}};
+}
+
+// Time-driven changes, in the order they fell due. Returns {room, out}; room may be null.
+function due(input, now) {
+  if (!input) return {room: input, out: []};
+  const room = clone(input);
+  const out = [];
+  for (const [sid, t] of Object.entries(room.sockets)) {
+    if (now >= t) { delete room.sockets[sid]; out.push({closeSid: sid, code: 4003, reason: 'hello'}); }
+  }
+  for (const seat of SEATS) {
+    const r = room.seats[seat];
+    if (r.helloBy != null && now >= r.helloBy && !r.connected) { // joiner never said hello: free the seat
+      room.seats[seat] = blankSeat();
+      if (room.state === 'ready') room.state = 'waiting';
+      touch(room, now);
+      out.push(...lobbyOut(room));
+    }
+  }
+  if (room.state === 'playing') {
+    const m = room.m, f = flagAt(m);
+    const graced = SEATS.filter(seat => room.seats[seat].graceUntil != null && !room.seats[seat].connected)
+      .sort((a, b) => room.seats[a].graceUntil - room.seats[b].graceUntil)[0];
+    const g = graced ? room.seats[graced].graceUntil : null;
+    if (f != null && now >= f && (g == null || f <= g)) {
+      const loser = m.running;
+      charge(m, now);
+      room.v++;
+      out.push(...updates(room, [finish(room, `${enemy(loser)} seat wins \u00b7 time`, now)], now));
+    } else if (g != null && now >= g) {
+      charge(m, now);
+      room.v++;
+      out.push(...updates(room, [finish(room, `${enemy(graced)} seat wins \u00b7 abandoned`, now)], now));
+    } else if (room.liveAt != null && now >= room.liveAt) room.liveAt = now + TIMES.live;
+  }
+  if (expired(room, now)) {
+    const c = closeRoom(room.m && room.m.result.endsWith('\u00b7 abandoned') ? 'abandoned' : 'expired');
+    return {room: null, out: [...out, ...c.out]};
+  }
+  return {room, out};
+}
+
+export function alarm(input, {now}) { return due(input, now); }
+
+// ---- intents ----
+export function intent(input, {seat, msg, now, random}) {
+  const pre = due(input, now);
+  const room = pre.room;
+  if (!room) return pre;
+  const wasPlaying = input.state === 'playing';
+  if (wasPlaying && room.state !== 'playing') return pre; // the flag fell (or grace ran out) first
+  if (!SEATS.includes(seat) || !msg || typeof msg !== 'object') return {room, out: pre.out};
+  if (room.state === 'playing') charge(room.m, now);
+  const res = handle(room, seat, msg, now, random);
+  return {room: res.room, out: [...pre.out, ...res.out]};
+}
+
+function handle(room, seat, msg, now, random) {
+  switch (msg.t) {
+    case 'ready': return ready(room, seat, msg.deck, now, random);
+    case 'move': return move(room, seat, msg, now, random);
+    case 'duel': return pick(room, seat, msg, now, random);
+    case 'resign': return resign(room, seat, now);
+    case 'leave': return leave(room, seat, now);
+    default: return fail(room, seat, 'bad_request', now);
+  }
+}
+
+function ready(room, seat, deck, now, random) {
+  if (room.state === 'playing' || room.state === 'waiting' && !room.seats[seat].hash) return fail(room, seat, 'bad_request', now);
+  const d = makeDecks(room.settings);
+  if (!Array.isArray(deck) || deck.length !== d.size() || !deck.every(id => typeof id === 'string' && Object.hasOwn(cards, id)) || !d.valid(deck)) {
+    return fail(room, seat, 'bad_deck', now);
+  }
+  room.seats[seat].deck = deck.slice();
+  if (room.state === 'over') room.rematch[seat] = true;
+  else room.seats[seat].ready = true;
+  touch(room, now);
+  return {room, out: [...lobbyOut(room), ...tryStart(room, now, random)]};
+}
+
+function move(room, seat, msg, now, random) {
+  if (room.state !== 'playing') return fail(room, seat, 'bad_request', now);
+  if (msg.v !== room.v) return fail(room, seat, 'stale', now);
+  const m = room.m, s = m.s;
+  if (m.phase !== 'play' || seat !== activeSeat(m)) return fail(room, seat, 'not_your_turn', now);
+  const {from, to} = msg, card = msg.card == null ? null : msg.card, promo = msg.promo == null ? null : msg.promo;
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from > 63 || to < 0 || to > 63) return fail(room, seat, 'bad_request', now);
+  if (card !== null && (!m.hands[seat].includes(card) || !playable(card, s))) return fail(room, seat, 'illegal', now);
+  if (!legal(s, from, card || undefined).includes(to)) return fail(room, seat, 'illegal', now);
+  const promoting = s.b[from].toLowerCase() === 'p' && (to < 8 || to > 55);
+  if (promoting ? !['q', 'r', 'b', 'n'].includes(promo) : promo !== null) return fail(room, seat, 'illegal', now);
+  room.v++;
+  // session.js attempt(): a contested capture opens a duel; the attacker's clock keeps running.
+  if (contested({...s, mode: s.mode || (card === 'duel' ? 'duel' : null)}, from, to)) {
+    const army = s.turn;
+    m.phase = 'duel';
+    m.fight = {
+      from, to, promo, card, army, attacker: seat,
+      defender: controller(s, enemy(army)), chooser: seat, round: 1,
+      h: [STAMINA[s.b[from].toLowerCase()], STAMINA[(s.b[to] || 'p').toLowerCase()]],
+      choices: [], last: null
+    };
+    return {room, out: updates(room, [{name: 'duel', detail: duelDetail(m.fight, 'choose')}], now)};
+  }
+  return {room, out: commit(room, from, to, promo, card, undefined, now, random)};
+}
+
+function duelDetail(f, stage, extra) {
+  return {stage, seat: f.chooser, attacker: f.attacker, defender: f.defender, army: f.army,
+    from: f.from, to: f.to, h: f.h.slice(), round: f.round, last: f.last && f.last.slice(), ...extra};
+}
+
+// session.js duelChoose(). Picks get no settle allowance: the next chooser's clock starts now.
+function pick(room, seat, msg, now, random) {
+  if (room.state !== 'playing') return fail(room, seat, 'bad_request', now);
+  if (msg.v !== room.v) return fail(room, seat, 'stale', now);
+  const m = room.m, f = m.fight, n = msg.pick;
+  if (m.phase !== 'duel' || !f || seat !== f.chooser) return fail(room, seat, 'not_your_turn', now);
+  if (![0, 1, 2].includes(n)) return fail(room, seat, 'bad_request', now);
+  room.v++;
+  f.choices.push(n);
+  if (f.choices.length === 1) {
+    f.chooser = f.defender;
+    m.running = f.chooser; m.since = now;
+    return {room, out: updates(room, [{name: 'duel', detail: duelDetail(f, 'sealed')}], now)};
+  }
+  const [a, b] = f.choices;
+  if (a === b || b === (a + 1) % 3) f.h[0]--;
+  if (a === b || a === (b + 1) % 3) f.h[1]--;
+  f.choices = []; f.last = [a, b];
+  if (Math.min(...f.h) <= 0) {
+    const outcome = f.h[0] <= 0 ? 'defended' : 'capture won';
+    const event = {name: 'duel', detail: duelDetail(f, 'done', {outcome, seat: null})};
+    m.fight = null;
+    return {room, out: commit(room, f.from, f.to, f.promo, f.card, outcome, now, random, [event])};
+  }
+  f.round++; f.chooser = f.attacker;
+  m.running = f.chooser; m.since = now;
+  return {room, out: updates(room, [{name: 'duel', detail: duelDetail(f, 'round')}], now)};
+}
+
+// session.js commit() + settle(): `card` is the played card id or null. room.v is already bumped.
+function commit(room, from, to, promo, card, outcome, now, random, lead = []) {
+  const m = room.m;
+  const s0 = m.s, army = s0.turn, seat = activeSeat(m), piece = s0.b[from];
+  // Compare only the opponent of the successful combatant, before any ownership change.
+  const lostArmy = outcome === 'defended' ? army : enemy(army);
+  const scorer = controller(s0, enemy(lostArmy)), before = material(s0, lostArmy);
+  const s = resolveMove(s0, from, to, promo || undefined, card || undefined, outcome);
+  m.s = s;
+  const gain = Math.max(0, before - material(s, lostArmy));
+  m.scores[scorer] += gain;
+  if (card) m.hands[seat].splice(m.hands[seat].indexOf(card), 1);
+  m.clocks[seat] += formats[m.format][1] * 1000 + s.lastMove.clockBonusMs;
+  const wasAwake = !!s.awake, dealt = m.decks[seat].length > 0;
+  const rollText = draw(s, m.decks[seat], m.hands[seat], random);
+  m.fresh[seat] = dealt;
+  const drawn = dealt ? m.hands[seat][m.hands[seat].length - 1] : null;
+  const awakened = !wasAwake && !!s.awake;
+  const next = activeSeat(m);
+  const verdict = ending(s, m.hands[next].filter(id => playable(id, s)));
+  // Name the winning seat; a Treaty on the mating ply credits the seat that moved.
+  m.result = verdict.replace(/^(White|Black) wins/, (_, w) => `${w === army ? seat : enemy(seat)} seat wins (${w} army)`);
+  m.fight = null;
+  const promoted = outcome !== 'defended' && piece.toLowerCase() === 'p' && (to < 8 || to > 55);
+  const world = card && cards[card][0] === 5 ? card : null;
+  const roll = rollText ? Number(rollText.match(/\d/)[0]) : null;
+  m.lastMove = {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
+    promo: promoted ? (promo || 'q') : null, army, seat, scorer: gain ? scorer : null,
+    world, dealt, roll, rollText, awakened, bonusMs: s.lastMove.clockBonusMs};
+  const events = [...lead, {name: 'move', detail: {from, to, piece, captured: s.lastMove.captured, gain, card,
+    outcome: outcome || null, promo: m.lastMove.promo, army, seat}}];
+  if (world) events.push({name: 'world', detail: {id: world}});
+  if (dealt) events.push({name: 'draw', detail: {seat, id: drawn, roll, text: rollText, awakened}});
+  if (m.result) {
+    events.push(finish(room, m.result, now));
+    return updates(room, events, now);
+  }
+  m.phase = 'play';
+  m.running = next;
+  m.since = now + (card ? TIMES.settleCard : TIMES.settle);
+  const out = updates(room, events, now);
+  m.fresh[next] = false; // session.js reveal(), with no curtain online
+  return out;
+}
+
+function resign(room, seat, now) {
+  if (room.state !== 'playing') return fail(room, seat, 'bad_request', now);
+  room.v++;
+  return {room, out: updates(room, [finish(room, `${enemy(seat)} seat wins \u00b7 resignation`, now)], now)};
+}
+
+function leave(room, seat, now) {
+  if (room.state === 'playing') return resign(room, seat, now);
+  if (room.state === 'over' || room.seats[seat].creator) return closeRoom('left');
+  room.seats[seat] = blankSeat();
+  room.state = 'waiting';
+  touch(room, now);
+  return {room, out: [{close: seat, code: 1000, reason: 'left'}, ...lobbyOut(room)]};
+}
+
+// ---- test hooks (TEST_HOOKS=1 only; the DO gates them) ----
+export function debugShift(input, ms) {
+  const room = clone(input);
+  const back = t => t == null ? t : t - ms;
+  room.created = back(room.created); room.expiresAt = back(room.expiresAt); room.liveAt = back(room.liveAt);
+  for (const sid of Object.keys(room.sockets)) room.sockets[sid] = back(room.sockets[sid]);
+  for (const seat of SEATS) {
+    const r = room.seats[seat];
+    r.graceUntil = back(r.graceUntil); r.helloBy = back(r.helloBy);
+  }
+  if (room.m) room.m.since = back(room.m.since);
+  return {room, out: []};
+}
+
+export function debugClocks(input, {clocks, now}) {
+  const room = clone(input);
+  const m = room.m;
+  if (m) {
+    m.clocks = {White: clocks.White, Black: clocks.Black};
+    if (m.running) m.since = now;
+  }
+  return {room, out: []};
+}
+
+export {clockLeft};

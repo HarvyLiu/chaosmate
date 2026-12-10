@@ -1,0 +1,6 @@
+server/
+tests/
+tasks/
+docs/
+.claude/
+AGENTS.md

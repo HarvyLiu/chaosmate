@@ -1,6 +1,6 @@
 'use strict';
 // Smoke audit: loads index.html from file://, plays 1.e4 e5 through the UI with real mouse
-// input, checks handoff privacy and dialog keyboard behaviour, then runs tests/flow.html.
+// input, checks handoff privacy and dialog keyboard behaviour, then runs tests/flow.html and tests/online-flow.html.
 // Fails on any runtime exception. Usage: node tests/audit/smoke.cjs [--reduced]
 const path = require('node:path'), {pathToFileURL} = require('node:url');
 const cdp = require('./cdp.cjs');
@@ -72,19 +72,20 @@ async function playOpening() {
   } finally { await page.close(); }
 }
 
-async function flow() {
-  const page = await cdp.open(pathToFileURL(path.join(root, 'tests', 'flow.html')).href, {reducedMotion});
+async function flow(file = 'flow.html') {
+  const page = await cdp.open(pathToFileURL(path.join(root, 'tests', file)).href, {reducedMotion});
   try {
     await page.waitFor('document.documentElement.dataset.done === "1"', 20000);
     const log = await page.eval('document.getElementById("log").textContent');
-    console.log('flow.html: ' + log);
-    ok(log.startsWith('PASS'), 'flow.html passes');
-    ok(problems(page).length === 0, 'flow page errors: ' + problems(page).join('\n'));
+    console.log(file + ': ' + log);
+    ok(log.startsWith('PASS'), file + ' passes');
+    ok(problems(page).length === 0, file + ' page errors: ' + problems(page).join('\n'));
   } finally { await page.close(); }
 }
 
 (async () => {
   await playOpening();
   await flow();
+  await flow('online-flow.html');
   console.log(`PASS smoke ${passed} checks${reducedMotion ? ' (reduced motion)' : ''}`);
 })().catch(e => { console.error('FAIL smoke after ' + passed + ' checks: ' + e.message); process.exit(1); });

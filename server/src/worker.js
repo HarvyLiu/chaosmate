@@ -1,0 +1,191 @@
+// Worker entry (docs/design/online.md sections 2, 3.3, 3.4): routing, Origin, protocol version and
+// Gate checks, then the Room Durable Object. Endpoints:
+//   POST /api/rooms                 {p, settings} -> 201 {code, seat: 'White', token}
+//   POST /api/rooms/:code/join      {p}           -> 200 {code, seat, token, settings}
+//   GET  /api/rooms/:code/ws?p=1    Upgrade       -> 101 (then `hello` within 10 s); subprotocols
+//                                   ['cm1', 'tok.<token>'] offered, 'cm1' answered (protocol.js)
+// HTTP errors are JSON {code, message[, retryAfter]}. On the socket path a wrong `p` and an unknown
+// or closed room are answered by a socket that sends `error` and closes 4001 / 4004, because a
+// browser cannot read the status of a refused upgrade.
+import {P, CLOSE, validSettings, offeredProtocols, protocolHeaders} from './protocol.js';
+import {newCode, newToken, hashToken, parseCode} from './codes.js';
+import {gateStub, ipKey} from './gate.js';
+
+export {Room} from './room.js';
+export {Gate} from './gate.js';
+
+const CODE_TRIES = 8;
+const MAX_BODY = 4096;
+const TOO_BIG = Symbol('too big');
+const COPY = {
+  bad_request: 'That request is not valid.',
+  protocol: 'This page is out of date - reload',
+  bad_settings: 'Those room settings are not valid.',
+  not_found: 'That room is not open.',
+  rate_limited: 'Too many tries - wait a moment.',
+  no_code: 'No free room code - try again.',
+  server: 'Server error',
+  origin: 'This page may not use the server.'
+};
+
+// ---- Origin ----
+export function originAllowed(origin, env) {
+  if (!origin) return false;
+  if (origin === 'null') return env.ALLOW_FILE_ORIGIN === '1';
+  for (const raw of String(env.ALLOWED_ORIGINS || '').split(',')) {
+    const rule = raw.trim();
+    if (!rule) continue;
+    if (rule === origin) return true;
+    if (rule.endsWith(':*')) {
+      const base = rule.slice(0, -2);
+      if (origin === base || (origin.startsWith(base + ':') && /^\d{1,5}$/.test(origin.slice(base.length + 1)))) return true;
+    }
+  }
+  return false;
+}
+
+function cors(origin) {
+  return {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin'};
+}
+
+function json(status, body, origin) {
+  return new Response(JSON.stringify(body), {status, headers: {
+    'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(origin ? cors(origin) : {})}});
+}
+
+const fail = (status, code, origin, extra) => json(status, {code, message: COPY[code] || code, ...extra}, origin);
+
+// A socket that says why and closes at once (browsers see only close codes, not HTTP statuses).
+function refuseSocket(request, closeCode, code, reason) {
+  const [client, server] = Object.values(new WebSocketPair());
+  server.accept();
+  if (code) server.send(JSON.stringify({t: 'error', code, message: COPY[code] || code, v: 0}));
+  server.close(closeCode, reason);
+  return new Response(null, {status: 101, webSocket: client, headers: protocolHeaders(request.headers.get('Sec-WebSocket-Protocol'))});
+}
+
+// Reads at most MAX_BODY bytes: a declared or streamed larger body is refused without buffering it.
+async function readBody(request) {
+  const declared = request.headers.get('Content-Length');
+  if (declared != null && !(Number(declared) <= MAX_BODY)) return TOO_BIG;
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY) { reader.cancel().catch(() => {}); return TOO_BIG; }
+    parts.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { bytes.set(p, at); at += p.byteLength; }
+  const text = new TextDecoder().decode(bytes);
+  try {
+    const body = JSON.parse(text);
+    return body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+  } catch { return null; }
+}
+
+const roomStub = (env, code) => env.ROOM.get(env.ROOM.idFromName(code));
+
+async function limited(env, key, kind, origin) {
+  const verdict = await gateStub(env).check(key, kind);
+  return verdict.ok ? null : fail(429, 'rate_limited', origin, {retryAfter: verdict.retryAfter});
+}
+
+// ---- handlers ----
+async function create(request, env, origin, key) {
+  const body = await readBody(request);
+  if (body === TOO_BIG) return fail(413, 'bad_request', origin);
+  if (!body) return fail(400, 'bad_request', origin);
+  if (body.p !== P) return fail(426, 'protocol', origin);
+  const settings = validSettings(body.settings);
+  if (!settings) return fail(400, 'bad_settings', origin);
+  const stop = await limited(env, key, 'create', origin);
+  if (stop) return stop;
+  for (let i = 0; i < CODE_TRIES; i++) {
+    const code = newCode(), token = newToken();
+    const r = await roomStub(env, code).claim({code, settings, hash: await hashToken(token)});
+    if (r.ok) return json(201, {code, seat: 'White', token}, origin);
+  }
+  return fail(503, 'no_code', origin);
+}
+
+async function join(request, env, origin, key, rawCode) {
+  const body = await readBody(request);
+  if (body === TOO_BIG) return fail(413, 'bad_request', origin);
+  if (!body) return fail(400, 'bad_request', origin);
+  if (body.p !== P) return fail(426, 'protocol', origin);
+  const parsed = parseCode(rawCode);
+  if (!parsed.ok) return json(400, {code: 'bad_code', message: parsed.message}, origin);
+  const stop = await limited(env, key, 'join', origin);
+  if (stop) return stop;
+  const token = newToken();
+  const r = await roomStub(env, parsed.code).join({hash: await hashToken(token)});
+  if (!r.ok) {
+    await gateStub(env).failedJoin();
+    return fail(404, 'not_found', origin);
+  }
+  return json(200, {code: parsed.code, seat: r.seat, token, settings: r.settings}, origin);
+}
+
+async function upgrade(request, env, origin, key, rawCode, url) {
+  if (request.headers.get('Upgrade') !== 'websocket') return fail(426, 'bad_request', null);
+  const parsed = parseCode(rawCode);
+  if (!parsed.ok) return json(400, {code: 'bad_code', message: parsed.message});
+  if (url.searchParams.get('p') !== String(P)) return refuseSocket(request, CLOSE.protocol, 'protocol', 'protocol');
+  const room = roomStub(env, parsed.code);
+  const verdict = await gateStub(env).check(key, 'upgrade');
+  if (!verdict.ok) {
+    // Past the global failed-join budget only a seated player's reconnect gets through: its seat token
+    // rides in the subprotocol list and the Room checks the hash. An unknown code and a live code
+    // without a valid token get the same 429, so there is still no oracle for live codes.
+    const token = verdict.budget ? offeredProtocols(request.headers.get('Sec-WebSocket-Protocol')).token : null;
+    const seated = token ? await room.seated({hash: await hashToken(token)}) : false;
+    if (!seated) return fail(429, 'rate_limited', null, {retryAfter: verdict.retryAfter});
+  }
+  const res = await room.fetch(request);
+  if (res.status === 404) { // counts like a failed join, so /ws cannot list live codes past the budget
+    await gateStub(env).failedJoin();
+    return refuseSocket(request, CLOSE.gone, null, 'gone');
+  }
+  return res;
+}
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  const m = url.pathname.match(/^\/api\/rooms(?:\/([^/]{1,64})\/(join|ws))?\/?$/);
+  if (!m) return fail(404, 'not_found', null);
+  const [, rawCode, action] = m;
+  const origin = request.headers.get('Origin');
+  const ok = originAllowed(origin, env);
+  const isWs = action === 'ws';
+  if (request.method === 'OPTIONS' && !isWs) {
+    if (!ok) return new Response(null, {status: 403});
+    return new Response(null, {status: 204, headers: {...cors(origin), 'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Max-Age': '600'}});
+  }
+  if (!ok) return json(403, {code: 'bad_request', message: COPY.origin});
+  const key = await ipKey(request.headers.get('CF-Connecting-IP'), env.GATE_KEY);
+  if (isWs) {
+    if (request.method !== 'GET') return fail(405, 'bad_request', null);
+    return upgrade(request, env, origin, key, rawCode, url);
+  }
+  if (request.method !== 'POST') return fail(405, 'bad_request', origin);
+  return action === 'join' ? join(request, env, origin, key, rawCode) : create(request, env, origin, key);
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await route(request, env);
+    } catch (e) {
+      console.error('worker failed', e && e.stack || e);
+      const origin = request.headers.get('Origin');
+      return fail(500, 'server', originAllowed(origin, env) ? origin : null);
+    }
+  }
+};

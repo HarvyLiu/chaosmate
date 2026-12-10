@@ -1,0 +1,120 @@
+// Views and event redaction (design section 1): for every message of scripted and seeded games,
+// what seat X receives holds no card id outside the listed public fields, never Y's hand ids,
+// no deck order and no duel choices.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as R from '../src/match.js';
+import {view, redact, lobby, clockLeft, startsIn} from '../src/view.js';
+import {cards, makeDecks} from '../src/gen/engine.js';
+import {json, mulberry32, startedRoom, moveList, promoting, controller, TOKENS, SETTINGS, T0} from './helpers/harness.mjs';
+
+const isCard = x => typeof x === 'string' && Object.hasOwn(cards, x);
+// Paths ('#' = any index) where a card id may legitimately appear for seat X.
+const PUBLIC_PATHS = new Set(['view.worlds.#', 'view.s.mode', 'view.lastMove.card', 'view.lastMove.world',
+  'view.fight.card', 'view.phase', 'events.#.name', 'events.#.detail.card',
+  'events.#.detail.id']); // world ids; draw ids are checked per event below
+
+function audit(msg, seat, room) {
+  const other = seat === 'White' ? 'Black' : 'White';
+  const walk = (x, path) => {
+    if (Array.isArray(x)) return x.forEach((v, i) => walk(v, [...path, '#']));
+    if (x && typeof x === 'object') {
+      for (const [k, v] of Object.entries(x)) {
+        assert.ok(!['decks', 'choices', 'deck', 'hash', 'token'].includes(k), `${msg.t} to ${seat} carries ${[...path, k].join('.')}`);
+        walk(v, [...path, k]);
+      }
+      return;
+    }
+    if (!isCard(x)) return;
+    const p = path.join('.');
+    if (PUBLIC_PATHS.has(p) || p === 'view.hand.#') return;
+    assert.ok(false, `${msg.t} to ${seat}: card id ${x} at ${p}`);
+  };
+  walk(msg, []);
+  if (msg.view) {
+    assert.deepStrictEqual(msg.view.hand, room.m.hands[seat], 'own hand only');
+    assert.equal(msg.view.handCount[other], room.m.hands[other].length);
+  }
+  for (const e of msg.events || []) {
+    if (e.name === 'draw') {
+      if (e.detail.seat === seat) assert.ok(isCard(e.detail.id));
+      else assert.equal(e.detail.id, null, 'opponent draw redacted');
+    }
+    assert.ok(['start', 'move', 'world', 'duel', 'over', 'draw'].includes(e.name), 'only public event names');
+    if (e.name === 'world') assert.ok(isCard(e.detail.id));
+  }
+}
+const auditOut = (out, room) => { for (const o of out) if (o.msg && o.to) audit(o.msg, o.to, room || {m: null}); };
+
+test('redact: draw id hidden from the other seat; local UI events never leave', () => {
+  const events = [
+    {name: 'arm', detail: {index: 0, id: 'boots'}}, {name: 'select', detail: {sq: 12}},
+    {name: 'promote', detail: {from: 9, to: 1}}, {name: 'clock', detail: {seat: 'White', ms: 1}},
+    {name: 'handoff', detail: {}}, {name: 'reveal', detail: {seat: 'White', newest: 'boots'}},
+    {name: 'move', detail: {from: 52, to: 36, card: null}}, {name: 'world', detail: {id: 'hill'}},
+    {name: 'draw', detail: {seat: 'White', id: 'boots', roll: null, text: '', awakened: false}},
+    {name: 'over', detail: {result: 'x'}}
+  ];
+  const w = redact(events, 'White'), b = redact(events, 'Black');
+  assert.deepStrictEqual(w.map(e => e.name), ['move', 'world', 'draw', 'over']);
+  assert.equal(w[2].detail.id, 'boots'); assert.equal(b[2].detail.id, null);
+  assert.equal(events[8].detail.id, 'boots', 'input not mutated');
+});
+
+test('view: fields, own hand, counts, sealed fight without choices, clocks as of now', () => {
+  const list = makeDecks(SETTINGS).starter();
+  let {room} = startedRoom({decks: {White: list, Black: list}, random: mulberry32(3)});
+  assert.equal(view({...room, m: null}, 'White', T0), null);
+  room = json(room);
+  room.m.hands = {White: ['boots', 'leap'], Black: ['swap']};
+  room.m.fight = {from: 1, to: 2, promo: null, card: 'duel', army: 'White', attacker: 'White', defender: 'Black',
+    chooser: 'Black', round: 1, h: [2, 2], choices: [2], last: null};
+  room.m.phase = 'duel';
+  const v = view(room, 'Black', T0 + 1260);
+  assert.deepStrictEqual(Object.keys(v).sort(), ['clocks', 'deckCount', 'fight', 'format', 'fresh', 'hand', 'handCount',
+    'lastMove', 'phase', 'preset', 'result', 'running', 's', 'scores', 'worlds'].sort());
+  assert.deepStrictEqual(v.hand, ['swap']);
+  assert.deepStrictEqual(v.handCount, {White: 2, Black: 1});
+  assert.deepStrictEqual(v.deckCount, {White: 18, Black: 18});
+  assert.equal(v.fight.sealed, true); assert.equal('choices' in v.fight, false);
+  assert.equal(room.m.fight.choices.length, 1, 'room not mutated');
+  assert.deepStrictEqual(v.clocks, {White: 600000 - 1000, Black: 600000});
+  assert.equal(clockLeft(room.m, 'White', T0 + 100), 600000);
+  assert.equal(startsIn(room.m, T0 + 100), 160);
+  assert.deepStrictEqual(lobby(room).seats.White, {taken: true, connected: true, ready: false, graceUntil: null});
+});
+
+test('every message of seeded games is redacted for its seat', () => {
+  const runs = [[SETTINGS, 6], [{format: 'Blitz', preset: 'House Rules', worlds: ['duel']}, 4]];
+  let messages = 0, duels = 0;
+  for (const [settings, seeds] of runs) {
+    const list = makeDecks(settings).starter();
+    for (let seed = 1; seed <= seeds; seed++) {
+      const random = mulberry32(seed), choose = mulberry32(seed + 104729);
+      let {room, outs} = startedRoom({settings, decks: {White: list, Black: list.slice().reverse()}, random});
+      auditOut(outs, room);
+      let now = T0 + 1000;
+      for (let ply = 0; room.state === 'playing' && ply < 120; ply++) {
+        const m = room.m;
+        let msg, seat;
+        if (m.phase === 'duel') { seat = m.fight.chooser; msg = {t: 'duel', v: room.v, pick: Math.floor(choose() * 3)}; duels++; }
+        else {
+          seat = controller(m.s, m.s.turn);
+          const moves = moveList(m.s, m.hands[seat], id => cards[id][0] !== 5 || (m.s.awake && !m.s.mode));
+          const a = moves[Math.floor(choose() * moves.length)];
+          msg = {t: 'move', v: room.v, from: a.from, to: a.to, card: a.card, promo: promoting(m.s, a.from, a.to) ? 'q' : null};
+        }
+        const r = R.intent(room, {seat, msg, now: now += 50, random});
+        room = r.room; auditOut(r.out, room); messages += r.out.length;
+        if (ply % 7 === 3) { // a rejected intent, and a reconnect snapshot
+          const bad = R.intent(room, {seat: 'White', msg: {...msg, v: room.v + 5}, now, random});
+          auditOut(bad.out, bad.room); messages += bad.out.length;
+          const re = R.hello(room, {sid: 'r' + ply, hash: TOKENS.Black, now, random});
+          auditOut(re.out, re.room); messages += re.out.length;
+        }
+      }
+    }
+  }
+  console.log(`view audit: ${messages} messages, ${duels} duel picks`);
+  assert.ok(duels > 0 && messages > 1000);
+});

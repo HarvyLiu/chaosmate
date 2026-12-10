@@ -278,7 +278,9 @@ CM.layers = CM.layers || {};
   let clockTimer = 0;
   function startClock() {
     if (clockTimer) return;
-    clockTimer = setInterval(() => { if (CM.match.phase === 'play' || CM.match.phase === 'promote') CM.session.tick(performance.now()); }, 200);
+    // Online the server clock also runs during duel and resolving, so tick in every live phase.
+    const ticks = phase => CM.match.seat != null ? phase !== 'idle' && phase !== 'over' : phase === 'play' || phase === 'promote';
+    clockTimer = setInterval(() => { if (ticks(CM.match.phase)) CM.session.tick(performance.now()); }, 200);
   }
 
   function boot(options) {

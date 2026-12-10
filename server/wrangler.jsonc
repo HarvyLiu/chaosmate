@@ -1,0 +1,22 @@
+// Chaosmate online server (docs/design/online.md sections 1-5). Local: `npm run dev` (no account needed).
+// Deploying needs the user's yes (AGENTS.md); set GATE_KEY with `wrangler secret put GATE_KEY` first.
+{
+  "name": "chaosmate",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [
+      {"name": "ROOM", "class_name": "Room"},
+      {"name": "GATE", "class_name": "Gate"}
+    ]
+  },
+  "migrations": [
+    {"tag": "v1", "new_sqlite_classes": ["Room", "Gate"]}
+  ],
+  "vars": {
+    // Comma-separated; "host:*" allows any port. Add the Vercel origin(s) at deploy time.
+    "ALLOWED_ORIGINS": "http://localhost:*,http://127.0.0.1:*",
+    // "1" lets pages opened from file:// (Origin: null) connect. Dev and tests only.
+    "ALLOW_FILE_ORIGIN": "0"
+  }
+}

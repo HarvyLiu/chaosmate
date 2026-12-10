@@ -1,0 +1,80 @@
+// Per-seat views and event redaction (docs/design/online.md section 1). This module is the only
+// way game state leaves the room: match.js builds every outgoing `update`/`welcome` through it.
+//
+// Exports
+//   clockLeft(m, seat, now)  ms left for `seat` as of `now` (the running seat is charged up to now)
+//   startsIn(m, now)         ms until the running clock starts counting (settle allowance), 0..480
+//   view(room, seat, now)    redacted view for `seat`, or null when the room has no match yet:
+//     {s, hand, handCount, deckCount, fresh, clocks, running, scores, result, lastMove, format,
+//      preset, worlds, phase, fight}
+//     - s: engine state as is (public); hand: only `seat`'s ids; the opponent's hand and both deck
+//       orders never appear; fight: session.js fields without `choices`, plus `sealed`.
+//   redact(events, seat)     events for `seat`: move/world/duel/over/start unchanged (copied),
+//                            draw unchanged for its owner and with id: null for the other seat;
+//                            every other name (arm, select, promote, reveal, clock, handoff) dropped.
+//   lobby(room)              the public lobby object of section 2.
+// Pure functions: no I/O, no clock reads, inputs are never mutated.
+
+const SEATS = ['White', 'Black'];
+const PUBLIC = new Set(['start', 'move', 'world', 'duel', 'over']);
+const copy = x => x == null ? x : JSON.parse(JSON.stringify(x));
+
+export function clockLeft(m, seat, now) {
+  const ms = m.clocks[seat];
+  if (m.running !== seat) return ms;
+  return Math.max(0, ms - Math.max(0, now - m.since));
+}
+
+export function startsIn(m, now) {
+  if (!m || !m.running) return 0;
+  return Math.max(0, m.since - now);
+}
+
+export function view(room, seat, now) {
+  const m = room && room.m;
+  if (!m) return null;
+  let fight = null;
+  if (m.fight) {
+    const {choices, ...rest} = m.fight;
+    fight = {...copy(rest), sealed: choices.length === 1};
+  }
+  return {
+    s: copy(m.s),
+    hand: m.hands[seat].slice(),
+    handCount: {White: m.hands.White.length, Black: m.hands.Black.length},
+    deckCount: {White: m.decks.White.length, Black: m.decks.Black.length},
+    fresh: !!m.fresh[seat],
+    clocks: {White: clockLeft(m, 'White', now), Black: clockLeft(m, 'Black', now)},
+    running: m.running || null,
+    scores: {...m.scores},
+    result: m.result,
+    lastMove: copy(m.lastMove),
+    format: m.format,
+    preset: m.preset,
+    worlds: room.settings.worlds.slice(),
+    phase: m.phase,
+    fight
+  };
+}
+
+export function redact(events, seat) {
+  const out = [];
+  for (const e of events || []) {
+    if (PUBLIC.has(e.name)) out.push({name: e.name, detail: copy(e.detail)});
+    else if (e.name === 'draw') {
+      const detail = copy(e.detail);
+      if (detail.seat !== seat) detail.id = null;
+      out.push({name: 'draw', detail});
+    }
+  }
+  return out;
+}
+
+export function lobby(room) {
+  const seats = {};
+  for (const seat of SEATS) {
+    const r = room.seats[seat];
+    seats[seat] = {taken: !!r.hash, connected: !!r.connected, ready: !!r.ready, graceUntil: r.graceUntil ?? null};
+  }
+  return {state: room.state, seats, expiresAt: room.expiresAt ?? null, rematch: {...room.rematch}};
+}

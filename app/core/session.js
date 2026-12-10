@@ -24,6 +24,12 @@
   const M = CM.match = blank();
   let random = Math.random, now = () => performance.now(), last = null;
   let dispatching = false, settleQueued = false, generation = 0;
+  // Online mode (docs/design/online.md section 6): `link` is null in Pass & Play. Online, the server is
+  // the authority: intents go out through link.send, state comes back through receive(msg).
+  M.seat = null;
+  let link = null, view = null, version = 0, awaiting = false, clockBase = null;
+  let onlineNow = () => performance.now();
+  const SERVER_EVENTS = ['start', 'move', 'world', 'draw', 'duel', 'over'];
 
   const activeSeat = () => M.s ? controller(M.s, M.s.turn) : null;
   const armyOf = seat => M.s ? SEATS.find(army => controller(M.s, army) === seat) : null;
@@ -53,6 +59,7 @@
 
   // Charge elapsed time to the active seat. Returns true if that ended the match.
   function charge(t) {
+    if (link) return false; // online clocks belong to the server
     if (!running() || last == null) return false;
     t = t == null ? now() : t;
     const seat = activeSeat();
@@ -73,6 +80,7 @@
   }
 
   function begin(options) {
+    if (link) return false; // online matches start from receive()
     if (!SEATS.every(seat => CM.decks.ready(seat))) return false;
     const o = options || {};
     generation++;
@@ -93,6 +101,7 @@
   }
 
   function select(sq) {
+    if (link && activeSeat() !== M.seat) return false;
     if (M.phase !== 'play') return false;
     if (charge()) return false;
     sq = Number(sq);
@@ -111,6 +120,7 @@
   }
 
   function arm(index) {
+    if (link && activeSeat() !== M.seat) return false;
     if (M.phase !== 'play') return false;
     index = Number(index);
     const hand = M.hands[activeSeat()];
@@ -128,6 +138,7 @@
   }
 
   function promote(piece) {
+    if (link && activeSeat() !== M.seat) return false;
     if (M.phase !== 'promote') return false;
     if (charge()) return false;
     const {from, to} = M.promotion;
@@ -143,6 +154,7 @@
 
   // A move either opens a duel (Trial by Combat) or commits. The clock stops here.
   function attempt(from, to, promo) {
+    if (link) return onlineAttempt(from, to, promo);
     if (pause()) return;
     M.promotion = null;
     const card = armed();
@@ -168,6 +180,7 @@
   // Guard beats Strike, Feint beats Guard, Strike beats Feint.
   // A tie drains both; the defender holds a double knockout.
   function duelChoose(n, seat) {
+    if (link) return onlineDuel(n, seat);
     if (M.phase !== 'duel' || ![0, 1, 2].includes(n) || !M.fight || seat !== M.fight.chooser) return false;
     const f = M.fight;
     f.choices.push(n);
@@ -235,6 +248,7 @@
   }
 
   function settle() {
+    if (link) return onlineSettle();
     if (M.phase !== 'resolving') return false;
     if (dispatching) { settleQueued = true; return true; }
     if (M.result) { finishMatch(); return true; }
@@ -244,6 +258,7 @@
   }
 
   function reveal() {
+    if (link) return false; // online there is no curtain; settle() emits 'reveal' itself
     if (M.phase !== 'handoff') return false;
     const seat = activeSeat(), hand = M.hands[seat];
     const newest = M.fresh[seat] && hand.length ? hand[hand.length - 1] : null;
@@ -255,6 +270,7 @@
   }
 
   function resign() {
+    if (link) return onlineResign();
     if (!running()) return false;
     if (charge()) return false;
     M.result = `${enemy(activeSeat())} seat wins · resignation`;
@@ -263,20 +279,169 @@
   }
 
   function tick(nowMs) {
+    if (link) return onlineTick(nowMs);
     if (!running() || last == null) return false;
     charge(nowMs);
     return true;
   }
 
   function quit() {
+    if (link) { detach(); return quit(); }
     generation++;
     Object.assign(M, blank());
     last = null; dispatching = settleQueued = false;
     emit('quit', {});
   }
 
+  // ---- Online mode. attach({seat, send, now?}) hands the session to a server link (CM.online);
+  // send(obj) transmits one intent. receive(msg) takes server 'welcome', 'update' and 'error' messages.
+  // detach() drops the link; a match on screen keeps its last state but takes no more input.
+  const PHASES = {play: 'play', duel: 'duel', over: 'over'};
+  const phaseOf = v => v && PHASES[v.phase] || 'play';
+  const count = (o, seat) => o && Number.isInteger(o[seat]) && o[seat] > 0 ? o[seat] : 0;
+  const nulls = n => Array(n).fill(null);
+  // CM.match fields from a per-seat server view (common.md view contract). The opponent's hand and
+  // both decks become arrays of null of the right length, so every count on screen reads .length.
+  function fromView(v, seat) {
+    const other = enemy(seat), num = (o, k) => o && Number.isFinite(o[k]) ? o[k] : 0;
+    const hands = {White: [], Black: []};
+    hands[seat] = Array.isArray(v.hand) ? v.hand.slice() : [];
+    hands[other] = nulls(count(v.handCount, other));
+    const fresh = {White: false, Black: false};
+    fresh[seat] = !!v.fresh;
+    return {
+      s: v.s || null, hands, decks: {White: nulls(count(v.deckCount, 'White')), Black: nulls(count(v.deckCount, 'Black'))},
+      clocks: {White: num(v.clocks, 'White'), Black: num(v.clocks, 'Black')},
+      scores: {White: num(v.scores, 'White'), Black: num(v.scores, 'Black')},
+      phase: phaseOf(v), selected: -1, held: -1, result: v.result || '', lastMove: v.lastMove || null, fresh,
+      fight: v.fight ? {...v.fight, choices: []} : null, promotion: null, format: v.format || null, preset: v.preset || null
+    };
+  }
+  function takeView(msg) {
+    view = msg.view;
+    const v = view.clocks || {};
+    clockBase = {clocks: {White: Number(v.White) || 0, Black: Number(v.Black) || 0},
+      running: view.running === 'White' || view.running === 'Black' ? view.running : null,
+      at: onlineNow(), startsIn: Math.max(0, Number(msg.startsIn) || 0)};
+    Object.assign(M, fromView(view, link.seat));
+    M.seat = link.seat;
+  }
+  function attach(o) {
+    if (!o || !SEATS.includes(o.seat) || typeof o.send !== 'function') return false;
+    if (!link) { // a Pass & Play match in progress stops here
+      generation++;
+      Object.assign(M, blank());
+      last = null; dispatching = settleQueued = false; view = null; clockBase = null; version = 0; awaiting = false;
+    }
+    link = {seat: o.seat, send: o.send};
+    onlineNow = typeof o.now === 'function' ? o.now : () => performance.now();
+    M.seat = o.seat;
+    return true;
+  }
+  function detach() {
+    if (!link) return false;
+    link = null; view = null; clockBase = null; version = 0; awaiting = false;
+    generation++; dispatching = settleQueued = false;
+    M.seat = null;
+    if (M.phase !== 'idle') { M.phase = 'over'; M.selected = M.held = -1; M.promotion = null; }
+    return true;
+  }
+  function receive(msg) {
+    if (!link || !msg || typeof msg !== 'object') return false;
+    if (Number.isInteger(msg.v)) version = msg.v;
+    if (msg.t === 'welcome') return onlineWelcome(msg);
+    if (msg.t === 'update') return onlineUpdate(msg);
+    if (msg.t === 'error') return onlineError(msg);
+    return false;
+  }
+  // The full snapshot (also every reconnect): rebuild CM.match, then let screens rebuild from 'start'.
+  function onlineWelcome(msg) {
+    if (SEATS.includes(msg.seat)) link.seat = M.seat = msg.seat;
+    awaiting = false;
+    if (!msg.view || typeof msg.view !== 'object') return true; // lobby: no match yet
+    generation++; dispatching = settleQueued = false;
+    Object.assign(M, blank());
+    takeView(msg);
+    const g = generation;
+    emit('start', {format: M.format, preset: M.preset, online: true});
+    if (g !== generation) return true;
+    if (M.phase === 'duel' && M.fight) emit('duel', duelDetail(M.fight.sealed ? 'sealed' : M.fight.round > 1 ? 'round' : 'choose'));
+    else if (M.phase === 'over') emit('over', {result: M.result});
+    return true;
+  }
+  function onlineUpdate(msg) {
+    const events = (Array.isArray(msg.events) ? msg.events : []).filter(e => e && SERVER_EVENTS.includes(e.name));
+    const begins = events.some(e => e.name === 'start'), moved = events.some(e => e.name === 'move');
+    awaiting = false;
+    if (begins) { generation++; dispatching = settleQueued = false; Object.assign(M, blank()); }
+    if (msg.view && typeof msg.view === 'object') takeView(msg);
+    if (moved) M.phase = 'resolving'; // the table animates, then settle() moves on
+    const g = generation;
+    dispatching = true;
+    try {
+      for (const e of events) {
+        if (g !== generation) break;
+        if (e.name === 'start') emit('start', {format: M.format, preset: M.preset, online: true});
+        else if (e.name === 'over' && moved) continue; // settle() ends the match after the move animates
+        else emit(e.name, e.detail);
+      }
+    } finally { if (g === generation) dispatching = false; }
+    if (g !== generation) return true;
+    if (settleQueued) { settleQueued = false; settle(); }
+    return true;
+  }
+  // A rejected intent: unlock input with the phase of the last view (a fresh 'welcome' usually follows).
+  function onlineError() {
+    if (!awaiting) return true;
+    awaiting = false;
+    M.phase = view ? phaseOf(view) : 'play';
+    M.selected = -1; M.promotion = null;
+    emit('select', {sq: -1});
+    return true;
+  }
+  function onlineAttempt(from, to, promo) {
+    const card = armed() || null;
+    M.promotion = null; M.phase = 'resolving'; awaiting = true; // no optimistic board change
+    link.send({t: 'move', v: version, from, to, card, promo: promo || null});
+  }
+  function onlineDuel(n, seat) {
+    if (M.phase !== 'duel' || ![0, 1, 2].includes(n) || !M.fight || awaiting) return false;
+    if (seat !== M.seat || seat !== M.fight.chooser) return false;
+    awaiting = true;
+    link.send({t: 'duel', v: version, pick: n});
+    return true;
+  }
+  function onlineSettle() {
+    if (M.phase !== 'resolving' || awaiting) return false;
+    if (dispatching) { settleQueued = true; return true; }
+    const phase = phaseOf(view);
+    if (phase === 'over') { finishMatch(); return true; }
+    M.phase = phase;
+    if (phase === 'play' && activeSeat() === M.seat) {
+      const hand = M.hands[M.seat];
+      const newest = M.fresh[M.seat] && hand.length ? hand[hand.length - 1] : null;
+      M.fresh[M.seat] = false;
+      emit('reveal', {seat: M.seat, newest});
+    }
+    return true;
+  }
+  function onlineResign() {
+    if (M.phase === 'idle' || M.phase === 'over') return false;
+    link.send({t: 'resign'});
+    return true;
+  }
+  // Display only: counts down the server's running seat from receipt + startsIn; never ends a match.
+  function onlineTick(nowMs) {
+    if (!clockBase || !clockBase.running || M.phase === 'over' || M.phase === 'idle') return false;
+    const t = nowMs == null ? onlineNow() : nowMs, seat = clockBase.running;
+    M.clocks[seat] = Math.max(0, clockBase.clocks[seat] - Math.max(0, t - clockBase.at - clockBase.startsIn));
+    emit('clock', {seat, ms: M.clocks[seat]});
+    return true;
+  }
+
   CM.session = {
     start: begin, select, arm, promote, reveal, duelChoose, resign, tick, quit, settle,
-    activeSeat, armyOf, playable, targets: moveTargets, movable, armed
+    activeSeat, armyOf, playable, targets: moveTargets, movable, armed,
+    attach, detach, receive, fromView
   };
 })();

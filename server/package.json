@@ -1,0 +1,14 @@
+{
+  "name": "chaosmate-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "gen": "node scripts/gen-engine.mjs",
+    "dev": "npm run gen && wrangler dev",
+    "test": "npm run gen && node --test test/",
+    "test:int": "npm run gen && node test/room.int.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.172.1"
+  }
+}

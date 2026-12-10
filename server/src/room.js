@@ -1,0 +1,279 @@
+// Room Durable Object (docs/design/online.md sections 1-5): one object per room code, the only
+// authority for that room. Rules live in match.js (pure reducer); this file is I/O only:
+// - Hibernation WebSocket API only (ctx.acceptWebSocket, webSocketMessage/Close/Error); no timers.
+// - The whole room is one JSON value at storage key 'room', reloaded in the constructor after
+//   hibernation, written before any reply goes out. Seeded RNG state (TEST_HOOKS only) at 'rng'.
+// - One alarm = match.nextAlarm(room), reset after every change. alarm() first runs the socket
+//   liveness check (auto-response timestamp older than 45 s -> close, then dropped()), then match.alarm().
+// - Socket attachment: {sid, hash, debug, bucket, seen}. The token HASH (not the seat) is kept,
+//   because seats swap on rematch (D10); the seat is always match.seatOf(room, hash).
+// - `debug` frames only when env.TEST_HOOKS === '1' (passed with --var, never in wrangler.jsonc)
+//   and the upgrade came from a loopback address.
+// - Every message handler is timed with performance.now() and logged as `CMTIME <t> <ms>`.
+//
+// RPC for the Worker: claim({code, settings, hash}) -> {ok}; join({hash}) -> {ok, seat, settings} |
+// {ok: false, error: 'not_found'}; seated({hash}) -> bool (a live room has a seat with this token hash;
+// asked only for an upgrade past the global failed-join budget); fetch(upgrade request) -> 101 (answering
+// subprotocol 'cm1' when offered), or 404 when there is no live room.
+import {DurableObject} from 'cloudflare:workers';
+import * as M from './match.js';
+import {parseFrame, takeFrame, CLOSE, protocolHeaders} from './protocol.js';
+import {hashToken} from './codes.js';
+import {isLoopback} from './gate.js';
+
+const STALE_MS = 45000; // liveness: last auto-response (or frame) older than this closes the socket
+const OPEN = 1;
+const MESSAGES = {
+  bad_request: 'That is not possible right now.',
+  bad_token: 'That seat token is not valid.',
+  not_found: 'That room is not open.'
+};
+
+const attOf = ws => { try { return ws.deserializeAttachment() || {}; } catch { return {}; } };
+const startUpdate = o => o.msg && o.msg.t === 'update' && Array.isArray(o.msg.events) && o.msg.events.some(e => e.name === 'start');
+
+// mulberry32: TEST_HOOKS seeded stream; state is a uint32 kept in storage so it survives hibernation.
+function mulberry(state) {
+  let t = (state + 0x6d2b79f5) >>> 0;
+  const next = t;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return [next, ((t ^ (t >>> 14)) >>> 0) / 4294967296];
+}
+
+export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.room = null;
+    this.rng = null;
+    this.alarmAt = null;
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    ctx.blockConcurrencyWhile(async () => {
+      const got = await ctx.storage.get(['room', 'rng']);
+      this.room = got.get('room') || null;
+      this.rng = got.has('rng') ? got.get('rng') : null;
+      this.alarmAt = await ctx.storage.getAlarm();
+    });
+  }
+
+  get hooks() { return this.env.TEST_HOOKS === '1'; }
+
+  random() {
+    if (this.rng == null) return crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+    const [state, value] = mulberry(this.rng);
+    this.rng = state;
+    return value;
+  }
+
+  // ---- persistence and output ----
+  // r = {room, out}. Persists (or deletes) before anything is sent. `prev` is the room before the change.
+  async apply(r, prev = this.room) {
+    const room = r.room;
+    this.room = room || null;
+    if (room) {
+      await this.ctx.storage.put(this.rng == null ? {room} : {room, rng: this.rng});
+      const at = M.nextAlarm(room);
+      if (at !== this.alarmAt) {
+        if (at == null) await this.ctx.storage.deleteAlarm();
+        else await this.ctx.storage.setAlarm(at);
+        this.alarmAt = at;
+      }
+    } else if (prev) {
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      this.alarmAt = null; this.rng = null;
+      if (this.hooks) console.log(`CMSTORE ${prev.code} deleted keys=${(await this.ctx.storage.list()).size} alarm=${await this.ctx.storage.getAlarm()}`);
+    }
+    this.dispatch(r.out || [], prev, this.room);
+  }
+
+  sockets() { return this.ctx.getWebSockets().filter(ws => ws.readyState === OPEN); }
+
+  // `to`/`close` name a seat. Entries before a match start in this batch were produced against the
+  // old seat mapping, entries from the start on against the new one (seats swap on rematch).
+  dispatch(out, prev, next) {
+    let after = false;
+    const hashOf = seat => {
+      const [a, b] = after ? [next, prev] : [prev, next];
+      return (a && a.seats[seat] && a.seats[seat].hash) || (b && b.seats[seat] && b.seats[seat].hash) || null;
+    };
+    for (const o of out) {
+      if (startUpdate(o)) after = true;
+      if (o.to) {
+        const hash = hashOf(o.to);
+        if (!hash) continue;
+        const text = JSON.stringify(o.msg);
+        for (const ws of this.sockets()) if (attOf(ws).hash === hash) this.send(ws, text);
+      } else if (o.close) {
+        const list = o.close === '*' ? this.sockets() : this.sockets().filter(ws => attOf(ws).hash && attOf(ws).hash === hashOf(o.close));
+        for (const ws of list) this.close(ws, o.code, o.reason);
+      } else if (o.closeSid) {
+        for (const ws of this.sockets()) if (attOf(ws).sid === o.closeSid) this.close(ws, o.code, o.reason);
+      }
+    }
+  }
+
+  send(ws, text) { try { ws.send(text); } catch (e) { console.warn('send failed', e && e.message); } }
+  close(ws, code, reason) { try { ws.close(code, String(reason || '').slice(0, 100)); } catch {} }
+  reply(ws, msg) { this.send(ws, JSON.stringify(msg)); }
+  error(ws, code, seat, now) {
+    this.reply(ws, {t: 'error', code, message: MESSAGES[code] || code, v: this.room ? this.room.v : 0});
+    if (seat && this.room) this.reply(ws, M.welcome(this.room, seat, now));
+  }
+
+  // A socket is gone (closed by either side or by us). Drops the seat if it has no other open socket.
+  async lost(ws) {
+    if (!this.room) return;
+    const att = attOf(ws), now = Date.now();
+    if (!att.hash) {
+      if (att.sid && this.room.sockets && this.room.sockets[att.sid] != null) await this.apply(M.unopened(this.room, {sid: att.sid}));
+      return;
+    }
+    const seat = M.seatOf(this.room, att.hash);
+    if (!seat) return;
+    if (this.sockets().some(w => w !== ws && attOf(w).hash === att.hash)) return;
+    await this.apply(M.dropped(this.room, {seat, now}));
+  }
+
+  // ---- RPC from the Worker ----
+  async claim({code, settings, hash}) {
+    const now = Date.now();
+    if (this.room && M.isLive(this.room, now)) return {ok: false};
+    if (this.room) await this.apply(M.alarm(this.room, {now})); // stale room past its time: close it
+    if (this.room) return {ok: false};
+    await this.apply(M.createRoom({code, settings, hash, now}));
+    return {ok: true};
+  }
+
+  async join({hash}) {
+    const now = Date.now();
+    if (!this.room) return {ok: false, error: 'not_found'};
+    const r = M.join(this.room, {hash, now});
+    await this.apply(r);
+    return r.error ? {ok: false, error: r.error} : {ok: true, seat: r.seat, settings: r.settings};
+  }
+
+  async seated({hash}) {
+    const now = Date.now();
+    if (this.room && !M.isLive(this.room, now)) await this.apply(M.alarm(this.room, {now}));
+    return !!this.room && typeof hash === 'string' && M.seatOf(this.room, hash) != null;
+  }
+
+  // WebSocket upgrade, forwarded by the Worker after its Origin, protocol and Gate checks.
+  async fetch(request) {
+    const now = Date.now();
+    if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', {status: 400});
+    if (this.room && !M.isLive(this.room, now)) await this.apply(M.alarm(this.room, {now}));
+    if (!this.room) return new Response('room gone', {status: 404});
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    const sid = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
+    const debug = this.hooks && isLoopback(request.headers.get('CF-Connecting-IP'));
+    server.serializeAttachment({sid, hash: null, debug, bucket: null, seen: now});
+    await this.apply(M.opened(this.room, {sid, now}));
+    return new Response(null, {status: 101, webSocket: client, headers: protocolHeaders(request.headers.get('Sec-WebSocket-Protocol'))});
+  }
+
+  // ---- hibernation handlers ----
+  async webSocketMessage(ws, data) {
+    const t0 = performance.now();
+    const now = Date.now();
+    const att = attOf(ws);
+    let kind = 'frame', rules = null;
+    try {
+      const b = takeFrame(att.bucket, now);
+      att.bucket = b.state; att.seen = now;
+      ws.serializeAttachment(att);
+      if (!b.ok) { kind = 'flood'; this.close(ws, CLOSE.rate_limited, 'rate_limited'); await this.lost(ws); return; }
+      if (!this.room) { kind = 'gone'; this.close(ws, CLOSE.gone, 'gone'); return; }
+      const f = typeof data === 'string' ? parseFrame(data) : {ok: false, code: 'bad_request'};
+      if (!f.ok && f.close) { kind = 'too_big'; this.close(ws, f.close, 'too_big'); await this.lost(ws); return; }
+      if (!att.hash) { // the first frame must be a good hello
+        kind = 'hello';
+        if (f.ok && f.msg.t === 'hello') return await this.hello(ws, att, f.msg.token, now);
+        this.error(ws, 'bad_request', null, now);
+        this.close(ws, CLOSE.hello, 'hello');
+        await this.lost(ws);
+        return;
+      }
+      const seat = M.seatOf(this.room, att.hash);
+      if (!seat) { kind = 'voided'; this.error(ws, 'bad_token', null, now); this.close(ws, CLOSE.hello, 'bad_token'); return; }
+      if (!f.ok) { kind = 'bad'; this.error(ws, 'bad_request', seat, now); return; }
+      kind = f.msg.t;
+      if (kind === 'hello') { this.error(ws, 'bad_request', seat, now); return; }
+      if (kind === 'debug') return await this.debug(ws, att, seat, f.msg, now);
+      const t1 = performance.now();
+      const r = M.intent(this.room, {seat, msg: f.msg, now, random: () => this.random()});
+      rules = performance.now() - t1;
+      await this.apply(r);
+    } catch (e) {
+      console.error('room message failed', e && e.stack || e);
+      this.reply(ws, {t: 'error', code: 'server', message: 'Server error', v: this.room ? this.room.v : 0});
+    } finally {
+      console.log(`CMTIME ${kind} ${(performance.now() - t0).toFixed(3)}` + (rules == null ? '' : ` rules ${rules.toFixed(3)}`));
+    }
+  }
+
+  async hello(ws, att, token, now) {
+    const hash = await hashToken(token);
+    if (!this.room) { this.close(ws, CLOSE.gone, 'gone'); return; }
+    const r = M.hello(this.room, {sid: att.sid, hash, now: Date.now(), random: () => this.random()});
+    if (r.error) {
+      await this.apply({room: r.room, out: r.out});
+      this.reply(ws, {t: 'error', code: r.error, message: MESSAGES[r.error] || r.error, v: this.room ? this.room.v : 0});
+      this.close(ws, r.error === 'not_found' ? CLOSE.gone : CLOSE.hello, r.error);
+      return;
+    }
+    att.hash = hash; att.seen = now;
+    ws.serializeAttachment(att);
+    for (const w of this.sockets()) if (w !== ws && attOf(w).hash === hash) this.close(w, CLOSE.replaced, 'replaced');
+    await this.apply(r);
+  }
+
+  async debug(ws, att, seat, msg, now) {
+    if (!att.debug || !this.hooks) { this.error(ws, 'bad_request', seat, now); return; }
+    let room = this.room;
+    if (msg.seed !== undefined) this.rng = msg.seed >>> 0;
+    if (msg.shift !== undefined) room = M.debugShift(room, msg.shift).room;
+    if (msg.clocks !== undefined) room = M.debugClocks(room, {clocks: msg.clocks, now}).room;
+    await this.apply({room, out: []});
+    this.reply(ws, {t: 'debug', ok: true, now, v: this.room ? this.room.v : 0});
+  }
+
+  async webSocketClose(ws, code, reason) {
+    const t0 = performance.now();
+    try { await this.lost(ws); } catch (e) { console.error('close failed', e && e.stack || e); }
+    console.log(`CMTIME close ${(performance.now() - t0).toFixed(3)}`);
+  }
+
+  async webSocketError(ws) {
+    try { await this.lost(ws); } catch (e) { console.error('error handler failed', e && e.stack || e); }
+  }
+
+  async alarm() {
+    const t0 = performance.now();
+    const now = Date.now();
+    this.alarmAt = null; // the alarm that fired is gone; apply() sets the next one
+    try {
+      if (!this.room) { await this.ctx.storage.deleteAll(); return; }
+      if (this.room.state === 'playing') {
+        const stale = this.hooks && Number(this.env.LIVE_STALE_MS) > 0 ? Number(this.env.LIVE_STALE_MS) : STALE_MS;
+        for (const ws of this.sockets()) {
+          const att = attOf(ws);
+          if (!att.hash) continue;
+          const ts = this.ctx.getWebSocketAutoResponseTimestamp(ws);
+          const last = Math.max(ts ? ts.getTime() : 0, att.seen || 0);
+          if (now - last > stale) {
+            this.close(ws, 1001, 'timeout');
+            await this.lost(ws);
+            if (!this.room) return;
+          }
+        }
+      }
+      await this.apply(M.alarm(this.room, {now}));
+    } finally {
+      console.log(`CMTIME alarm ${(performance.now() - t0).toFixed(3)}`);
+    }
+  }
+}
+

@@ -1,0 +1,290 @@
+'use strict';
+// CM.online: room codes over the network (docs/design/online.md sections 2, 4, 6). No DOM.
+// create(settings, deck) and join(code) return a Promise of {ok, code, seat, error}; they never reject.
+// ready(deck), resume(), leave() return booleans; state() -> {state, code, seat, lobby, error, rtt};
+// stored() -> the fresh localStorage['cm.online'] entry {server, code, seat, at} or null.
+// Bus event 'net' {state: 'connecting'|'lobby'|'playing'|'reconnecting'|'closed', code, seat, lobby,
+// error: {code, message} | null, reason (on 'closed': expired, abandoned, left, gone or null)}.
+// Error codes are the server's (section 2) plus 'replaced' (close 4000: another tab took the seat);
+// a network failure is 'server'. User-facing wording belongs to the screens.
+// Settings (D9): joining saves the user's CM.settings and adopts the room's; they come back when the
+// room closes or on leave(), not after each match (a rematch needs the room's settings for its deck).
+// Rematch (D10): seats swap. A 'seat' field on 'update'/'lobby'/'welcome' wins; without one, the
+// first 'start' after an 'over' swaps the seat unless a 'welcome' already changed it.
+window.CM = window.CM || {};
+(function () {
+  const KEY = 'cm.online', MAX_AGE = 4 * 3600 * 1000, P = 1;
+  const PING_MS = 20000, PONG_MS = 10000, BACKOFF = [500, 1000, 2000, 4000, 8000];
+  const SEATS = ['White', 'Black'];
+  const STATUS = {400: 'bad_request', 404: 'not_found', 426: 'protocol', 429: 'rate_limited'};
+  const CODES = ['bad_request', 'protocol', 'bad_settings', 'bad_code', 'not_found', 'rate_limited', 'bad_token',
+    'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server'];
+  const st = {state: 'closed', code: null, seat: null, lobby: null, error: null, reason: null};
+  let sock = null, token = null, server = null, retry = 0, retryTimer = null, pingTimer = null, pongTimer = null;
+  let pingAt = 0, rtt = null, own = null, roomSettings = null, pendingDeck = null, welcomed = false;
+  let seatAtOver = null;
+
+  const emitNet = () => CM.bus.emit('net', {state: st.state, code: st.code, seat: st.seat, lobby: st.lobby,
+    error: st.error, reason: st.reason});
+  function set(patch) { Object.assign(st, patch); emitNet(); }
+  const failure = (code, message) => ({code: CODES.includes(code) || code === 'replaced' ? code : 'server', message: message || ''});
+
+  // ---- storage: {server, code, seat, token, at, settings, own}
+  function read() {
+    try {
+      const e = JSON.parse(localStorage.getItem(KEY) || 'null');
+      return e && typeof e === 'object' && typeof e.code === 'string' && typeof e.token === 'string'
+        && SEATS.includes(e.seat) && Number.isFinite(e.at) ? e : null;
+    } catch { return null; }
+  }
+  function write() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({server, code: st.code, seat: st.seat, token, at: Date.now(),
+        settings: roomSettings, own}));
+    } catch {}
+  }
+  function clear() { try { localStorage.removeItem(KEY); } catch {} }
+  function stored() {
+    const e = read();
+    if (!e || Date.now() - e.at > MAX_AGE || e.server !== CM.config.server()) return null;
+    return {server: e.server, code: e.code, seat: e.seat, at: e.at};
+  }
+
+  // ---- settings adoption (D9, Q5)
+  function adopt(settings) {
+    if (!settings || typeof settings !== 'object') return;
+    settings = Object.fromEntries(['format', 'preset', 'worlds'].filter(k => settings[k] !== undefined).map(k => [k, settings[k]]));
+    if (!own) own = CM.settings.values();
+    const now = CM.settings.values();
+    const next = {...now, ...settings};
+    if (JSON.stringify([next.format, next.preset, next.worlds]) !== JSON.stringify([now.format, now.preset, now.worlds])) CM.settings.set(settings);
+    roomSettings = CM.settings.values();
+  }
+  function restore() {
+    if (own) CM.settings.set(own);
+    own = null; roomSettings = null;
+  }
+
+  // ---- HTTP
+  async function request(path, body) {
+    const base = CM.config.http();
+    if (!base) return {error: failure('server', 'No server configured')};
+    let res;
+    try {
+      res = await fetch(base + path, {method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify({p: P, ...body})});
+    } catch (e) { return {error: failure('server', 'Server unreachable')}; }
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    if (res.ok && data && typeof data === 'object') return {data};
+    const d = data && typeof data === 'object' ? data : {};
+    const named = typeof d.code === 'string' ? d.code : typeof d.error === 'string' ? d.error
+      : d.error && typeof d.error.code === 'string' ? d.error.code : null;
+    const error = failure(named || STATUS[res.status] || 'server', typeof d.message === 'string' ? d.message : '');
+    if (Number.isFinite(d.retryAfter)) error.retryAfter = d.retryAfter;
+    return {error};
+  }
+  const busy = () => st.state !== 'closed';
+
+  async function create(settings, deck) {
+    if (busy()) return {ok: false, error: failure('bad_request', 'Already in a room')};
+    settings = settings && typeof settings === 'object' ? settings : CM.settings.values();
+    server = CM.config.server();
+    set({state: 'connecting', code: null, seat: null, lobby: null, error: null, reason: null});
+    const {data, error} = await request('/api/rooms', {settings});
+    if (error) { set({state: 'closed', error}); return {ok: false, error}; }
+    if (typeof data.code !== 'string' || typeof data.token !== 'string') return fail(failure('server', 'Bad reply'));
+    adopt(settings);
+    token = data.token; st.code = data.code; st.seat = SEATS.includes(data.seat) ? data.seat : 'White';
+    pendingDeck = Array.isArray(deck) ? deck.slice() : null;
+    write();
+    open();
+    return {ok: true, code: st.code, seat: st.seat, error: null};
+  }
+  async function join(input) {
+    if (busy()) return {ok: false, error: failure('bad_request', 'Already in a room')};
+    const code = String(input == null ? '' : input).toUpperCase().replace(/[\s-]+/g, '');
+    if (!/^[A-HJ-NP-Z]{4,6}$/.test(code)) {
+      const error = failure('bad_code', 'Codes use the letters A to Z except I and O');
+      set({state: 'closed', error});
+      return {ok: false, error};
+    }
+    server = CM.config.server();
+    set({state: 'connecting', code, seat: null, lobby: null, error: null, reason: null});
+    const {data, error} = await request(`/api/rooms/${code}/join`, {});
+    if (error) { set({state: 'closed', error}); return {ok: false, error}; }
+    if (typeof data.token !== 'string' || !SEATS.includes(data.seat)) return fail(failure('server', 'Bad reply'));
+    adopt(data.settings);
+    token = data.token; st.code = typeof data.code === 'string' ? data.code : code; st.seat = data.seat;
+    write();
+    open();
+    return {ok: true, code: st.code, seat: st.seat, settings: CM.settings.values(), error: null};
+  }
+  function fail(error) { set({state: 'closed', code: null, seat: null, error}); return {ok: false, error}; }
+
+  // ---- socket
+  function send(obj) {
+    if (!sock || sock.readyState !== 1) return false;
+    try { sock.send(typeof obj === 'string' ? obj : JSON.stringify(obj)); return true; } catch { return false; }
+  }
+  function stopTimers() {
+    clearTimeout(retryTimer); clearInterval(pingTimer); clearTimeout(pongTimer);
+    retryTimer = pingTimer = pongTimer = null;
+  }
+  function drop() { // forget the current socket without reacting to its close
+    const old = sock;
+    sock = null;
+    if (old) { old.onopen = old.onmessage = old.onclose = old.onerror = null; try { old.close(1000); } catch {} }
+  }
+  function open() {
+    stopTimers(); drop();
+    welcomed = false;
+    if (!server || !st.code || !token) return fail(failure('server', 'No server configured'));
+    // The seat token also rides as a subprotocol so a reconnect gets past the server's global
+    // failed-join budget (design 3.3); `hello` stays the authentication. The server answers 'cm1'.
+    const protocols = /^[A-Za-z0-9_-]+$/.test(token) ? ['cm1', 'tok.' + token] : ['cm1'];
+    let ws;
+    try { ws = new WebSocket(`${server}/api/rooms/${encodeURIComponent(st.code)}/ws?p=${P}`, protocols); }
+    catch { return lost(); }
+    sock = ws;
+    ws.onopen = () => {
+      if (ws !== sock) return;
+      send({t: 'hello', token});
+      pingTimer = setInterval(ping, PING_MS);
+    };
+    ws.onmessage = e => { if (ws === sock) message(e.data); };
+    ws.onclose = e => { if (ws === sock) closed(e.code); };
+    ws.onerror = () => {};
+  }
+  function ping() {
+    if (!send('ping')) return;
+    pingAt = performance.now();
+    clearTimeout(pongTimer);
+    pongTimer = setTimeout(lost, PONG_MS);
+  }
+  function lost() { // socket closed or silent: back off and try again until the room closes
+    stopTimers(); drop();
+    if (!token) return;
+    const delay = BACKOFF[Math.min(retry, BACKOFF.length - 1)] * (0.8 + 0.4 * Math.random());
+    retry++;
+    set({state: 'reconnecting'});
+    retryTimer = setTimeout(open, delay);
+  }
+  function closed(code) {
+    if (code === 4004) return end('gone', null);
+    if (code === 4001) return end(null, failure('protocol', 'Out of date'));
+    if (code === 4003) return end(null, failure('bad_token', 'Seat not recognised'));
+    if (code === 4000) return end(null, failure('replaced', 'This seat was opened somewhere else'), {keep: true});
+    lost();
+  }
+  // The room is over for this page: stop, forget the seat, give the user's settings back.
+  function end(reason, error, o) {
+    const opts = o || {};
+    stopTimers(); drop();
+    token = null; pendingDeck = null; welcomed = false; seatAtOver = null;
+    if (!opts.keep) clear();
+    restore();
+    if (opts.quit) CM.session.quit(); else CM.session.detach();
+    set({state: 'closed', lobby: null, error: error || null, reason: reason || null});
+  }
+
+  function stateOf(lobby) { return lobby && lobby.state === 'playing' ? 'playing' : 'lobby'; }
+  function attachSession(seat) {
+    CM.session.attach({seat, send: obj => send(obj)});
+  }
+  const attached = () => CM.match.seat != null;
+  function nextSeat() { // the seat for the next match: swapped after an 'over' (D10)
+    return seatAtOver && st.seat === seatAtOver ? (st.seat === 'White' ? 'Black' : 'White') : st.seat;
+  }
+  function message(data) {
+    if (data === 'pong') {
+      clearTimeout(pongTimer); pongTimer = null;
+      rtt = Math.round(performance.now() - pingAt);
+      return;
+    }
+    let msg;
+    try { msg = JSON.parse(data); } catch { return; }
+    if (!msg || typeof msg !== 'object') return;
+    if (SEATS.includes(msg.seat) && msg.t !== 'welcome' && msg.seat !== st.seat) { st.seat = msg.seat; seatAtOver = null; write(); }
+    if (msg.t === 'welcome') {
+      welcomed = true; retry = 0;
+      if (SEATS.includes(msg.seat) && msg.seat !== st.seat) { st.seat = msg.seat; seatAtOver = null; }
+      if (typeof msg.code === 'string') st.code = msg.code;
+      const v = msg.view;
+      if (v && typeof v === 'object' && v.phase === 'over') seatAtOver = st.seat; // reload during over: rematch swaps
+      if (v && typeof v === 'object') {
+        adopt({format: v.format, preset: v.preset, worlds: v.worlds});
+        attachSession(st.seat);
+        CM.session.receive(msg);
+      }
+      write();
+      Object.assign(st, {lobby: msg.lobby || st.lobby, error: null});
+      set({state: stateOf(st.lobby)});
+      if (pendingDeck) { const deck = pendingDeck; pendingDeck = null; ready(deck); }
+    } else if (msg.t === 'lobby') {
+      st.lobby = msg.lobby || null;
+      set({state: stateOf(st.lobby)});
+    } else if (msg.t === 'update') {
+      const events = Array.isArray(msg.events) ? msg.events : [];
+      if (events.some(e => e && e.name === 'start')) {
+        st.seat = SEATS.includes(msg.seat) ? msg.seat : nextSeat();
+        seatAtOver = null;
+        attachSession(st.seat);
+        write();
+        if (st.lobby) st.lobby = {...st.lobby, state: 'playing'};
+        st.state = 'playing';
+      }
+      if (attached()) CM.session.receive(msg);
+      if (events.some(e => e && e.name === 'over') || msg.view && msg.view.phase === 'over') {
+        seatAtOver = st.seat;
+        if (st.lobby) st.lobby = {...st.lobby, state: 'over'};
+        st.state = 'lobby';
+      }
+      emitNet();
+    } else if (msg.t === 'error') {
+      if (attached()) CM.session.receive(msg);
+      const error = failure(msg.code, msg.message);
+      if (error.code === 'bad_token') return end(null, error);
+      if (error.code === 'protocol') return end(null, error);
+      set({error});
+    } else if (msg.t === 'closed') {
+      end(typeof msg.reason === 'string' ? msg.reason : null, null);
+    }
+  }
+
+  function ready(deck) {
+    if (!st.code || !token) return false;
+    const list = Array.isArray(deck) ? deck.slice() : CM.decks.get(nextSeat());
+    if (!welcomed) { pendingDeck = list; return true; }
+    return send({t: 'ready', deck: list});
+  }
+  function resume() {
+    if (busy()) return false;
+    const e = read();
+    if (!e || Date.now() - e.at > MAX_AGE || e.server !== CM.config.server()) return false;
+    server = e.server; token = e.token; own = e.own || null;
+    Object.assign(st, {code: e.code, seat: e.seat, lobby: null, error: null, reason: null});
+    if (e.settings) adopt(e.settings);
+    retry = 0;
+    set({state: 'connecting'});
+    open();
+    return true;
+  }
+  function leave() {
+    if (!busy() && !token) { clear(); restore(); return false; }
+    send({t: 'leave'}); // queued before the close frame
+    end('left', null, {quit: true});
+    return true;
+  }
+  function state() { return {state: st.state, code: st.code, seat: st.seat, lobby: st.lobby, error: st.error, rtt}; }
+
+  // An entry older than 4 h is dead: give its owner their own settings back.
+  (function sweep() {
+    const e = read();
+    if (!e) { try { if (localStorage.getItem(KEY) != null) clear(); } catch {} return; }
+    if (Date.now() - e.at > MAX_AGE) { clear(); if (e.own) CM.settings.set(e.own); }
+  })();
+  addEventListener('online', () => { if (st.state === 'reconnecting') { retry = 0; open(); } });
+
+  CM.online = {create, join, ready, resume, leave, state, stored};
+})();

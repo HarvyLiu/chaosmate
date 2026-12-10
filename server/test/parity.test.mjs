@@ -1,0 +1,231 @@
+// Parity (design section 8, risk R2): the same seeded games through app/core/session.js (in node:vm)
+// and server/src/match.js must agree on s, hands, decks, scores, result, lastMove, phase and the
+// names and payloads of move/world/draw/duel/over (draw unredacted) after every ply and pick.
+// Clock values are excluded here (session.js pauses during duels, the server does not); match
+// tests cover clocks.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as R from '../src/match.js';
+import {makeDecks, start} from '../src/gen/engine.js';
+import {json, mulberry32, scripted, die, deckFor, startedRoom, loadSession, eventsOf, errorsIn, moveList,
+  promoting, controller, SETTINGS, T0} from './helpers/harness.mjs';
+
+const GAME_EVENTS = new Set(['move', 'world', 'draw', 'duel', 'over']);
+
+function pair({settings = SETTINGS, decks, rng}) {
+  const sess = loadSession({settings, decks});
+  assert.equal(sess.S.start({random: rng(), now: () => 0}), true);
+  const random = rng();
+  const {room} = startedRoom({settings, decks, random});
+  const p = {sess, room, random, now: T0 + 1000, plies: 0, seen: {duel: 0, world: 0, awakened: 0, dormant: 0}};
+  sess.events.length = 0;
+  compare(p, 'start');
+  return p;
+}
+
+function compare(p, label, sessionEvents, roomEvents) {
+  const S = p.sess.match, m = p.room.m;
+  for (const k of ['s', 'hands', 'decks', 'scores', 'result', 'lastMove']) {
+    assert.deepStrictEqual(json(m[k]), json(S[k]), `${label}: ${k}`);
+  }
+  assert.equal(m.phase, S.phase, `${label}: phase`);
+  if (sessionEvents) assert.deepStrictEqual(roomEvents, sessionEvents, `${label}: events`);
+}
+
+function inject(p, fn) {
+  const st = {s: json(p.room.m.s), hands: json(p.room.m.hands), decks: json(p.room.m.decks)};
+  fn(st);
+  const S = p.sess.match;
+  S.s = json(st.s); S.hands = json(st.hands); S.decks = json(st.decks);
+  const room = json(p.room);
+  Object.assign(room.m, json(st));
+  room.m.running = controller(room.m.s, room.m.s.turn);
+  p.room = room;
+  compare(p, 'inject');
+}
+
+function step(p, a) {
+  const {S} = p.sess, SM = p.sess.match;
+  const label = `ply ${++p.plies} ${JSON.stringify(a)}`;
+  const mark = p.sess.events.length;
+  // session.js, driven the way the table drives it
+  if (a.pick != null) assert.equal(S.duelChoose(a.pick, SM.fight.chooser), true, label + ' duelChoose');
+  else {
+    if (a.card) assert.equal(S.arm(SM.hands[S.activeSeat()].indexOf(a.card)), true, label + ' arm');
+    S.select(a.from);
+    assert.equal(SM.selected, a.from, label + ' select');
+    S.select(a.to);
+    if (SM.phase === 'promote') assert.equal(S.promote(a.promo || 'q'), true, label + ' promote');
+  }
+  if (SM.phase === 'resolving') S.settle();
+  if (SM.phase === 'handoff') S.reveal();
+  const sessionEvents = p.sess.events.slice(mark).filter(e => GAME_EVENTS.has(e.name));
+  // match.js through intents
+  const m = p.room.m;
+  const seat = a.pick != null ? m.fight.chooser : controller(m.s, m.s.turn);
+  const msg = a.pick != null ? {t: 'duel', v: p.room.v, pick: a.pick}
+    : {t: 'move', v: p.room.v, from: a.from, to: a.to, card: a.card || null,
+      promo: promoting(m.s, a.from, a.to) ? a.promo || 'q' : null};
+  p.now += 10;
+  const r = R.intent(p.room, {seat, msg, now: p.now, random: p.random});
+  assert.deepStrictEqual(errorsIn(r.out), [], label + ' rejected');
+  p.room = r.room;
+  const roomEvents = eventsOf(r.out);
+  for (const e of roomEvents) {
+    if (e.name === 'duel' && e.detail.stage === 'choose') p.seen.duel++;
+    if (e.name === 'world') p.seen.world++;
+    if (e.name === 'draw' && e.detail.roll != null) p.seen[e.detail.awakened ? 'awakened' : 'dormant']++;
+  }
+  compare(p, label, sessionEvents, roomEvents);
+  return roomEvents;
+}
+
+const play = (p, actions) => { for (const a of actions) step(p, a); return p; };
+const mv = (from, to, card, promo) => ({from, to, card: card || null, promo});
+const pk = pick => ({pick});
+// Rapid decks: 18 cards, so 17 identity shuffle values per seat before any die.
+const SKIP = 34;
+const decks = (white = [], black = []) => ({White: deckFor(SETTINGS, white), Black: deckFor(SETTINGS, black)});
+const QUIET = ['watch', 'watch'];
+
+test('ordinary chess to mate (fool\'s mate)', () => {
+  const p = play(pair({decks: decks(QUIET, QUIET), rng: () => scripted(SKIP)}),
+    [mv(53, 45), mv(12, 28), mv(54, 38), mv(3, 39)]);
+  assert.equal(p.room.m.result, 'Black seat wins (Black army) \u00b7 checkmate');
+  assert.equal(p.room.state, 'over');
+});
+
+test('en passant and an ordinary game continues', () => {
+  const p = play(pair({decks: decks(QUIET, QUIET), rng: () => scripted(SKIP)}),
+    [mv(52, 36), mv(8, 16), mv(36, 28), mv(11, 27), mv(28, 19)]);
+  assert.equal(p.room.m.s.b[27], '');
+  assert.equal(p.room.m.lastMove.captured, 'p');
+});
+
+test('stalemate', () => {
+  const p = pair({decks: decks(), rng: () => scripted(SKIP)});
+  inject(p, st => {
+    st.s = {...start(), rights: '', b: Array(64).fill('')};
+    Object.assign(st.s.b, {0: 'k', 18: 'K', 25: 'Q'});
+    st.hands = {White: [], Black: []}; st.decks = {White: [], Black: []};
+  });
+  play(p, [mv(25, 17)]);
+  assert.equal(p.room.m.result, 'Draw \u00b7 stalemate');
+});
+
+test('promotion and underpromotion', () => {
+  const p = pair({decks: decks(), rng: () => scripted(SKIP)});
+  inject(p, st => {
+    st.s = {...start(), rights: '', b: Array(64).fill('')};
+    Object.assign(st.s.b, {7: 'k', 56: 'K', 9: 'P', 10: 'P', 50: 'p'});
+    st.hands = {White: [], Black: []};
+  });
+  play(p, [mv(9, 1, null, 'q'), mv(7, 14), mv(10, 2, null, 'n'), mv(50, 58, null, 'r'), mv(56, 48)]);
+  assert.equal(p.room.m.s.b[1], 'Q');
+  assert.equal(p.room.m.s.b[2], 'N');
+  assert.equal(p.room.m.s.b[58], 'r');
+});
+
+for (const [name, picks, outcome] of [
+  ['capture won', [1, 0, 1, 0], 'capture won'],
+  ['defended', [0, 1, 0, 1], 'defended'],
+  ['tie then double knockout', [0, 0, 2, 2], 'defended']
+]) {
+  test(`Trial by Combat duel: ${name}`, () => {
+    // White's first draw is Trial by Combat with a 6: both hands awaken.
+    const p = pair({decks: decks(['duel', 'watch', 'watch'], QUIET), rng: () => scripted(SKIP, [die(6)])});
+    play(p, [mv(52, 36), mv(11, 27), mv(36, 27, 'duel')]);
+    assert.equal(p.room.m.phase, 'duel');
+    let last;
+    for (const n of picks) last = step(p, pk(n));
+    const done = last.find(e => e.name === 'duel' && e.detail.stage === 'done');
+    assert.equal(done.detail.outcome, outcome);
+    assert.equal(p.room.m.s.mode, 'duel');
+    // the world stays: after a won capture the queen's recapture duels too
+    if (outcome === 'defended') { play(p, [mv(3, 19)]); assert.equal(p.room.m.phase, 'play'); }
+    else { play(p, [mv(3, 27)]); assert.equal(p.room.m.phase, 'duel'); }
+  });
+}
+
+test('Crown Run', () => {
+  const p = pair({decks: decks(), rng: () => scripted(SKIP)});
+  inject(p, st => {
+    st.s = {...start(), rights: '', awake: true, b: Array(64).fill('')};
+    Object.assign(st.s.b, {0: 'k', 12: 'K', 55: 'p'});
+    st.hands = {White: ['race'], Black: []};
+  });
+  play(p, [mv(12, 4, 'race')]);
+  assert.equal(p.room.m.result, 'White seat wins (White army) \u00b7 Crown Run');
+});
+
+test('Claim the Throne from the opening, Chaos die 6', () => {
+  const p = pair({decks: decks(['hill', 'watch', 'tiptoe', 'tiptoe'], ['watch', 'watch', 'boots', 'boots']),
+    rng: () => scripted(SKIP, [die(6)])});
+  play(p, [mv(52, 36), mv(6, 21), mv(60, 52, 'hill'), mv(21, 6), mv(52, 44), mv(6, 21), mv(44, 35)]);
+  assert.equal(p.seen.awakened, 1);
+  assert.equal(p.room.m.result, 'White seat wins (White army) \u00b7 Claim the Throne');
+});
+
+test('Chaos dormant, then awakened; a later Chaos draw rolls nothing', () => {
+  const p = pair({decks: decks(['race', 'hill', 'watch'], ['watch', 'duel', 'watch']),
+    rng: () => scripted(SKIP, [die(3), die(6)])});
+  play(p, [mv(52, 36), mv(12, 28), mv(62, 45), mv(1, 18), mv(61, 34)]);
+  assert.equal(p.seen.dormant, 1);
+  assert.equal(p.seen.awakened, 1);
+  assert.equal(p.room.m.s.awake, true);
+  assert.equal(p.room.m.lastMove.roll, null);
+});
+
+test('Borrowed Banners: the other seat moves each army for two plies', () => {
+  const p = pair({decks: decks(['borrow', 'watch', 'watch'], QUIET), rng: () => scripted(SKIP)});
+  play(p, [mv(52, 36), mv(12, 28), mv(62, 45, 'borrow')]);
+  assert.equal(controller(p.room.m.s, 'Black'), 'White');
+  play(p, [mv(1, 18)]);
+  assert.equal(p.room.m.lastMove.seat, 'White');
+  play(p, [mv(61, 34)]);
+  assert.equal(p.room.m.lastMove.seat, 'Black');
+  play(p, [mv(6, 21), mv(51, 43)]);
+  assert.equal(p.room.m.lastMove.seat, 'White');
+});
+
+test('Treaty of Two Crowns mid-game and on the mating ply', () => {
+  const p = play(pair({decks: decks(QUIET, ['swap', 'watch', 'watch']), rng: () => scripted(SKIP)}),
+    [mv(53, 45), mv(12, 28), mv(54, 38), mv(3, 39, 'swap')]);
+  assert.equal(p.room.m.result, 'Black seat wins (Black army) \u00b7 checkmate');
+  const q = play(pair({decks: decks(['swap', 'watch', 'watch'], QUIET), rng: () => scripted(SKIP)}),
+    [mv(52, 36), mv(12, 28), mv(62, 45, 'swap'), mv(1, 18), mv(61, 34), mv(6, 21)]);
+  assert.equal(q.room.m.s.swapped, true);
+  assert.equal(q.room.m.lastMove.seat, 'White');
+});
+
+// Seeded random games: random legal moves (with cards) and duel picks, several settings.
+const FUZZ = [
+  [{format: 'Rapid', preset: 'Standard', worlds: ['duel', 'race', 'hill']}, 12],
+  [{format: 'Blitz', preset: 'House Rules', worlds: ['duel']}, 8],
+  [{format: 'Bullet', preset: 'Quiet Table', worlds: ['duel', 'race', 'hill']}, 4],
+  [{format: 'Rapid', preset: 'House Rules', worlds: ['duel', 'hill']}, 8]
+];
+test('seeded random games agree ply by ply', () => {
+  const seen = {duel: 0, world: 0, awakened: 0, dormant: 0, plies: 0, over: 0};
+  for (const [settings, seeds] of FUZZ) {
+    const list = makeDecks(settings).starter();
+    for (let seed = 1; seed <= seeds; seed++) {
+      const p = pair({settings, decks: {White: list, Black: list.slice().reverse()}, rng: () => mulberry32(seed)});
+      const choose = mulberry32(seed + 7919);
+      while (p.room.state === 'playing' && p.plies < 160) {
+        const m = p.room.m;
+        if (m.phase === 'duel') { step(p, pk(Math.floor(choose() * 3))); continue; }
+        const seat = controller(m.s, m.s.turn);
+        const moves = moveList(m.s, m.hands[seat], id => p.sess.CM.session.playable(id));
+        const a = moves[Math.floor(choose() * moves.length)];
+        step(p, {...a, promo: 'qrbn'[Math.floor(choose() * 4)]});
+      }
+      for (const k of ['duel', 'world', 'awakened', 'dormant']) seen[k] += p.seen[k];
+      seen.plies += p.plies;
+      if (p.room.state === 'over') seen.over++;
+    }
+  }
+  test.diagnostic?.(JSON.stringify(seen));
+  console.log('fuzz coverage', JSON.stringify(seen));
+  assert.ok(seen.duel > 0 && seen.world > 0 && seen.awakened > 0 && seen.dormant > 0, JSON.stringify(seen));
+});

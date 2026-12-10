@@ -3,5 +3,11 @@
 !.env.example
 node_modules/
 *.log
+*.pid
 Thumbs.db
 .DS_Store
+
+# M2 online server
+server/src/gen/
+server/.wrangler/
+server/.dev.vars

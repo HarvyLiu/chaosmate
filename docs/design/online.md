@@ -1,5 +1,7 @@
 # Chaosmate M2 - online room codes: design
 
+Amended during stage 2 (2026-12-10): update.seat, upgrade budget and token subprotocol.
+
 Status: approved by the user 2026-12-10 (questions resolved, see section 10). Two friends on two devices play one match through a 4-letter room code.
 Inputs: research `docs/research/online/comparison.md` (hosting choice, sources [1]-[30]),
 `code-audit.md` (hidden info, RNG, phases, seams; cited as "audit section N"),
@@ -91,9 +93,13 @@ HTTP (Worker; JSON in and out; Origin checked):
 |---|---|---|---|
 | `POST /api/rooms` | `{p, settings}` | `201 {code, seat: 'White', token}` | 400 bad_settings, 429 rate_limited, 503 no_code (8 collisions) |
 | `POST /api/rooms/:code/join` | `{p}` | `200 {code, seat, token, settings}` | 400 bad_code, 404 not_found (unknown, expired or full: a full room does not confirm its code exists), 429 rate_limited |
-| `GET /api/rooms/:code/ws?p=1` (Upgrade) | none | 101 | 400, 404, 426, 429 (upgrades count in the Gate) |
+| `GET /api/rooms/:code/ws?p=1` (Upgrade) | none; subprotocols `['cm1', 'tok.<token>']` | 101 answering subprotocol `cm1` | 400, 426, 429 (upgrades count in the Gate; past the global failed-join budget only an upgrade whose `tok.` subprotocol matches a seat of a live room gets through, section 3.3). A wrong `p` and an unknown or closed code get a socket that closes 4001 / 4004; an upgrade to an unknown code counts as a failed join |
 
-Tokens never go in URLs (they get logged); the first socket message must be `hello` within 10 s or the
+Tokens never go in URLs (they get logged). The client offers the seat token as a second WebSocket
+subprotocol, `new WebSocket(url, ['cm1', 'tok.' + token])`, and the server always answers `cm1` (a browser
+fails a handshake that offered protocols and got none back); the server reads that copy only for the
+budget exception in section 3.3, never logs it and never echoes it. `hello` stays the authentication:
+the first socket message must be `hello` within 10 s or the
 socket is closed 4003. The deadline is one of the times in the room's single alarm (section 5), not a
 `setTimeout`, which would block hibernation (websocket-hosts.md:110-111).
 
@@ -123,7 +129,7 @@ Server to client:
 |---|---|---|
 | `welcome` | `p, code, seat, v, lobby, view (or null), now, startsIn` | after a good `hello`; this is also the full snapshot on every reconnect |
 | `lobby` | `lobby` | a seat joins, connects, drops, readies, or a grace deadline changes |
-| `update` | `v, events: [{name, detail}], view, now, startsIn` | after every accepted game change, per seat, redacted |
+| `update` | `v, seat, events: [{name, detail}], view, now, startsIn` | after every accepted game change, per seat, redacted; `seat` is the recipient's seat (it changes on a rematch start, D10) |
 | `error` | `code, message, v` | rejected intent; every rejected intent is followed by a fresh `welcome`, and the client unlocks input on any `error` |
 | `closed` | `reason` (`expired`, `abandoned`, `left`) | before the server closes sockets and deletes the room |
 
@@ -162,7 +168,9 @@ case-insensitive, spaces and dashes are stripped, any other character gets "Code
 except I and O". Generated with `crypto.getRandomValues` and rejection sampling (bytes >= 240 are redrawn)
 so every letter is equally likely. A short blocklist (`server/src/blocklist.js`) rejects rude words.
 
-Odds that guessing finds one open room during its 15 min window (limits in 3.3):
+Odds that guessing finds one open room during its 15 min window (limits in 3.3). A guess is a join
+or a socket upgrade to the code; both count as failed joins when the code is unknown, so the global
+budget covers both:
 
 | Option | Codes | One IP (IPv6: one /64), capped at 60 joins/h | All attackers, global budget 30 failed joins / 10 min | No global budget, half the Free daily cap [1] (each guess is a Gate and a Room request) |
 |---|---|---|---|---|
@@ -187,9 +195,15 @@ One singleton `Gate` DO (enough at this scale; one request per check). Per-IP ke
 `CF-Connecting-IP` with a secret `GATE_KEY` (wrangler secret; `.dev.vars` locally), IPv6 cut to its /64
 first, so no raw or brute-forceable IP is stored. Sliding windows in memory with a storage copy: per IP,
 join 10 per minute and 60 per hour, create 10 per hour, socket upgrades 30 per minute; globally, 30
-failed joins (404) per 10 minutes, after which every join gets 429 until the window clears. That last
-rule can lock a real friend out for up to 10 minutes during an attack; accepted. Over any limit: 429 with
-`retryAfter`, and the Room DO is not called. Chosen over the Workers rate-limiting binding because its Free-plan and `wrangler dev`
+failed joins per 10 minutes, after which every join and every socket upgrade gets 429 until the window
+clears. A failed join is a join answered 404 or an upgrade to an unknown or closed code (the upgrade
+would otherwise answer "is this code live" past the budget). That last rule can lock a real friend out
+of joining for up to 10 minutes during an attack; accepted. It must not end live matches, so one
+exception: past the budget an upgrade that offers subprotocol `tok.<token>` (section 2) still counts in
+its per-IP window, then the Worker asks the Room whether SHA-256(token) is a seat of a live room; only
+then is it let through (and still says `hello`). An unknown code and a live code without a valid token
+both get the same 429, so there is still no oracle for live codes. Over any limit: 429 with
+`retryAfter`, and the Room DO is not called (except the seat check of the exception above). Chosen over the Workers rate-limiting binding because its Free-plan and `wrangler dev`
 support is UNVERIFIED; revisit if verified. Whether `wrangler dev` sets `CF-Connecting-IP` is
 UNVERIFIED; fall back to one shared key locally.
 

@@ -60,6 +60,20 @@ User: the title and some card art looked out of style with the table. Review in 
 - Stage 2: follow docs/design/online.md section 9 (F1-F3 foundations, review, fix; then B1-B5). The user asked for a separate workflow for stage 2. Run the full suite before each commit; push at the end of the milestone; deploy is a later step (ask first).
 - Decision (mine): no lag compensation in v1 (clocks shift by network latency, mostly visible in Bullet).
 
+## M2 local evidence (F2), 2026-12-10
+Local only (`wrangler dev` 4.172.1, workerd 1.20261207.1, Node 26.15.0, Windows 11), not production. Re-check on the first deploy (`wrangler tail`).
+- `wrangler dev` with no login: yes. Local Durable Objects ran with no account prompt.
+- An alarm wakes a hibernated object: yes. Tested with a throwaway DO: a socket was open, an alarm was set 25 s ahead, then everything stayed idle. The constructor ran again (new instance, `getWebSockets()` = 1) just before `alarm()`, which then sent on the still-open socket.
+- `getWebSocketAutoResponseTimestamp(ws)` exists (also in workers-types). It is null before the first ping, then the time of the last auto-response, and it survives hibernation. `setWebSocketAutoResponse` answers `ping` with `pong` without calling `webSocketMessage`.
+- `CF-Connecting-IP`: wrangler dev sets 127.0.0.1 when the client sends none, and passes a client-supplied value through unchanged. (Production Cloudflare sets it itself.) The integration test uses this to give each case its own loopback address.
+- Origin: Node's fetch and WebSocket send no Origin unless given one. A Chrome 158 page opened from file:// sends `Origin: null` on the WebSocket upgrade, on a GET fetch and on the CORS preflight of a JSON POST. The Worker refuses a missing Origin (403) and allows null only with `ALLOW_FILE_ORIGIN=1`.
+- CPU (R1 still open). Worst case: the mating move while White holds a full Rapid hand of 18 (17 distinct playable cards plus 1 copy; none escapes, so `ending()` scans them all).
+  - Node (F1a, through `intent()`): cold 7-8 ms, median 2.1-2.3 ms.
+  - wrangler dev, rules part (`match.intent`) of that move, 5 games per run, 3 runs: 10/8/5/6/6, 27/16/14/10/11 and 10/7/5/6/5 ms. The first full run logged 21 ms for the whole handler. Quiet moves take 0-1 ms.
+  - So locally the first mate in a fresh isolate is at or over the 10 ms gate, and up to 27 ms with other writers' processes on the machine. wrangler dev does not enforce the limit and runs with an inspector attached. Decide at deploy from `wrangler tail` numbers: Workers Paid (ask the user) or a cheaper end check.
+- `performance.now()` in local workerd has 1 ms resolution and advances during computation.
+- Quirk: a socket that never received a frame and is then closed by the server (10 s hello deadline) shows the close in Node only about 10 s later; its readyState turns CLOSING at once. Sockets that had traffic see the close at once.
+
 ## Open / next
 - Portrait (390×844) still has empty space between the bottom bar and the hand; landscape is the recommended phone layout.
 - Not tested: real iOS/Android devices, Safari, Firefox, screen readers.

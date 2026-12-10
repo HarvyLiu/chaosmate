@@ -1,0 +1,691 @@
+// Room integration test (docs/design/online.md section 8 "Room integration"): `npm run test:int`.
+// Starts `wrangler dev` (local, no account) with TEST_HOOKS=1 and ALLOW_FILE_ORIGIN=1 on port 8787,
+// drives it with Node's global WebSocket and fetch, and always stops wrangler in a `finally`.
+// Waits of 30 s / 120 s / 15 min / 4 h use `debug shift` (TEST_HOOKS only) instead of real time.
+// Each scenario uses its own loopback address in CF-Connecting-IP (wrangler dev passes the header
+// through), so the per-IP Gate limits do not interfere; the global failed-join budget runs last.
+import {spawn, execFileSync} from 'node:child_process';
+import {mkdtempSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join, dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {randomBytes} from 'node:crypto';
+import net from 'node:net';
+import http from 'node:http';
+import assert from 'node:assert/strict';
+import {makeDecks, cards} from '../src/gen/engine.js';
+import {validDeck} from '../src/protocol.js';
+import {ALPHABET, CODE_COPY} from '../src/codes.js';
+
+const SERVER = dirname(dirname(fileURLToPath(import.meta.url)));
+const PORT = 8787;
+const HTTP = `http://127.0.0.1:${PORT}`, WS = `ws://127.0.0.1:${PORT}`;
+const ORIGIN = 'http://localhost:5500';
+const LIVE_STALE_MS = 3000; // TEST_HOOKS-only override of the 45 s liveness threshold
+const MIN = 60000;
+const BLITZ = {format: 'Blitz', preset: 'Standard', worlds: []};
+const RAPID = {format: 'Rapid', preset: 'Standard', worlds: []};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const sq = name => 'abcdefgh'.indexOf(name[0]) + 8 * (8 - Number(name[1]));
+const starter = settings => makeDecks(settings).starter();
+
+let ipSeq = 1;
+const nextIp = () => { ipSeq++; return `127.0.${ipSeq >> 8}.${ipSeq & 255}`; };
+let failedJoins = 0; // every join or upgrade answered 404 counts toward the global budget (30 / 10 min)
+
+// ---- wrangler ----
+const logs = [];
+let child = null, persist = null;
+
+function portBusy(port) {
+  return new Promise(resolve => {
+    const s = net.connect(port, '127.0.0.1');
+    s.once('connect', () => { s.destroy(); resolve(true); });
+    s.once('error', () => resolve(false));
+  });
+}
+
+async function startWrangler() {
+  if (await portBusy(PORT)) throw new Error(`port ${PORT} is busy: stop the other wrangler dev first`);
+  persist = mkdtempSync(join(tmpdir(), 'cm-int-'));
+  const bin = join(SERVER, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
+  child = spawn(process.execPath, [bin, 'dev', '--port', String(PORT), '--ip', '127.0.0.1',
+    '--var', 'TEST_HOOKS:1', '--var', 'ALLOW_FILE_ORIGIN:1', '--var', `LIVE_STALE_MS:${LIVE_STALE_MS}`,
+    '--persist-to', persist, '--show-interactive-dev-session=false', '--log-level', 'log'],
+  {cwd: SERVER, env: {...process.env, NO_COLOR: '1', CI: '1'}, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32'});
+  let tail = '';
+  const onData = d => {
+    tail += d.toString();
+    const lines = tail.split(/\r?\n/);
+    tail = lines.pop();
+    logs.push(...lines);
+  };
+  child.stdout.on('data', onData);
+  child.stderr.on('data', onData);
+  const t0 = Date.now();
+  while (Date.now() - t0 < 90000) {
+    if (child.exitCode != null) throw new Error('wrangler exited:\n' + logs.slice(-20).join('\n'));
+    if (logs.some(l => l.includes('Ready on'))) return;
+    await sleep(250);
+  }
+  throw new Error('wrangler did not start:\n' + logs.slice(-20).join('\n'));
+}
+
+async function stopWrangler() {
+  if (child && child.exitCode == null) {
+    try {
+      if (process.platform === 'win32') execFileSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], {stdio: 'ignore'});
+      else process.kill(-child.pid, 'SIGTERM');
+    } catch {}
+    for (let i = 0; i < 40 && child.exitCode == null; i++) await sleep(100);
+  }
+  if (persist) for (let i = 0; i < 10; i++) {
+    try { rmSync(persist, {recursive: true, force: true}); break; } catch { await sleep(300); }
+  }
+}
+
+// ---- HTTP ----
+async function post(path, body, {ip = nextIp(), origin = ORIGIN, raw} = {}) {
+  const headers = {'content-type': 'application/json', 'CF-Connecting-IP': ip};
+  if (origin) headers.Origin = origin;
+  const res = await fetch(HTTP + path, {method: 'POST', headers, body: raw !== undefined ? raw : JSON.stringify(body)});
+  const data = await res.json().catch(() => null);
+  if (/\/join$/.test(path) && res.status === 404) failedJoins++;
+  return {status: res.status, body: data, acao: res.headers.get('access-control-allow-origin')};
+}
+
+// -> {status, protocol (answered Sec-WebSocket-Protocol or null), body (parsed JSON of a refusal or null)}
+function upgradeInfo(path, headers = {}) {
+  return new Promise(resolve => {
+    const req = http.request({host: '127.0.0.1', port: PORT, path, headers: {
+      Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13',
+      'Sec-WebSocket-Key': randomBytes(16).toString('base64'), ...headers}});
+    req.on('upgrade', (res, socket) => { socket.destroy(); resolve({status: res.statusCode, protocol: res.headers['sec-websocket-protocol'] || null, body: null}); });
+    req.on('response', res => {
+      let text = '';
+      res.on('data', d => { text += d; });
+      res.on('end', () => { let body = null; try { body = JSON.parse(text); } catch {} resolve({status: res.statusCode, protocol: null, body}); });
+    });
+    req.on('error', e => resolve({status: 'error ' + e.message, protocol: null, body: null}));
+    req.end();
+  });
+}
+const rawUpgrade = async (path, headers) => (await upgradeInfo(path, headers)).status;
+const tokProto = token => ({'Sec-WebSocket-Protocol': 'cm1, tok.' + token});
+
+// ---- socket client ----
+// Like app/core/online.js, a client with a token offers subprotocols ['cm1', 'tok.<token>'].
+class Client {
+  constructor(code, {token = null, ip = '127.0.0.1', origin = 'null', ping = true, p = 1,
+    protocols = token ? ['cm1', 'tok.' + token] : undefined} = {}) {
+    this.code = code; this.token = token; this.queue = []; this.all = []; this.waiters = [];
+    this.closed = new Promise(r => { this.onClosed = r; });
+    this.closeInfo = null;
+    const headers = {'CF-Connecting-IP': ip};
+    if (origin) headers.Origin = origin;
+    this.ws = new WebSocket(`${WS}/api/rooms/${code}/ws?p=${p}`, protocols ? {headers, protocols} : {headers});
+    this.ws.onmessage = e => {
+      if (e.data === 'pong') { this.pongs = (this.pongs || 0) + 1; return; }
+      const msg = JSON.parse(e.data);
+      msg._at = performance.now();
+      this.all.push(msg); this.queue.push(msg); this.wake();
+    };
+    this.ws.onclose = e => {
+      if (e.code === 4004 && !this.all.length) failedJoins++; // refused upgrade to an unknown code
+      this.closeInfo = {code: e.code, reason: e.reason}; clearInterval(this.pinger); this.onClosed(this.closeInfo); this.wake(); };
+    this.opened = new Promise(resolve => {
+      this.ws.onopen = () => {
+        if (token) this.send({t: 'hello', token});
+        if (ping) this.pinger = setInterval(() => { try { this.ws.send('ping'); } catch {} }, 1000);
+        resolve(true);
+      };
+      this.ws.onerror = () => resolve(false);
+    });
+  }
+  wake() { const w = this.waiters; this.waiters = []; w.forEach(f => f()); }
+  send(obj) { this.ws.send(typeof obj === 'string' ? obj : JSON.stringify(obj)); }
+  // Next message matching pred; drops the queue up to and including it.
+  async next(pred = () => true, ms = 5000, what = 'message') {
+    const t0 = Date.now();
+    for (;;) {
+      const i = this.queue.findIndex(pred);
+      if (i >= 0) { const m = this.queue[i]; this.queue.splice(0, i + 1); return m; }
+      if (this.closeInfo) throw new Error(`${what}: socket closed ${JSON.stringify(this.closeInfo)}; queue ${JSON.stringify(this.queue).slice(0, 400)}`);
+      const left = ms - (Date.now() - t0);
+      if (left <= 0) throw new Error(`timeout waiting for ${what}; queue ${JSON.stringify(this.queue).slice(0, 400)}`);
+      await new Promise(r => { this.waiters.push(r); setTimeout(r, left); });
+    }
+  }
+  t(type, ms) { return this.next(m => m.t === type, ms, type); }
+  over(ms) { return this.next(m => m.t === 'update' && m.events.some(e => e.name === 'over'), ms, 'update [over]'); }
+  async closedWith(code, ms = 5000) {
+    const info = await Promise.race([this.closed, sleep(ms).then(() => null)]);
+    assert.ok(info, `socket not closed within ${ms} ms (wanted ${code})`);
+    assert.equal(info.code, code, `close code ${JSON.stringify(info)}`);
+    return info;
+  }
+  // A rejected intent: `error` with this code, and the very next message is a fresh `welcome`.
+  async rejected(code) {
+    const err = await this.t('error');
+    assert.equal(err.code, code, `error code (${err.message})`);
+    assert.equal(typeof err.message, 'string');
+    const w = await this.next(() => true, 5000, 'welcome after error');
+    assert.equal(w.t, 'welcome', 'a rejected intent is followed by welcome');
+    return w;
+  }
+  async debug(fields) { this.send({t: 'debug', ...fields}); return this.t('debug'); }
+  close() { clearInterval(this.pinger); try { this.ws.close(1000); } catch {} }
+}
+
+const clients = [];
+function connect(code, opts) { const c = new Client(code, opts); clients.push(c); return c; }
+
+async function createRoom(settings = BLITZ) {
+  const ip = nextIp();
+  const r = await post('/api/rooms', {p: 1, settings}, {ip});
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  return {code: r.body.code, token: r.body.token, ip};
+}
+
+// Creator (White) and joiner (Black), both said hello. seed: TEST_HOOKS RNG seed set before start.
+async function pair(settings = BLITZ, {seed, pingB = true} = {}) {
+  const c = await createRoom(settings);
+  const A = connect(c.code, {token: c.token, ip: c.ip});
+  await A.t('welcome');
+  if (seed != null) await A.debug({seed});
+  const j = await post(`/api/rooms/${c.code}/join`, {p: 1});
+  assert.equal(j.status, 200, JSON.stringify(j.body));
+  const B = connect(c.code, {token: j.body.token, ping: pingB});
+  await B.t('welcome');
+  return {code: c.code, A, B, tokA: c.token, tokB: j.body.token};
+}
+
+async function begin(room, deckA = starter(BLITZ), deckB = starter(BLITZ)) {
+  room.A.send({t: 'ready', deck: deckA});
+  room.B.send({t: 'ready', deck: deckB});
+  const isStart = m => m.t === 'update' && m.events.some(e => e.name === 'start');
+  const [a, b] = [await room.A.next(isStart, 5000, 'start'), await room.B.next(isStart, 5000, 'start')];
+  return [a, b];
+}
+
+async function move(mover, other, v, from, to, card = null) {
+  mover.send({t: 'move', v, from: sq(from), to: sq(to), card, promo: null});
+  const a = await mover.t('update'), b = await other.t('update');
+  assert.equal(a.v, v + 1); assert.equal(b.v, v + 1);
+  return [a, b];
+}
+
+// Card ids may appear only in these fields of a message to a seat (draw ids only for its own draws).
+const ALLOWED = [/^view\.hand\.\d+$/, /^events\.\d+\.name$/, /^view\.phase$/, /^view\.worlds\.\d+$/, /^view\.s\.mode$/,
+  /^view\.lastMove\.(card|world)$/, /^events\.\d+\.detail\.(card|id)$/];
+function audit(msg, seat) {
+  const walk = (x, path) => {
+    if (typeof x === 'string' && Object.hasOwn(cards, x)) assert.ok(ALLOWED.some(re => re.test(path)), `card id ${x} at ${path}`);
+    if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) {
+      assert.ok(!['hands', 'decks', 'deck', 'choices', 'hash', 'token'].includes(k), `field ${k} at ${path}`);
+      walk(v, path ? path + '.' + k : k);
+    }
+  };
+  walk(msg, '');
+  for (const e of msg.events || []) if (e.name === 'draw' && e.detail.seat !== seat) assert.equal(e.detail.id, null, 'opponent draw redacted');
+}
+
+// ---- scenarios ----
+const cases = [];
+const it = (name, fn) => cases.push({name, fn});
+
+it('origin, CORS and protocol checks', async () => {
+  const settings = BLITZ;
+  assert.equal((await post('/api/rooms', {p: 1, settings}, {origin: null})).status, 403, 'no Origin');
+  assert.equal((await post('/api/rooms', {p: 1, settings}, {origin: 'http://evil.example'})).status, 403, 'foreign Origin');
+  assert.equal((await post('/api/rooms', {p: 1, settings}, {origin: 'https://localhost:5500'})).status, 403, 'https localhost not listed');
+  assert.equal((await post('/api/rooms', {p: 1, settings}, {origin: 'http://localhost.evil.com:80'})).status, 403, 'lookalike host');
+  const file = await post('/api/rooms', {p: 1, settings}, {origin: 'null'});
+  assert.equal(file.status, 201, 'Origin null allowed with ALLOW_FILE_ORIGIN=1');
+  assert.equal(file.acao, 'null');
+  const local = await post('/api/rooms', {p: 1, settings}, {origin: 'http://127.0.0.1:9'});
+  assert.equal(local.status, 201); assert.equal(local.acao, 'http://127.0.0.1:9');
+  const pre = await fetch(HTTP + '/api/rooms', {method: 'OPTIONS', headers: {Origin: 'http://localhost:3000',
+    'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type'}});
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get('access-control-allow-origin'), 'http://localhost:3000');
+  assert.match(pre.headers.get('access-control-allow-headers'), /content-type/);
+  const preBad = await fetch(HTTP + '/api/rooms', {method: 'OPTIONS', headers: {Origin: 'http://evil.example'}});
+  assert.equal(preBad.status, 403);
+  const p2 = await post('/api/rooms', {p: 2, settings});
+  assert.equal(p2.status, 426); assert.equal(p2.body.code, 'protocol');
+  assert.equal((await post('/api/rooms', {settings})).status, 426, 'missing p');
+  assert.equal((await post(`/api/rooms/${local.body.code}/join`, {p: 2})).status, 426, 'join with p 2');
+  const bs = await post('/api/rooms', {p: 1, settings: {format: 'blitz', preset: 'Standard', worlds: []}});
+  assert.equal(bs.status, 400); assert.equal(bs.body.code, 'bad_settings');
+  assert.equal((await post('/api/rooms', null, {raw: '{not json'})).status, 400);
+  const big = await post('/api/rooms', null, {raw: JSON.stringify({p: 1, settings, pad: 'x'.repeat(5000)})});
+  assert.equal(big.status, 413, 'body over 4 KB (Content-Length)'); assert.equal(big.body.code, 'bad_request');
+  const chunks = [new TextEncoder().encode('{"p":1,"pad":"'), new Uint8Array(5000).fill(120), new TextEncoder().encode('"}')];
+  const streamed = await fetch(HTTP + '/api/rooms', {method: 'POST', duplex: 'half', headers: {'content-type': 'application/json', Origin: ORIGIN, 'CF-Connecting-IP': nextIp()},
+    body: new ReadableStream({pull(c) { const x = chunks.shift(); if (x) c.enqueue(x); else c.close(); }})});
+  assert.equal(streamed.status, 413, 'streamed body over 4 KB (no Content-Length)');
+  for (const bad of ['KX1T', 'KXIT', 'KXR']) {
+    const r = await post(`/api/rooms/${bad}/join`, {p: 1});
+    assert.equal(r.status, 400, bad); assert.equal(r.body.code, 'bad_code'); assert.equal(r.body.message, CODE_COPY);
+  }
+  assert.equal((await post('/api/nothing', {p: 1})).status, 404);
+  // socket path
+  const wsP2 = connect(local.body.code, {p: 2});
+  const e = await wsP2.t('error');
+  assert.equal(e.code, 'protocol');
+  await wsP2.closedWith(4001);
+  assert.equal(await rawUpgrade(`/api/rooms/${local.body.code}/ws?p=1`, {Origin: 'http://evil.example'}), 403, 'upgrade with foreign Origin');
+  assert.equal(await rawUpgrade(`/api/rooms/${local.body.code}/ws?p=1`, {}), 403, 'upgrade with no Origin');
+  assert.equal(await rawUpgrade(`/api/rooms/${local.body.code}/ws?p=1`, {Origin: 'http://localhost:8080'}), 101, 'upgrade from localhost');
+  const gone = connect('QQQQ', {token: 'A'.repeat(22)});
+  await gone.closedWith(4004);
+});
+
+it('create, join (good, full), hello, bad token, first frame must be hello', async () => {
+  const c = await createRoom();
+  assert.match(c.code, new RegExp(`^[${ALPHABET}]{4}$`));
+  assert.match(c.token, /^[A-Za-z0-9_-]{22}$/);
+  const dashed = c.code.slice(0, 2).toLowerCase() + '-' + c.code.slice(2).toLowerCase();
+  const j = await post(`/api/rooms/${dashed}/join`, {p: 1});
+  assert.equal(j.status, 200);
+  assert.deepEqual({code: j.body.code, seat: j.body.seat, settings: j.body.settings}, {code: c.code, seat: 'Black', settings: BLITZ});
+  const full = await post(`/api/rooms/${c.code}/join`, {p: 1});
+  assert.equal(full.status, 404); assert.equal(full.body.code, 'not_found');
+  const A = connect(c.code, {token: c.token, ip: c.ip});
+  const w = await A.t('welcome');
+  assert.equal(w.seat, 'White'); assert.equal(w.p, 1); assert.equal(w.code, c.code); assert.equal(w.view, null);
+  assert.equal(w.lobby.state, 'ready'); assert.equal(w.lobby.seats.White.connected, true);
+  const bad = connect(c.code, {token: 'B'.repeat(22)});
+  assert.equal((await bad.t('error')).code, 'bad_token');
+  await bad.closedWith(4003);
+  const rude = connect(c.code);
+  await rude.opened;
+  rude.send({t: 'resign'});
+  await rude.closedWith(4003);
+});
+
+it('joined seat freed when no hello arrives in 30 s', async () => {
+  const c = await createRoom();
+  const A = connect(c.code, {token: c.token, ip: c.ip});
+  await A.t('welcome');
+  const j = await post(`/api/rooms/${c.code}/join`, {p: 1});
+  assert.equal(j.status, 200);
+  await A.next(m => m.t === 'lobby' && m.lobby.seats.Black.taken, 5000, 'lobby with Black taken');
+  await A.debug({shift: 31000});
+  await A.next(m => m.t === 'lobby' && !m.lobby.seats.Black.taken && m.lobby.state === 'waiting', 5000, 'lobby with Black freed');
+  const old = connect(c.code, {token: j.body.token});
+  assert.equal((await old.t('error')).code, 'bad_token');
+  await old.closedWith(4003);
+  const again = await post(`/api/rooms/${c.code}/join`, {p: 1});
+  assert.equal(again.status, 200, 'the code admits a new joiner');
+});
+
+it('socket with no hello is closed 4003 after 10 s', async () => {
+  const c = await createRoom();
+  const A = connect(c.code, {token: c.token, ip: c.ip});
+  await A.t('welcome');
+  const silent = connect(c.code);
+  await silent.opened;
+  await sleep(200);
+  await A.debug({shift: 11000});
+  // Local quirk: the close frame arrives at once (readyState 2), but Node reports the close only when
+  // wrangler's proxy drops the TCP connection, about 10 s later, for a socket that never got a frame.
+  await silent.closedWith(4003, 15000);
+  assert.equal(A.closeInfo, null);
+});
+
+it('lobby expiry closes the room and deletes its storage', async () => {
+  const c = await createRoom();
+  const A = connect(c.code, {token: c.token, ip: c.ip});
+  await A.t('welcome');
+  const mark = logs.length;
+  await A.debug({shift: 15 * MIN + 1000});
+  const closed = await A.t('closed');
+  assert.equal(closed.reason, 'expired');
+  await A.closedWith(4004);
+  const j = await post(`/api/rooms/${c.code}/join`, {p: 1});
+  assert.equal(j.status, 404, 'expired room is not open');
+  await sleep(300);
+  const line = logs.slice(mark).find(l => l.includes(`CMSTORE ${c.code} `));
+  assert.ok(line, 'CMSTORE log line');
+  assert.match(line, /keys=0 alarm=null/);
+  const late = connect(c.code, {token: c.token});
+  await late.closedWith(4004);
+});
+
+// Blitz White deck with no card that escapes fool's mate (the starter holds boots, compass, mask...).
+const SAFE_BLITZ = ['watch', 'tiptoe', 'relay', 'slip', 'leap', 'feint', 'lance', 'vault', 'echo', 'anchor'];
+
+it('seeded game: start, redaction, rejections each followed by welcome, mate', async () => {
+  assert.ok(validDeck(SAFE_BLITZ, BLITZ));
+  const deck = SAFE_BLITZ, deckB = starter(BLITZ);
+  const r = await pair(BLITZ, {seed: 42});
+  const {A, B} = r;
+  A.send({t: 'ready', deck: deck.slice(0, 5)});
+  await A.rejected('bad_deck');
+  A.send({t: 'ready', deck: Array(10).fill('duel')});
+  await A.rejected('bad_deck');
+  const [sa, sb] = await begin(r, deck, deckB);
+  assert.equal(sa.v, 1);
+  assert.deepEqual(sa.events, [{name: 'start', detail: {format: 'Blitz', preset: 'Standard', online: true}}]);
+  assert.equal(sa.view.running, 'White'); assert.ok(sa.startsIn > 0 && sa.startsIn <= 260);
+  assert.equal(sa.view.phase, 'play'); assert.deepEqual(sa.view.hand, []);
+  assert.equal(sb.view.deckCount.White, 10);
+  // rejections
+  B.send({t: 'move', v: 1, from: sq('e7'), to: sq('e5'), card: null, promo: null});
+  await B.rejected('not_your_turn');
+  A.send({t: 'move', v: 1, from: sq('e2'), to: sq('e5'), card: null, promo: null});
+  await A.rejected('illegal');
+  A.send({t: 'move', v: 1, from: sq('e2'), to: sq('e4'), card: 'watch', promo: null});
+  await A.rejected('illegal');
+  A.send({t: 'move', v: 1, from: sq('e2'), to: sq('e4'), card: null, promo: 'q'});
+  await A.rejected('illegal');
+  A.send('{"t":"move","v":"1","from":52,"to":36}');
+  await A.rejected('bad_request');
+  A.send({t: 'castle'});
+  await A.rejected('bad_request');
+  A.send({t: 'hello', token: r.tokA});
+  await A.rejected('bad_request');
+  A.send({t: 'ready', deck});
+  await A.rejected('bad_request');
+  // 1. f3: White sees its drawn card, Black sees id null
+  const [a1, b1] = await move(A, B, 1, 'f2', 'f3');
+  assert.deepEqual(a1.events.map(e => e.name), ['move', 'draw']);
+  const drawnA = a1.events[1].detail.id;
+  assert.equal(typeof drawnA, 'string');
+  assert.equal(b1.events[1].detail.id, null);
+  assert.deepEqual(a1.view.hand, [drawnA]);
+  assert.equal(b1.view.hand.length, 0); assert.equal(b1.view.handCount.White, 1);
+  assert.equal(a1.view.running, 'Black'); assert.ok(a1.startsIn > 0);
+  // stale replay
+  A.send({t: 'move', v: 1, from: sq('f2'), to: sq('f3'), card: null, promo: null});
+  await A.rejected('stale');
+  await move(B, A, 2, 'e7', 'e5');
+  await move(A, B, 3, 'g2', 'g4');
+  B.send({t: 'move', v: 4, from: sq('d8'), to: sq('h4'), card: null, promo: null});
+  const [ea, eb] = [await A.over(), await B.over()];
+  for (const m of [ea, eb]) {
+    assert.equal(m.view.result, 'Black seat wins (Black army) \u00b7 checkmate');
+    assert.equal(m.view.phase, 'over');
+    assert.deepEqual(m.events.map(e => e.name), ['move', 'draw', 'over']);
+  }
+  // privacy (design section 8): card ids only in allowed fields; no hands, decks or duel choices
+  for (const [c, seat] of [[A, 'White'], [B, 'Black']]) for (const m of c.all) audit(m, seat);
+  // same seed, same decks: White's first draw is the same card
+  const r2 = await pair(BLITZ, {seed: 42});
+  await begin(r2, deck, deckB);
+  const [a2] = await move(r2.A, r2.B, 1, 'f2', 'f3');
+  assert.equal(a2.events[1].detail.id, drawnA, 'seeded shuffle is reproducible');
+});
+
+it('reconnect gives a welcome snapshot; socket replaced; opponent drop does not make a move stale', async () => {
+  const r = await pair();
+  await begin(r);
+  const [a1] = await move(r.A, r.B, 1, 'e2', 'e4');
+  // White drops; Black moves with the v it had before the drop
+  r.A.close();
+  const lb = await r.B.next(m => m.t === 'lobby' && !m.lobby.seats.White.connected, 5000, 'lobby White gone');
+  assert.ok(lb.lobby.seats.White.graceUntil > Date.now() - 5000, 'grace started');
+  r.B.send({t: 'move', v: 2, from: sq('e7'), to: sq('e5'), card: null, promo: null});
+  const ub = await r.B.t('update');
+  assert.equal(ub.v, 3, 'opponent drop did not make the move stale');
+  // White comes back: welcome is the full snapshot
+  const A2 = connect(r.code, {token: r.tokA});
+  const w = await A2.t('welcome');
+  assert.equal(A2.ws.protocol, 'cm1', 'the 101 answers subprotocol cm1');
+  assert.equal(w.seat, 'White'); assert.equal(w.v, 3);
+  assert.deepEqual(w.view.s, ub.view.s);
+  assert.deepEqual(w.view.hand, a1.view.hand);
+  assert.equal(w.lobby.seats.White.connected, true);
+  const lb2 = await r.B.next(m => m.t === 'lobby' && m.lobby.seats.White.connected, 5000, 'lobby White back');
+  assert.equal(lb2.lobby.seats.White.graceUntil, null);
+  // a second socket with the same token replaces the first
+  const A3 = connect(r.code, {token: r.tokA});
+  await A3.t('welcome');
+  await A2.closedWith(4000);
+  await move(A3, r.B, 3, 'g1', 'f3');
+});
+
+it('frame flood is closed 4008; an oversized frame 1009', async () => {
+  const r = await pair();
+  for (let i = 0; i < 40; i++) { try { r.A.send({t: 'resign'}); } catch {} }
+  await r.A.closedWith(4008);
+  r.B.send('x'.repeat(5000));
+  await r.B.closedWith(1009);
+});
+
+it('debug frames are refused from a non-loopback address', async () => {
+  const c = await createRoom();
+  const A = connect(c.code, {token: c.token, ip: '203.0.113.9'});
+  await A.t('welcome');
+  A.send({t: 'debug', seed: 1});
+  await A.rejected('bad_request');
+});
+
+it('a match past 15 min and past 4 h of room age stays open', async () => {
+  const r = await pair();
+  await begin(r);
+  await r.A.debug({shift: 4 * 60 * MIN + 16 * MIN, clocks: {White: 170000, Black: 170000}});
+  await sleep(500);
+  assert.equal(r.A.closeInfo, null); assert.equal(r.B.closeInfo, null);
+  assert.ok(!r.A.all.some(m => m.t === 'closed' || (m.t === 'update' && m.events.some(e => e.name === 'over'))));
+  const [a] = await move(r.A, r.B, 1, 'd2', 'd4');
+  assert.equal(a.view.phase, 'play');
+  r.A.send({t: 'resign'});
+  await r.A.over();
+});
+
+it('flag falls by alarm with no traffic', async () => {
+  const r = await pair();
+  await begin(r);
+  await r.A.debug({clocks: {White: 800, Black: 180000}});
+  const t0 = Date.now();
+  const [a, b] = [await r.A.over(4000), await r.B.over(4000)];
+  assert.ok(Date.now() - t0 >= 600, 'not before the flag');
+  for (const m of [a, b]) {
+    assert.equal(m.view.result, 'Black seat wins \u00b7 time');
+    assert.deepEqual(m.events.map(e => e.name), ['over']);
+    assert.equal(m.view.clocks.White, 0);
+  }
+});
+
+it('grace expiry ends the match by abandonment; expiry closes with reason abandoned', async () => {
+  const r = await pair();
+  await begin(r);
+  r.B.close();
+  await r.A.next(m => m.t === 'lobby' && m.lobby.seats.Black.graceUntil, 5000, 'grace');
+  await r.A.debug({shift: 121000});
+  const o = await r.A.over();
+  assert.equal(o.view.result, 'White seat wins \u00b7 abandoned');
+  await r.A.debug({shift: 15 * MIN + 1000});
+  assert.equal((await r.A.t('closed')).reason, 'abandoned');
+  await r.A.closedWith(4004);
+});
+
+it('liveness: a silent socket is closed by the alarm and grace starts', async () => {
+  const r = await pair(BLITZ, {pingB: false});
+  await begin(r);
+  await sleep(LIVE_STALE_MS + 800);
+  await r.A.debug({shift: 31000, clocks: {White: 170000, Black: 170000}});
+  const info = await r.B.closedWith(1001, 5000);
+  assert.equal(info.reason, 'timeout');
+  const lb = await r.A.next(m => m.t === 'lobby' && !m.lobby.seats.Black.connected, 5000, 'lobby Black gone');
+  assert.ok(lb.lobby.seats.Black.graceUntil, 'grace started');
+  assert.equal(r.A.closeInfo, null, 'the pinging socket stays open');
+  assert.ok(r.A.pongs > 0, 'auto-response pong');
+});
+
+it('resign by the waiting seat, then rematch swaps colours', async () => {
+  const r = await pair();
+  await begin(r);
+  r.B.send({t: 'resign'});
+  const o = await r.A.over();
+  assert.equal(o.view.result, 'White seat wins \u00b7 resignation');
+  await r.B.over();
+  const [sa, sb] = await begin(r);
+  assert.equal(sa.v, 3); assert.equal(sb.v, 3);
+  r.A.send({t: 'move', v: 3, from: sq('e2'), to: sq('e4'), card: null, promo: null});
+  const w = await r.A.rejected('not_your_turn');
+  assert.equal(w.seat, 'Black', 'creator is Black in match 2');
+  await move(r.B, r.A, 3, 'e2', 'e4');
+  const again = connect(r.code, {token: r.tokB});
+  assert.equal((await again.t('welcome')).seat, 'White');
+});
+
+it('leave: joiner frees the seat in the lobby; creator leaving closes the room', async () => {
+  const r = await pair();
+  r.B.send({t: 'leave'});
+  await r.B.closedWith(1000);
+  await r.A.next(m => m.t === 'lobby' && !m.lobby.seats.Black.taken, 5000, 'Black freed');
+  r.A.send({t: 'leave'});
+  assert.equal((await r.A.t('closed')).reason, 'left');
+  await r.A.closedWith(4004);
+});
+
+// 18-card White deck valid for Rapid Standard; with fool's mate on board none of these cards gives
+// White a move (boots, retreat, compass, mask, tower and orbit would), so ending() scans all of them.
+const CPU_DECK = ['watch', 'watch', 'tiptoe', 'relay', 'slip', 'leap', 'feint', 'lance', 'vault', 'ram',
+  'echo', 'anchor', 'escort', 'tunnel', 'ferryman', 'mirror', 'phoenix', 'borrow'];
+let cpuNote = '';
+
+const MOVE_RE = /CMTIME move ([\d.]+) rules ([\d.]+)/;
+async function cpuGame() {
+  const r = await pair(RAPID);
+  await begin(r, CPU_DECK, starter(RAPID));
+  let v = 1;
+  const rtt = [];
+  const ply = async (mover, other, from, to) => {
+    const t0 = performance.now();
+    const [a] = await move(mover, other, v, from, to);
+    rtt.push(a._at - t0);
+    v++;
+    return a;
+  };
+  for (let i = 0; i < 8; i++) {
+    await ply(r.A, r.B, 'b1', 'a3'); await ply(r.B, r.A, 'b8', 'a6');
+    await ply(r.A, r.B, 'a3', 'b1'); await ply(r.B, r.A, 'a6', 'b8');
+  }
+  await ply(r.A, r.B, 'f2', 'f3'); await ply(r.B, r.A, 'e7', 'e5');
+  const last = await ply(r.A, r.B, 'g2', 'g4');
+  assert.equal(last.view.hand.length, 18, 'White holds 18 cards');
+  const mark = logs.length;
+  const t0 = performance.now();
+  r.B.send({t: 'move', v, from: sq('d8'), to: sq('h4'), card: null, promo: null});
+  const o = await r.A.over();
+  const rttMate = o._at - t0;
+  assert.equal(o.view.result, 'Black seat wins (Black army) \u00b7 checkmate');
+  let line = null;
+  for (let i = 0; i < 20 && !line; i++) { line = logs.slice(mark).find(l => MOVE_RE.test(l)); if (!line) await sleep(100); }
+  assert.ok(line, 'mating move timing logged');
+  const [, total, rules] = line.match(MOVE_RE).map(Number);
+  r.A.close(); r.B.close();
+  return {total, rules, rttMate, rttQuiet: rtt.slice().sort((x, y) => x - y)[rtt.length >> 1]};
+}
+
+it('CPU: mating move with a full Rapid hand of 18 (wrangler dev)', async () => {
+  assert.ok(validDeck(CPU_DECK, RAPID), 'CPU deck is valid');
+  const runs = [];
+  for (let i = 0; i < 5; i++) runs.push(await cpuGame());
+  const quiet = logs.filter(l => MOVE_RE.test(l)).map(l => Number(l.match(MOVE_RE)[2]));
+  cpuNote = 'mating move, 5 games: rules ms ' + runs.map(x => x.rules.toFixed(0)).join('/') +
+    ', handler incl. storage write ' + runs.map(x => x.total.toFixed(0)).join('/') +
+    ', client round trip ' + runs.map(x => x.rttMate.toFixed(0)).join('/') +
+    `; quiet moves: round trip median ${runs[0].rttQuiet.toFixed(1)} ms, rules median ${quiet.sort((x, y) => x - y)[quiet.length >> 1]} ms`;
+  console.log('# CPU ' + cpuNote);
+});
+
+it('per-IP limits: join 10/min, create 10/h, upgrades 30/min', async () => {
+  const ip = nextIp();
+  for (let i = 0; i < 10; i++) assert.equal((await post('/api/rooms/ZZZZ/join', {p: 1}, {ip})).status, 404);
+  const j = await post('/api/rooms/ZZZZ/join', {p: 1}, {ip});
+  assert.equal(j.status, 429); assert.equal(j.body.code, 'rate_limited'); assert.ok(j.body.retryAfter > 0 && j.body.retryAfter <= 60);
+  const ip2 = nextIp();
+  for (let i = 0; i < 10; i++) assert.equal((await post('/api/rooms', {p: 1, settings: BLITZ}, {ip: ip2})).status, 201);
+  const c = await post('/api/rooms', {p: 1, settings: BLITZ}, {ip: ip2});
+  assert.equal(c.status, 429); assert.ok(c.body.retryAfter > 3000, 'create window is an hour');
+  const ip3 = nextIp(), live = (await createRoom()).code; // a live code: upgrades to unknown codes spend the global budget
+  for (let i = 0; i < 30; i++) assert.equal(await rawUpgrade(`/api/rooms/${live}/ws?p=1`, {Origin: ORIGIN, 'CF-Connecting-IP': ip3}), 101);
+  assert.equal(await rawUpgrade(`/api/rooms/${live}/ws?p=1`, {Origin: ORIGIN, 'CF-Connecting-IP': ip3}), 429);
+  assert.equal(await rawUpgrade(`/api/rooms/${live}/ws?p=1`, {Origin: ORIGIN, 'CF-Connecting-IP': nextIp()}), 101, 'other IPs unaffected');
+  // IPv6 addresses in one /64 share a key
+  const v6 = n => `2001:db8:1:2::${n}`;
+  for (let i = 0; i < 10; i++) await post('/api/rooms/ZZZZ/join', {p: 1}, {ip: v6(i + 1)});
+  assert.equal((await post('/api/rooms/ZZZZ/join', {p: 1}, {ip: v6(99)})).status, 429, 'same /64');
+  assert.equal((await post('/api/rooms/ZZZZ/join', {p: 1}, {ip: '2001:db8:1:3::1'})).status, 404, 'other /64');
+});
+
+it('global failed-join budget: 30 failed joins or upgrades in 10 min, then every join and upgrade gets 429, except a seated reconnect', async () => {
+  const open = await createRoom();
+  const live = await pair();
+  await begin(live);
+  live.A.close();
+  await live.B.next(m => m.t === 'lobby' && !m.lobby.seats.White.connected, 5000, 'lobby White gone');
+  assert.ok(failedJoins < 30, `failed joins so far ${failedJoins}`);
+  // fill the rest with upgrades to unknown codes (fresh IPs): they spend the same budget as failed joins
+  while (failedJoins < 30) { assert.equal(await rawUpgrade('/api/rooms/ZZZZ/ws?p=1', {Origin: ORIGIN, 'CF-Connecting-IP': nextIp()}), 101); failedJoins++; }
+  assert.equal(await rawUpgrade('/api/rooms/ZZZZ/ws?p=1', {Origin: ORIGIN, 'CF-Connecting-IP': nextIp()}), 429, 'upgrade to an unknown code refused');
+  assert.equal(await rawUpgrade(`/api/rooms/${open.code}/ws?p=1`, {Origin: ORIGIN, 'CF-Connecting-IP': nextIp()}), 429, 'upgrade to a live code refused too: no existence oracle');
+  const blocked = await post('/api/rooms/ZZZZ/join', {p: 1});
+  assert.equal(blocked.status, 429); assert.ok(blocked.body.retryAfter > 60, 'window is 10 min');
+  const real = await post(`/api/rooms/${open.code}/join`, {p: 1});
+  assert.equal(real.status, 429, 'a real join from a fresh IP is refused too');
+  assert.equal((await post('/api/rooms', {p: 1, settings: BLITZ})).status, 201, 'create still works');
+  // past the budget: the seat token offered as a subprotocol lets a seated player reconnect
+  const path = code => `/api/rooms/${code}/ws?p=1`, H = {Origin: ORIGIN};
+  const wrongTok = randomBytes(16).toString('base64url');
+  const unknown = await upgradeInfo(path('ZZZZ'), {...H, 'CF-Connecting-IP': nextIp(), ...tokProto(wrongTok)});
+  const wrong = await upgradeInfo(path(live.code), {...H, 'CF-Connecting-IP': nextIp(), ...tokProto(wrongTok)});
+  const elsewhere = await upgradeInfo(path('ZZZZ'), {...H, 'CF-Connecting-IP': nextIp(), ...tokProto(live.tokA)});
+  const noTok = await upgradeInfo(path(live.code), {...H, 'CF-Connecting-IP': nextIp(), 'Sec-WebSocket-Protocol': 'cm1'});
+  for (const [what, x] of [['unknown code', unknown], ['live code, wrong token', wrong], ['unknown code, a real token', elsewhere], ['live code, no token', noTok]]) {
+    assert.equal(x.status, 429, what);
+    assert.deepEqual(Object.keys(x.body).sort(), ['code', 'message', 'retryAfter'], what + ': body fields');
+    assert.equal(x.body.code, 'rate_limited', what);
+    assert.ok(Math.abs(x.body.retryAfter - unknown.body.retryAfter) <= 1, what + ': same retryAfter as an unknown code');
+  }
+  const A2 = connect(live.code, {token: live.tokA, ip: nextIp()});
+  assert.ok(await A2.opened, 'reconnect with a valid token opens (101)');
+  assert.equal(A2.ws.protocol, 'cm1', 'the 101 answers subprotocol cm1');
+  const w = await A2.t('welcome');
+  assert.equal(w.seat, 'White'); assert.equal(w.v, 1); assert.equal(w.view.phase, 'play');
+  await live.B.next(m => m.t === 'lobby' && m.lobby.seats.White.connected, 5000, 'lobby White back');
+  await move(A2, live.B, 1, 'e2', 'e4');
+});
+
+// ---- runner ----
+let failed = 0;
+try {
+  await startWrangler();
+  console.log('# wrangler dev ready on ' + HTTP);
+  const only = process.env.CASES ? process.env.CASES.split(',').map(Number) : null;
+  for (const [i, c] of cases.entries()) {
+    if (only && !only.includes(i + 1)) continue;
+    const t0 = Date.now();
+    const mark = logs.length;
+    try {
+      await c.fn();
+      console.log(`ok ${i + 1} - ${c.name} (${Date.now() - t0} ms)`);
+    } catch (e) {
+      failed++;
+      console.log(`not ok ${i + 1} - ${c.name}\n  ${String(e && e.stack || e).split('\n').slice(0, 6).join('\n  ')}`);
+      console.log('  wrangler log:\n    ' + logs.slice(mark).filter(l => !/^\[wrangler:info\] (GET|POST|OPTIONS)/.test(l)).slice(-12).join('\n    '));
+    } finally {
+      while (clients.length) clients.pop().close();
+    }
+  }
+  const errors = logs.filter(l => /room message failed|worker failed|close failed|Uncaught|\bERROR\b/.test(l));
+  if (errors.length) { failed++; console.log('not ok - server errors in the wrangler log:\n  ' + errors.slice(0, 10).join('\n  ')); }
+  const t = logs.filter(l => l.startsWith('CMTIME ')).map(l => l.split(' '));
+  const byKind = {};
+  for (const [, kind, ms] of t) (byKind[kind] = byKind[kind] || []).push(Number(ms));
+  console.log('# handler ms (max) ' + Object.entries(byKind).map(([k, a]) => `${k} ${Math.max(...a).toFixed(1)} (n=${a.length})`).join(', '));
+} catch (e) {
+  failed++;
+  console.log('not ok - setup: ' + (e && e.stack || e));
+} finally {
+  for (const c of clients) c.close();
+  await stopWrangler();
+}
+console.log(`# ${cases.length} cases, ${failed ? failed + ' failed' : 'all passed'}`);
+process.exit(failed ? 1 : 0);
