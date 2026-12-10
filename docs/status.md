@@ -53,6 +53,13 @@ User: the title and some card art looked out of style with the table. Review in 
 - Decision (mine): kept the illustrative style instead of the art direction's 6-shape diagram rule, because the mockups showed that rule made plates sparse. Drafting format kept for future cards: inner-SVG fragments checked with `plates.cjs --draft`, then pasted into `card-art.js`.
 - Lesson: SVG children are not clipped by their own viewBox for `getBoundingClientRect`, so art that spills past 160 x 104 fails the collection overflow audit. Keep every shape inside the plate.
 
+## M2 online room codes (stage 1 done and design approved 2026-12-10; stage 2 build next)
+- Research: `docs/research/online/` (code-audit, websocket-hosts, managed, p2p, comparison). Design: `docs/design/online.md`.
+- User decisions: host = Cloudflare Durable Objects (one room object is the authority); `wrangler` as a devDependency in `server/` approved for stage 2; static site stays on Vercel, socket to workers.dev; server-kept clocks with no unclocked stalls; codes are 4 letters (no I/O) with per-IP and global failed-join limits; code typed in a new text field (approved), shown as plain serif text; 120 s disconnect grace; joiner's own settings restored after an online match.
+- Facts that shaped it: hosted PartyKit shut down 23 Oct 2026; Supabase Free projects pause after 7 days without database activity; Workers forbid eval/new Function, so game.js is wrapped by a generated ES module; `ending()` needs both hands, so only a full-state authority can decide game end.
+- Stage 2: follow docs/design/online.md section 9 (F1-F3 foundations, review, fix; then B1-B5). The user asked for a separate workflow for stage 2. Run the full suite before each commit; push at the end of the milestone; deploy is a later step (ask first).
+- Decision (mine): no lag compensation in v1 (clocks shift by network latency, mostly visible in Bullet).
+
 ## Open / next
 - Portrait (390×844) still has empty space between the bottom bar and the hand; landscape is the recommended phone layout.
 - Not tested: real iOS/Android devices, Safari, Firefox, screen readers.
