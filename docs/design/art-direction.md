@@ -1,5 +1,7 @@
 # Chaosmate art direction: title and card plates
 
+**Status (2026-12-10):** title Direction A is built (`app/screens/title.js`, `app/styles/title.css`). Section 3 below is **superseded**: the user rejected its sparse diagram plates. The card style in use, and the one to follow for every new card, is `docs/review/plate-brief.md`. Sections 3 and 4 stay only as the record of the review.
+
 Sources: `docs/review/title-review.md`, `docs/review/card-art-review.md`, `docs/review/shots/`, `app/styles/tokens.css`. Where this file and the reviews disagree, this file wins.
 
 ## 1. Verdict
@@ -38,7 +40,7 @@ Keep the castle-and-moon composition, redrawn flat in the felt palette as the ti
 
 **Why A:** the complaint is that the title looks like another game. A shows the board, pieces and diamond the player meets one click later, from existing tokens and silhouettes. B recolours the poster.
 
-## 3. Card plate style guide
+## 3. Card plate style guide (superseded, see `docs/review/plate-brief.md`)
 
 For all 27 plates in `cardFace()` (`card-art.js`) and any new one.
 

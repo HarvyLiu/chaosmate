@@ -1,4 +1,6 @@
-# Card plate redraw brief
+# Card plate style guide and drawing brief
+
+This is the card art style in use for all 27 plates (art pass, 2026-12-10) and the guide for every new card. It overrides section 3 of `docs/design/art-direction.md`.
 
 Goal: redraw card illustrations so they belong to the game's table (felt, cream, gold, chunky outlined chess pieces) while keeping the storybook charm of the current plates. The user rejected sparse "rule diagram" plates: every plate is a real little illustration with a large, characterful subject.
 
@@ -49,3 +51,9 @@ node tests/audit/plates.cjs <id,id,...> --draft docs/review/plates --out %TEMP%/
 ```
 
 Then Read the PNG. Left column is hand size (92 px) and the strip a fanned hand shows; right is Collection size. Fix anything unreadable at 92 px, any subject that is small or below centre, and any colour clash. Iterate at least twice. In your report give per card: one line on what it shows, and anything you are unsure about.
+
+## Adding the plate to the game
+1. Draft `docs/review/plates/<id>.svg` and check it with the render tool above until it reads at 92 px.
+2. Paste the markup, as one line in single quotes, into the `plates` object in `card-art.js`. Key order sets the card numbers, so add new cards at the end and never reorder.
+3. Keep every shape inside 0..160 x 0..104. The plate does not clip children for layout, and anything past the edge fails the collection overflow audit.
+4. Run `node tests/audit/plates.cjs <id>` without `--draft` to see the live plate, then the collection and hand audits.
