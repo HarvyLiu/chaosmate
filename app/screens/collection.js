@@ -1,6 +1,6 @@
 'use strict';
 // Collection (writer E): Hearthstone-style deck builder. One screen, the deck panel is always present.
-// params {seat:'White'|'Black', back:'setup'|'title'}. Built once at mount; afterwards only classes,
+// params {seat:'White'|'Black', back:'setup'|'title'|'online'}. Built once at mount; afterwards only classes,
 // attributes and text change. Deck rows are keyed by card id and added/removed with FLIP.
 // Grid tiles: stationary .cl-tile slot -> .cl-tile__hit (add) -> .cl-tile__visual (moves on hover/dip/shake).
 (function () {
@@ -105,8 +105,8 @@
         info: tile.querySelector('.cl-tile__info'), order: 0, told: ''
       });
     }
-    st.el.backLabel.textContent = st.back === 'setup' ? 'Setup' : 'Title';
-    st.el.back.setAttribute('aria-label', st.back === 'setup' ? 'Back to setup' : 'Back to title');
+    st.el.backLabel.textContent = st.back === 'online' ? 'Room' : st.back === 'setup' ? 'Setup' : 'Title';
+    st.el.back.setAttribute('aria-label', st.back === 'online' ? 'Back to room' : st.back === 'setup' ? 'Back to setup' : 'Back to title');
     st.el.setupLink.hidden = st.back !== 'setup';
   }
 
@@ -385,7 +385,7 @@
     else if ((b = T('[data-remove]'))) CM.decks.remove(st.seat, b.dataset.remove);
     else if ((b = T('[data-filter]'))) { st.filter = Number(b.dataset.filter); applyFilterSoftly(); }
     else if ((b = T('[data-seat]'))) { if (b.dataset.seat !== st.seat) { st.seat = b.dataset.seat; for (const t of st.tiles.values()) t.told = ''; update(); } }
-    else if (T('[data-back]')) CM.shell.go(st.back === 'setup' ? 'setup' : 'title');
+    else if (T('[data-back]')) { if (st.back === 'online') CM.shell.go('online', {mode: 'lobby'}); else CM.shell.go(st.back === 'setup' ? 'setup' : 'title'); }
     else if (T('[data-setup]')) CM.shell.go('setup');
     else if (T('[data-reset]')) confirmReset();
     else if (T('[data-search-toggle]')) setSearch(!st.searchOpen, true);
@@ -426,7 +426,7 @@
   CM.screens.collection = {
     mount(root, params) {
       const p = params || {};
-      st = {root, seat: SEATS.includes(p.seat) ? p.seat : 'White', back: p.back === 'setup' ? 'setup' : 'title',
+      st = {root, seat: SEATS.includes(p.seat) ? p.seat : 'White', back: p.back === 'setup' || p.back === 'online' ? p.back : 'title',
         filter: -1, query: '', tiles: new Map(), rows: new Map(), offs: [], timers: new Set(), sheetOpen: false, press: null, flying: false};
       build(root);
       update();

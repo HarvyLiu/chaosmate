@@ -67,6 +67,8 @@
     const timers = new Set();
     const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); return t; };
     const active = () => CM.session.activeSeat();
+    // Online the hand is always the own seat's; Pass & Play follows the active seat.
+    const mine = () => M.seat || active();
     const interactive = () => M.phase === 'play' && !!seat && seat === active() && !hidden;
     const compact = () => document.documentElement.classList.contains('is-compact');
 
@@ -377,6 +379,16 @@
       root.classList.add('is-hidden');
       setHover(-1);
     }
+    // Online the hand always shows the own seat. After the own move the server's new draw arrives with the view,
+    // but 'reveal' fires only when this seat is active again; show the draw as soon as the move has settled.
+    const sameHand = () => { const want = M.hands[M.seat] || []; return seat === M.seat && want.length === items.length && want.every((id, i) => items[i].id === id); };
+    function syncOnline(tries) {
+      if (!M.seat || M.phase === 'idle' || M.phase === 'over') return;
+      if (M.phase !== 'play') { if (tries < 40) later(() => syncOnline(tries + 1), 150); return; }
+      if (active() === M.seat || hidden || sameHand()) return; // an active seat gets 'reveal'
+      const want = M.hands[M.seat] || [];
+      rebuild(M.seat, {animate: true, newest: want[want.length - 1]});
+    }
     function dropAll() {
       // The flying card is public (it was just played): it finishes its own fade rather than vanishing.
       setSpread(false, true);
@@ -495,11 +507,11 @@
     const on = (name, fn) => CM.bus.on(name, fn);
     const offs = [
       on('cover', d => { covered = !!(d && d.covered); if (!covered) startPending(); }),
-      on('start', () => { removeFly(); setSpread(false, true); rebuild(active(), {animate: true}); }),
-      on('reveal', d => { setSpread(false, true); rebuild(d && d.seat ? d.seat : active(), {animate: true, newest: d && d.newest}); }),
+      on('start', () => { removeFly(); setSpread(false, true); rebuild(mine(), {animate: true}); }),
+      on('reveal', d => { setSpread(false, true); if (M.seat && !covered && !hidden && sameHand()) { paint(); return; } rebuild(d && d.seat ? d.seat : mine(), {animate: true, newest: d && d.newest}); }),
       on('arm', d => { if (!reconcile()) { if (d && typeof d.index === 'number') lastArmed = d.index; paint(); } }),
       on('select', () => { if (!reconcile()) paint(); }),
-      on('move', d => { setSpread(false, true); if (d && d.card && seat && d.seat === seat) playCard(d.card, d.to); paint(); }),
+      on('move', d => { setSpread(false, true); if (d && d.card && seat && d.seat === seat) playCard(d.card, d.to); paint(); if (M.seat && d && d.seat === M.seat) later(() => syncOnline(0), 450); }),
       on('handoff', dropAll),
       on('promote', () => { setSpread(false, true); paint(); }),
       on('duel', d => {
@@ -512,7 +524,7 @@
       on('viewport', () => { setSpread(false, true); relayout(); })
     ];
 
-    if (M.phase === 'play') rebuild(active(), {animate: true});
+    if (M.phase === 'play' || (M.seat && M.s && M.phase !== 'over')) rebuild(mine(), {animate: true});
     else rebuild(null);
 
     return {

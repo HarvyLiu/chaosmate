@@ -9,7 +9,7 @@ Repo: https://github.com/HarvyLiu/chaosmate (public), branch `main`. Old UI pres
 - **Spec:** `docs/design/ui-v3.md`; research `docs/research/ui-v3.md`; briefs `tasks/v3/`.
 
 ## Checks (run from repo root; all pass at last run)
-`node --test tests/engine.cjs` (19) · `node tests/audit/smoke.cjs` and `--reduced` (16, includes `tests/flow.html` 227) · `node tests/audit/{title,table,hand,moments,collection}.cjs` (156 / 120 / 302 / 304 / 79). Card plate contact sheet: `node tests/audit/plates.cjs [ids|all] [--draft dir] [--out png]` (a picture, not a check).
+`node --test tests/engine.cjs` (19) · `node tests/audit/smoke.cjs` and `--reduced` (18 each, includes `tests/flow.html` 227 and `tests/online-flow.html` 120) · `node tests/audit/{title,table,hand,moments,collection}.cjs` (168 / 120 / 302 / 304 / 79; title +12 for the Online tile and Return item). Smoke was 16 before M2; +2 for the online-flow page. Online: `cd server && npm test` (60) and `npm run test:int` (18 cases, starts wrangler dev on 8787), `node tests/audit/online.cjs` (2867, starts wrangler dev on 8787 and a static server on 8897; run alone). Card plate contact sheet: `node tests/audit/plates.cjs [ids|all] [--draft dir] [--out png]` (a picture, not a check).
 
 ## Lessons from this milestone (read before the next one)
 - **Frame checks:** headless Chrome on this machine stalls ~350–420 ms in DXGI Present (GPU process) on some frames; a visible window shows 4–21 ms for the same flow. Audits therefore assert main-thread work per Long Animation Frame (`page.jank`, worst < 50 ms) and only log rAF gaps. Don't chase rAF gaps from headless runs.
@@ -53,7 +53,7 @@ User: the title and some card art looked out of style with the table. Review in 
 - Decision (mine): kept the illustrative style instead of the art direction's 6-shape diagram rule, because the mockups showed that rule made plates sparse. Drafting format kept for future cards: inner-SVG fragments checked with `plates.cjs --draft`, then pasted into `card-art.js`.
 - Lesson: SVG children are not clipped by their own viewBox for `getBoundingClientRect`, so art that spills past 160 x 104 fails the collection overflow audit. Keep every shape inside the plate.
 
-## M2 online room codes (stage 1 done and design approved 2026-12-10; stage 2 build next)
+## M2 online room codes (stage 2 built 2026-12-10; not deployed)
 - Research: `docs/research/online/` (code-audit, websocket-hosts, managed, p2p, comparison). Design: `docs/design/online.md`.
 - User decisions: host = Cloudflare Durable Objects (one room object is the authority); `wrangler` as a devDependency in `server/` approved for stage 2; static site stays on Vercel, socket to workers.dev; server-kept clocks with no unclocked stalls; codes are 4 letters (no I/O) with per-IP and global failed-join limits; code typed in a new text field (approved), shown as plain serif text; 120 s disconnect grace; joiner's own settings restored after an online match.
 - Facts that shaped it: hosted PartyKit shut down 23 Oct 2026; Supabase Free projects pause after 7 days without database activity; Workers forbid eval/new Function, so game.js is wrapped by a generated ES module; `ending()` needs both hands, so only a full-state authority can decide game end.
@@ -74,8 +74,25 @@ Local only (`wrangler dev` 4.172.1, workerd 1.20261207.1, Node 26.15.0, Windows 
 - `performance.now()` in local workerd has 1 ms resolution and advances during computation.
 - Quirk: a socket that never received a frame and is then closed by the server (10 s hello deadline) shows the close in Node only about 10 s later; its readyState turns CLOSING at once. Sockets that had traffic see the close at once.
 
+## M2 foundations lessons (committed 90863e1, 2026-12-10)
+- Process: F1 split into F1a (engine module, reducer, views, parity) and F1b (protocol, codes) so each writer stayed near 50 turns; F2 started after both. The main session ran the one approved install (wrangler) before the workflow so no writer raced on `npm install`.
+- Re-review caught a regression the first fix introduced: counting upgrades against the global failed-join budget closed the code-existence oracle but let anyone block every reconnect. Fixed by a `tok.<token>` subprotocol that lets only a seated player's upgrade past an exhausted budget (same 429 otherwise). Design doc amended (update.seat, upgrade budget, subprotocol).
+- `update` now carries the receiver's `seat`, because seats swap on rematch and a reloaded client cannot infer its new seat.
+- Tests that compare decks across seats must save different drafts first: with no draft, both seats get the same starter list and the assertion is vacuous.
+- Start wrangler with `node node_modules/wrangler/bin/wrangler.js dev ... --persist-to <tmp>` so `taskkill /T` stops it on Windows and parallel runs don't share state; one port per writer.
+- The moments audit's reduced-motion duel check can fail under machine load; re-run alone before treating it as a regression.
+- Vercel (from the parent session, 2026-12-10): the user imported the repo into Vercel (Git integration, Hobby), live at https://chaosmate.vercel.app; preset Other, root `./`, no build or install command, so every push to `main` deploys the static site. No root `package.json` (it would trigger an install/build); npm stays inside `server/`. `.vercelignore` keeps `server/`, `tests/`, `tasks/`, `docs/` unpublished. With no room server deployed, the `cm-server` meta is empty and `CM.config.server()` returns null, so Online must show as unavailable. Never run `vercel link`/`deploy` here.
+
+## M2 stage 2 result (2026-12-10)
+- Built: `server/` (Cloudflare Worker + Room/Gate Durable Objects, pure reducer `match.js`, views, protocol, codes); client `CM.online`, `CM.config`, session.js online guards; online screen (create, join with the approved code field, lobby), Online tile and Join in setup, Return to room on the title, own-seat table and hand, duel waiting, online game over with Rematch/Leave room, match menu with Resign/Leave/RTT, Reconnecting dialog, "by abandonment".
+- Production today: Vercel serves `main` with an empty `cm-server` meta, so the Online tile shows locked with "Not available yet" and Pass & Play is unchanged. Online goes live only after a Cloudflare deploy plus the meta tag (needs the user's yes).
+- Process: two workflows (foundations 7 opus high agents; features 8 sonnet agents), one extra opus fixer round for a regression the re-review found, one sonnet high visual fixer.
+- Lessons: `.btn`'s display rule overrode `[hidden]` (empty gold button in the duel waiting view, creator-only button shown to the joiner); `base.css` now has `.btn[hidden]{display:none!important}`. Only the visual review caught it: DOM audits saw the attribute and passed, so check computed visibility, not attributes. Chrome sends `Origin: file://` (not `null`) for some file:// requests, so the online e2e serves the repo over http://127.0.0.1. A reviewer used `git stash`/`pop` despite the rule (restored cleanly); repeat the no-stash rule in reviewer prompts.
+- Open decision (R1, CPU): the worst-case mating move with an 18-card Rapid hand takes 13-20 ms inside `wrangler dev` (Node: about 2 ms median, 7-8 ms cold) against the 10 ms Workers Free gate. Local numbers only (inspector attached). Options at deploy: measure with `wrangler tail` first; if over, Workers Paid (5 USD/month, user's yes) or a faster end check that must match `ending()` exactly and pass the parity test.
+- Not tested: production Workers (CPU, alarms, hibernation, headers), real phones, Safari/Firefox, a real browser reconnect after a network drop (only reloads), flag-fall by alarm in the browser e2e (covered in test:int), compact landscape setup with the locked Online tile; the lobby New code button has no automated check.
+
 ## Open / next
 - Portrait (390×844) still has empty space between the bottom bar and the hand; landscape is the recommended phone layout.
 - Not tested: real iOS/Android devices, Safari, Firefox, screen readers.
-- Next milestones (user's order): online room codes, Solo, tutorial; then Vercel deploy (ask first).
+- Next: Cloudflare deploy of the room server (ask first; decide R1), then Solo and tutorial. Vercel already deploys the static site from `main`. Chaos ideas under discussion: `docs/ideas/chaos.md` (another session).
 - Token review due (milestone 3+): not yet done; no token totals available in this session.

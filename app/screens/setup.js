@@ -16,6 +16,8 @@
   const piece = p => typeof chessman === 'function' ? chessman(p) : '';
   const clockLabel = f => `${formats[f][0] / 60}+${formats[f][1]}`;
   let offs = [], starting = false; // starting: Start was pressed; ignore further presses
+  let mode = 'pass'; // last chosen mode, kept for this page load only
+  const online = () => !!(CM.config && CM.config.server()); // no room server configured (production today): Online stays locked
 
   function build() {
     const S = CM.settings;
@@ -31,14 +33,14 @@
           '<section class="setup__section" aria-labelledby="setup-mode-label">' +
             '<h2 class="setup__label" id="setup-mode-label">Mode</h2>' +
             '<div class="setup__modes">' +
-              `<button type="button" class="mode-tile is-selected" aria-pressed="true" data-mode="pass">` +
+              `<button type="button" class="mode-tile" aria-pressed="true" data-mode="pass">` +
                 `<span class="mode-tile__icon mode-tile__icon--pair">${piece('K')}${piece('k')}</span>` +
                 '<span class="mode-tile__text"><span class="mode-tile__name">Pass &amp; Play</span><span class="mode-tile__sub">2 players \u00b7 one device</span></span>' +
-                `<span class="mode-tile__badge mode-tile__badge--on">${CHECK}</span></button>` +
-              `<button type="button" class="mode-tile is-locked" disabled data-mode="online" aria-label="Online, coming soon">` +
+                `<span class="mode-tile__badge mode-tile__badge--on" hidden>${CHECK}</span></button>` +
+              `<button type="button" class="mode-tile" aria-pressed="false" data-mode="online">` +
                 `<span class="mode-tile__icon">${GLOBE}</span>` +
-                '<span class="mode-tile__text"><span class="mode-tile__name">Online</span><span class="mode-tile__sub">Room codes</span></span>' +
-                `<span class="mode-tile__badge mode-tile__badge--soon">${LOCK}Soon</span></button>` +
+                '<span class="mode-tile__text"><span class="mode-tile__name">Online</span><span class="mode-tile__sub" data-online-sub>Room codes</span></span>' +
+                `<span class="mode-tile__badge mode-tile__badge--on" hidden>${CHECK}</span></button>` +
               `<button type="button" class="mode-tile is-locked" disabled data-mode="solo" aria-label="Solo, coming soon">` +
                 `<span class="mode-tile__icon">${piece('N')}</span>` +
                 '<span class="mode-tile__text"><span class="mode-tile__name">Solo</span><span class="mode-tile__sub">1 player \u00b7 practice</span></span>' +
@@ -66,12 +68,12 @@
           '</section>' +
         '</div>' +
         '<section class="setup__decks" aria-labelledby="setup-decks-label">' +
-          '<h2 class="setup__label" id="setup-decks-label">Decks</h2>' +
+          '<h2 class="setup__label" id="setup-decks-label" data-decks-label>Decks</h2>' +
           SEATS.map(seat =>
             `<div class="deck-slot" data-seat="${seat}">` +
               `<span class="deck-slot__pile" aria-hidden="true">${CM.cardBack()}${CM.cardBack()}</span>` +
               '<span class="deck-slot__info">' +
-                `<span class="deck-slot__seat"><span class="deck-slot__piece">${piece(seat === 'White' ? 'K' : 'k')}</span>${seat}</span>` +
+                `<span class="deck-slot__seat"><span class="deck-slot__piece">${piece(seat === 'White' ? 'K' : 'k')}</span><span data-seat-name>${seat}</span></span>` +
                 '<span class="deck-slot__count tabular"><b data-count></b> / <span data-size></span></span>' +
                 '<span class="deck-slot__status" data-status></span>' +
               '</span>' +
@@ -81,6 +83,7 @@
         '<div class="setup__foot">' +
           '<p class="setup__reason" id="setup-reason" data-reason aria-live="polite"></p>' +
           '<button type="button" class="btn btn--primary btn--large setup__start" data-start aria-describedby="setup-reason">Start match</button>' +
+          '<button type="button" class="btn btn--quiet setup__join" data-join hidden>Join with a code</button>' +
         '</div>' +
       '</div></div>';
     return el;
@@ -108,8 +111,29 @@
     }
     for (const b of el.querySelectorAll('[data-world]')) b.setAttribute('aria-pressed', String(S.worlds.includes(b.dataset.world)));
 
+    const live = online();
+    if (!live && mode === 'online') mode = 'pass';
+    const isOnline = mode === 'online';
+    for (const b of el.querySelectorAll('[data-mode="pass"], [data-mode="online"]')) {
+      const on = b.dataset.mode === mode;
+      b.setAttribute('aria-pressed', String(on));
+      b.classList.toggle('is-selected', on);
+      b.querySelector('.mode-tile__badge--on').hidden = !on;
+    }
+    const tile = el.querySelector('[data-mode="online"]');
+    tile.disabled = !live;
+    tile.classList.toggle('is-locked', !live);
+    tile.setAttribute('aria-label', live ? 'Online, room codes' : 'Online, not available yet');
+    el.querySelector('[data-online-sub]').textContent = live ? 'Room codes' : 'Not available yet';
+    el.classList.toggle('is-online', isOnline);
+    const blackSlot = el.querySelector('.deck-slot[data-seat="Black"]');
+    blackSlot.hidden = isOnline;
+    el.querySelector('.deck-slot[data-seat="White"] [data-seat-name]').textContent = isOnline ? 'Your deck' : 'White';
+    el.querySelector('[data-start]').textContent = isOnline ? 'Create room' : 'Start match';
+    el.querySelector('[data-join]').hidden = !isOnline;
+
     const size = CM.decks.size(), short = [];
-    for (const seat of SEATS) {
+    for (const seat of isOnline ? ['White'] : SEATS) {
       const slot = el.querySelector(`.deck-slot[data-seat="${seat}"]`);
       const n = CM.decks.get(seat).length, missing = size - n;
       slot.classList.toggle('is-ready', missing <= 0);
@@ -123,6 +147,7 @@
     start.disabled = starting || short.length > 0;
     el.querySelector('[data-reason]').textContent = !short.length ? ''
       : short.length === 2 ? 'Both decks need more cards.'
+      : isOnline ? `Your deck is ${cardsWord(shortBy('White'))} short.`
       : `${short[0]}'s deck is ${cardsWord(shortBy(short[0]))} short.`;
   }
 
@@ -140,10 +165,20 @@
         if (on && S.worlds.length === 1) { CM.shell.toast('Keep at least one Chaos world on.'); return; }
         S.set({worlds: on ? S.worlds.filter(w => w !== id) : [...S.worlds, id]});
       }));
+      el.querySelectorAll('[data-mode="pass"], [data-mode="online"]').forEach(b => b.addEventListener('click', () => {
+        if (b.disabled || mode === b.dataset.mode) return;
+        mode = b.dataset.mode; update(el);
+      }));
+      el.querySelector('[data-join]').addEventListener('click', () => { if (mode === 'online' && online()) CM.shell.go('online', {mode: 'join'}); });
       el.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => CM.shell.go('collection', {seat: b.dataset.edit, back: 'setup'})));
       const start = el.querySelector('[data-start]');
       start.addEventListener('click', () => {
         if (starting) return;
+        if (mode === 'online') { // room server only; the deck must be full (the button is disabled otherwise)
+          if (online() && CM.decks.get('White').length >= CM.decks.size()) CM.shell.go('online', {mode: 'create'});
+          else CM.shell.toast('Your deck must be full to create a room.');
+          return;
+        }
         starting = true; start.disabled = true; // a double-click must not start two matches
         if (CM.session.start()) { CM.shell.go('table'); return; }
         starting = false; update(el);
@@ -154,7 +189,7 @@
       });
       offs = ['settings', 'deck'].map(n => CM.bus.on(n, () => update(el)));
       update(el);
-      el.querySelectorAll('.segmented').forEach(g => offs.push(CM.motion.glide(g)));
+      el.querySelectorAll('.segmented, .setup__modes').forEach(g => offs.push(CM.motion.glide(g)));
       const pressed = el.querySelector('[data-start]:not(:disabled)') || el.querySelector('[data-back]');
       pressed.focus({preventScroll: true});
     },

@@ -46,6 +46,7 @@
 }
 
 /* ---------- Mode tiles ---------- */
+.setup [hidden] { display: none !important; }
 .setup__modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
 .mode-tile {
   position: relative;
@@ -82,6 +83,13 @@
   background: rgba(244, 193, 79, .14); color: var(--gold);
   box-shadow: inset 0 0 0 1px rgba(244, 193, 79, .4);
   font: 800 .66rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase;
+}
+/* Online and Pass & Play glide: the thumb carries the selected look, the tile itself stays flat. */
+.setup__modes.has-glide .mode-tile.is-selected { box-shadow: var(--elevation); }
+.setup__modes > .glide-thumb {
+  border-radius: var(--radius-panel);
+  background: linear-gradient(180deg, var(--felt-4), var(--felt-3));
+  box-shadow: inset 0 0 0 2px var(--gold), 0 4px 0 var(--gold-dark), var(--shadow-soft);
 }
 .mode-tile.is-locked {
   background:
@@ -164,6 +172,7 @@
 .setup__reason { color: var(--gold); font-weight: 600; text-align: center; }
 .setup__reason:empty { display: none; }
 .setup__start { width: 100%; min-height: 68px; font-size: 1.6rem; }
+.setup__join { min-height: 48px; justify-self: center; width: 100%; }
 .setup__start:disabled { opacity: 1; color: rgba(251, 241, 217, .62); }
 .setup__start:disabled::after { background: var(--felt-3); box-shadow: inset 0 0 0 1px rgba(251, 241, 217, .16); }
 .setup__start:disabled::before { background: var(--felt-0); }
@@ -191,7 +200,7 @@
 /* "2 players - one device" fits on one line here; never more than two */
 .is-compact .mode-tile__sub { font-size: .7rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .is-compact .mode-tile.is-locked { grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 4px; }
-.is-compact .mode-tile.is-locked .mode-tile__icon, .is-compact .mode-tile.is-locked .mode-tile__sub { display: none; }
+.is-compact .mode-tile.is-locked .mode-tile__icon { display: none; }
 .is-compact .mode-tile.is-locked .mode-tile__badge--soon { position: static; }
 .is-compact .setup__seg > button { min-height: 46px; padding: 4px 6px; }
 .is-compact .setup__seg--rules > button { min-height: 40px; }
@@ -214,15 +223,21 @@
 .is-portrait .setup__body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: var(--section-gap); }
 .is-portrait .setup__options { grid-row: auto; }
 .is-portrait .setup__foot { grid-column: 1; }
-.is-portrait .setup__modes { grid-template-columns: 1fr 1fr; gap: var(--space-2); }
-.is-portrait .mode-tile { min-height: 64px; padding: 10px 16px; }
-.is-portrait .mode-tile__text { padding-right: var(--space-8); }
-.is-portrait .mode-tile.is-selected { grid-column: 1 / -1; }
-.is-portrait .mode-tile.is-locked { min-height: 52px; padding: 8px 12px; grid-template-columns: minmax(0, 1fr) auto; }
-.is-portrait .mode-tile.is-locked .mode-tile__icon, .is-portrait .mode-tile.is-locked .mode-tile__sub { display: none; }
-.is-portrait .mode-tile.is-locked .mode-tile__text { padding-right: 0; }
+/* Three equal full-width rows whatever is selected, so the list never reflows when the mode changes.
+   Only the selected row is raised; the locked rows keep their reason line (Soon badge or "Not available yet"). */
+.is-portrait .setup__modes { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.is-portrait .mode-tile { grid-template-columns: 56px minmax(0, 1fr) auto; min-height: 60px; padding: 8px 16px; gap: var(--space-3); }
+.is-portrait .mode-tile:not(.is-selected):not(.is-locked) { box-shadow: inset 0 0 0 1px var(--line); }
+.is-portrait .mode-tile__icon { width: 56px; height: 40px; }
+.is-portrait .mode-tile__icon svg { width: 34px; height: 34px; }
+.is-portrait .mode-tile__icon--pair { width: 56px; }
+.is-portrait .mode-tile__icon--pair svg { width: 30px; height: 30px; }
+.is-portrait .mode-tile__icon--pair svg + svg { margin-left: -10px; margin-top: 8px; }
+.is-portrait .mode-tile__text { padding-right: 0; }
+.is-portrait .mode-tile__badge--on { top: 50%; transform: translateY(-50%); }
+.is-portrait .mode-tile.is-selected .mode-tile__text { padding-right: var(--space-8); }
+.is-portrait .mode-tile.is-locked { padding: 8px 16px; }
 .is-portrait .mode-tile.is-locked .mode-tile__badge { position: static; }
-.is-portrait .mode-tile.is-locked .mode-tile__name { font-size: 1.02rem; }
 .is-portrait .setup__seg > button { min-height: 52px; padding: 6px 4px; }
 .is-portrait .setup__seg--rules > button { min-height: 44px; }
 .is-portrait .setup__seg-main { font-size: .95rem; }

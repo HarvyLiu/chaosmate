@@ -54,6 +54,8 @@ a { color: var(--gold); }
   user-select: none;
   transition: transform var(--dur-hover) var(--ease-inplace);
 }
+/* `hidden` must win over the .btn display above and over any later rule such as `.mo-view--pass .btn`. */
+.btn[hidden] { display: none !important; }
 .btn::before, .btn::after {
   content: "";
   position: absolute; inset: 0;

@@ -17,6 +17,9 @@
 // swallowed while the curtain or duel is up.
 // Privacy: nothing here renders a card face; the curtain shows only card backs, the public move
 // summary (the played card's name is public) and the die. The first duel pick is never written to the DOM.
+// Online (CM.match.seat set): no curtain; the non-chooser sees the sealed view as "Waiting for <seat>"; game over offers
+// Rematch (CM.online.ready) and Leave room; the menu has Resign / Leave match and no pause; a lost link for over 3 s
+// opens a non-dismissible Reconnecting dialog, a closed room a dialog with the reason copy.
 // Motion: curtain rise/fall are CSS transform transitions (moments.css); everything else is WAAPI on
 // transform/opacity and is skipped (or opacity-only) under CM.motion.reduced().
 (function () {
@@ -34,6 +37,8 @@
   const timers = new Set();
   let curtain = null, duel = null, banner = null, promo = null, dlg = null;
   let queue = [];
+  let onlineActive = false, leaving = false, recon = null, reconTimer = 0;
+  const online = () => !!CM.match.seat;
 
   const reduced = () => CM.motion.reduced();
   const ease = () => CM.motion.ease;
@@ -342,7 +347,7 @@
     const gestureButtons = GESTURES.map((g, i) => {
       const b = button('mo-gesture', null, () => {
         if (!duel || duel.stage !== 'choose' || locked(duel)) return;
-        CM.session.duelChoose(i, duel.seat);
+        CM.session.duelChoose(i, CM.match.seat || duel.seat);
       });
       b.dataset.g = i;
       b.innerHTML = `<span class="mo-gesture__face">${svg(GESTURES[i].icon, 'mo-gesture__icon')}<span class="mo-gesture__name">${g.name}</span><span class="mo-gesture__rule">${g.rule}</span></span>`;
@@ -354,13 +359,14 @@
     const pass = h('div', 'mo-view mo-view--pass');
     const passTitle = h('p', 'mo-view__title');
     const passGo = button('btn btn--primary btn--large', '', () => { if (duel && duel.stage === 'sealed' && !locked(duel)) showChoose(); });
-    pass.append(h('p', 'mo-kicker', 'Choice sealed'), passTitle, h('p', 'mo-view__hint', 'Hand over the device. The first choice stays hidden.'), passGo);
+    const passKicker = h('p', 'mo-kicker', 'Choice sealed'), passHint = h('p', 'mo-view__hint', 'Hand over the device. The first choice stays hidden.');
+    pass.append(passKicker, passTitle, passHint, passGo);
     const result = h('div', 'mo-view mo-view--result');
     const line = h('p', 'mo-view__title mo-result__line');
     const sub = h('p', 'mo-view__hint');
     const next = button('btn btn--primary btn--large', '', () => {
       if (!duel || locked(duel)) return;
-      if (duel.stage === 'round') showChoose();
+      if (duel.stage === 'round') { if (online() && duel.d.seat !== CM.match.seat) showWaiting(duel.d.seat, false); else showChoose(); }
       else if (duel.stage === 'done' && duel.pending) finishDuel();
     });
     result.append(line, sub, next);
@@ -368,7 +374,7 @@
     const handle = openDialog({title: 'Trial by Combat', body, actions: [], dismissible: false, className: 'mo-duel'});
     const t = handle.element.querySelector('.cm-dialog__title');
     if (t) t.classList.add('visually-hidden');
-    const D = duel = {handle, stage: '', seat: d.seat, d, A, B, round, prompt, gestureButtons, passTitle, passGo, line, sub, next, views: {choose, pass, result}, arena, lockUntil: 0, pending: null};
+    const D = duel = {handle, stage: '', seat: d.seat, d, A, B, round, prompt, gestureButtons, passTitle, passGo, passKicker, passHint, line, sub, next, views: {choose, pass, result}, arena, lockUntil: 0, pending: null};
     body.addEventListener('keydown', onRepeat, true);
     later(() => { if (duel === D) cover('duel', true); }, (reduced() ? CM.motion.dur.fade : CM.motion.dur.screen) + 60);
     setPips(A, d.h[0], d.h[0]);
@@ -389,6 +395,17 @@
     showView('choose');
     if (!reduced()) D.views.choose.animate([{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}], {duration: 240, easing: ease().enter});
     D.gestureButtons[0].focus({preventScroll: true});
+  }
+  // Online: the other seat is choosing. `sealed` means our own pick is in and stays hidden.
+  function showWaiting(seat, sealed) {
+    const D = duel;
+    D.stage = 'waiting';
+    D.round.textContent = `Round ${D.d.round}`;
+    D.passKicker.textContent = sealed ? 'Choice sealed' : 'Choice pending';
+    D.passTitle.textContent = `Waiting for ${seat}`;
+    D.passHint.textContent = sealed ? 'Your choice stays hidden until both fighters have chosen.' : `${seat} is choosing in secret.`;
+    D.passGo.hidden = true;
+    showView('pass');
   }
   function roundLine(a, b, d) {
     const A = GESTURES[a].name, B = GESTURES[b].name;
@@ -411,8 +428,15 @@
     if (!duel) openDuel(d);
     const D = duel;
     D.d = d; D.seat = d.seat;
+    if (online() && (d.stage === 'choose' || d.stage === 'sealed')) {
+      if (d.seat === CM.match.seat) showChoose(); else showWaiting(d.seat, d.stage === 'sealed');
+      return;
+    }
     if (d.stage === 'choose') { showChoose(); return; }
     if (d.stage === 'sealed') {
+      D.passKicker.textContent = 'Choice sealed';
+      D.passHint.textContent = 'Hand over the device. The first choice stays hidden.';
+      D.passGo.hidden = false;
       D.stage = 'sealed';
       D.passTitle.textContent = `Pass to ${d.seat}`;
       D.passGo.textContent = `I'm ${d.seat} — choose`;
@@ -429,13 +453,15 @@
     if (d.stage === 'round') {
       D.line.textContent = roundLine(a, b, d);
       D.sub.textContent = `Stamina ${d.h[0]} – ${d.h[1]}. ${d.seat} chooses first next round.`;
-      D.next.textContent = `Round ${d.round}: pass to ${d.seat}`;
+      D.next.textContent = online() ? `Round ${d.round}` : `Round ${d.round}: pass to ${d.seat}`;
     } else {
       D.line.textContent = d.outcome === 'capture won'
         ? `${d.attacker} wins the duel and takes ${square(d.to)}.`
         : `${d.defender} holds ${square(d.to)}. The attacker falls.`;
       D.sub.textContent = roundLine(a, b, d);
       setContinue(D);
+      // Online the clock runs on, so the result does not wait for a tap forever.
+      if (online()) later(() => { if (duel === D && D.stage === 'done') finishDuel(); }, 6000);
       D.A.el.classList.toggle('is-down', d.outcome === 'defended');
       D.B.el.classList.toggle('is-down', d.outcome !== 'defended');
     }
@@ -444,18 +470,20 @@
   }
   // After the result the duel stays up until the move has settled ('handoff' or 'over' arrived).
   function setContinue(D) {
-    const ready = !!D.pending;
+    const ready = !!D.pending || online();
     D.next.disabled = !ready;
     D.next.textContent = ready ? 'Continue' : 'Resolving\u2026';
     if (ready && (!document.activeElement || document.activeElement === document.body || D.handle.element.contains(document.activeElement))) D.next.focus({preventScroll: true});
   }
   function settleDuel(kind, d, g) {
+    if (online() && kind === 'handoff') return;
     duel.pending = {kind, d, g};
     if (duel.stage === 'done') setContinue(duel);
   }
   // Swap straight to the curtain (same dialog, already opaque) or to the game-over dialog.
   function finishDuel() {
     const D = duel, p = D && D.pending;
+    if (!p && D && online() && D.stage === 'done') { duel = null; cover('duel', false); D.handle.close(); flush(); return; }
     if (!p) return;
     duel = null;
     cover('duel', false);
@@ -550,7 +578,7 @@
     if (m) {
       const how = m[3].trim();
       const world = Object.keys(cards).find(id => cards[id][0] === 5 && cards[id][1] === how);
-      const detail = how === 'time' ? 'on time' : world ? cards[world][1] : how ? `by ${how}` : '';
+      const detail = how === 'time' ? 'on time' : how === 'abandoned' ? 'by abandonment' : world ? cards[world][1] : how ? `by ${how}` : '';
       return {headline: `${m[1]} wins`, detail, army: m[2] && m[2] !== m[1] ? m[2] : null};
     }
     if (/^Draw/.test(r)) { const how = (r.split('\u00b7')[1] || '').trim(); return {headline: 'Draw', detail: how ? `by ${how}` : '', army: null}; }
@@ -575,6 +603,7 @@
       scores.append(tile);
     }
     body.append(scores);
+    if (online()) { showOverOnline(v, body); return; }
     const handle = openDialog({title: v.headline, body, dismissible: false, className: 'mo-over-dialog', actions: [
       {label: 'Title', kind: 'quiet', onClick: () => { CM.session.quit(); CM.shell.go('title'); }},
       {label: 'Rematch', kind: 'primary', onClick: ev => {
@@ -592,6 +621,76 @@
     if (title && how) how.before(title);
   }
 
+  function showOverOnline(v, body) {
+    const wait = h('p', 'mo-over__wait');
+    wait.setAttribute('role', 'status');
+    body.append(wait);
+    const handle = openDialog({title: v.headline, body, dismissible: false, className: 'mo-over-dialog', actions: [
+      {label: 'Leave room', kind: 'quiet', onClick: () => { leaveRoom(); }},
+      {label: 'Rematch', kind: 'primary', onClick: ev => {
+        const btn = ev.currentTarget;
+        if (btn.disabled) return false;
+        const next = enemy(CM.match.seat); // colours swap for the next match
+        if (!CM.decks.ready(next) || !CM.online.ready(CM.decks.get(next))) {
+          CM.shell.toast('Both decks need to be full for a rematch. Open Collection from the title screen.');
+          return false;
+        }
+        btn.disabled = true;
+        wait.textContent = 'Waiting for your friend';
+        return false;
+      }}
+    ]});
+    const title = handle.element.querySelector('.cm-dialog__title');
+    const how = body.querySelector('.mo-over__how');
+    if (title && how) how.before(title);
+  }
+
+  // ---------------------------------------------------------------- online: leaving, connection states
+  function leaveRoom() {
+    leaving = true; onlineActive = false;
+    clearTimeout(reconTimer); reconTimer = 0;
+    CM.online.leave();
+    CM.session.quit();
+    CM.shell.go('title');
+  }
+  const REASONS = {
+    expired: 'This room has expired.', abandoned: 'Your friend left the room.', left: 'You left the room.',
+    gone: 'This room is gone.', replaced: 'Another tab took your seat.', server: 'The connection to the server was lost.'
+  };
+  function reasonCopy(code) {
+    const copy = CM.screens && CM.screens.online && CM.screens.online.copy;
+    return (copy && code && copy(code)) || REASONS[code] || 'The room has closed.';
+  }
+  function closeRecon() {
+    clearTimeout(reconTimer); reconTimer = 0;
+    const r = recon; recon = null;
+    if (r) r.close();
+  }
+  function onNet(d) {
+    if (!onlineActive || leaving) return;
+    if (d.state === 'reconnecting') {
+      if (reconTimer || recon) return;
+      reconTimer = setTimeout(() => {
+        reconTimer = 0;
+        if (!onlineActive) return;
+        const body = h('p', 'mo-confirm', 'Trying to get back into the match. Your clock keeps running.');
+        const handle = recon = openDialog({title: 'Reconnecting', body, dismissible: false, className: 'mo-reconnect-dialog', actions: [
+          {label: 'Leave match', kind: 'danger', onClick: () => { leaveRoom(); }}
+        ]});
+        handle.closed.then(() => { if (recon === handle) recon = null; });
+      }, 3000);
+    } else if (d.state === 'playing' || d.state === 'lobby') {
+      closeRecon();
+    } else if (d.state === 'closed') {
+      closeRecon();
+      onlineActive = false;
+      const code = d.reason || (d.error && d.error.code) || null;
+      openDialog({title: 'Room closed', body: h('p', 'mo-confirm', reasonCopy(code)), dismissible: false, className: 'mo-closed-dialog', actions: [
+        {label: 'Title', kind: 'primary', onClick: () => { CM.session.quit(); CM.shell.go('title'); }}
+      ]});
+    }
+  }
+
   // ---------------------------------------------------------------- pause menu and how to play
   function confirm(title, text, label, act) {
     openDialog({title, body: `<p class="mo-confirm">${CM.esc(text)}</p>`, dismissible: true, actions: [
@@ -602,6 +701,7 @@
   function pause() {
     const M = CM.match;
     const body = h('div', 'mo-menu');
+    if (online()) return onlineMenu();
     const live = M.phase === 'play' || M.phase === 'promote';
     if (live) body.append(h('p', 'mo-menu__note', `${CM.session.activeSeat()} to move. The clock keeps running.`));
     const resume = button('btn btn--primary btn--large mo-menu__btn', 'Resume', () => dlg && dlg.close());
@@ -622,6 +722,32 @@
       confirm('Quit to title?', 'This match ends without a result.', 'Quit', () => { CM.session.quit(); CM.shell.go('title'); });
     });
     body.append(resign, quit);
+    return openDialog({title: 'Menu', body, actions: [], dismissible: true, className: 'mo-menu-dialog'});
+  }
+  function onlineMenu() {
+    const M = CM.match;
+    const body = h('div', 'mo-menu');
+    const live = M.phase !== 'over' && M.phase !== 'idle';
+    body.append(h('p', 'mo-menu__note', 'Playing online. Clocks keep running.'));
+    body.append(button('btn btn--primary btn--large mo-menu__btn', 'Resume', () => dlg && dlg.close()));
+    body.append(button('btn btn--quiet mo-menu__btn', 'How to play', () => howToPlay({back: pause})));
+    if (CM.shell.fullscreen.supported()) {
+      const fs = button('btn btn--quiet mo-menu__btn', CM.shell.fullscreen.active() ? 'Exit fullscreen' : 'Fullscreen');
+      fs.dataset.fullscreen = '';
+      fs.setAttribute('aria-pressed', String(CM.shell.fullscreen.active()));
+      body.append(fs);
+    }
+    const resign = button('btn btn--quiet mo-menu__btn mo-menu__btn--danger', 'Resign', () => {
+      confirm('Resign this game?', `You concede and ${enemy(M.seat)} wins.`, 'Resign', () => { CM.session.resign(); });
+    });
+    resign.disabled = !live;
+    const leave = button('btn btn--quiet mo-menu__btn', live ? 'Leave match' : 'Leave room', () => {
+      if (!live) { leaveRoom(); return; }
+      confirm('Leave this match?', 'Leaving counts as resignation, and you leave the room.', 'Leave match', leaveRoom);
+    });
+    body.append(resign, leave);
+    const rtt = CM.online.state().rtt;
+    if (Number.isFinite(rtt)) body.append(h('p', 'mo-menu__rtt', `Connection ${Math.round(rtt)} ms`));
     return openDialog({title: 'Menu', body, actions: [], dismissible: true, className: 'mo-menu-dialog'});
   }
   const HOW = [
@@ -663,6 +789,7 @@
   }
   const handlers = {
     handoff(d) {
+      if (online()) return;
       const g = gen;
       if (banner && !banner.sweeping) endBanner();
       if (duel) { settleDuel('handoff', d, g); return; }
@@ -677,11 +804,14 @@
     over(d) {
       closePromo(false);
       const g = gen;
+      // Online a resignation can end the match mid-duel: nothing to wait for, drop the duel.
+      if (duel && online() && duel.stage !== 'done') { const D = duel; duel = null; cover('duel', false); D.handle.close(); }
       if (duel) { settleDuel('over', d, g); return; }
       later(() => whenFree(() => showOver(d, g)), reduced() ? 0 : 420);
     },
-    start: reset,
-    quit: reset
+    start(d) { reset(); leaving = false; onlineActive = !!(d && d.online); },
+    quit() { reset(); onlineActive = false; leaving = false; closeRecon(); },
+    net: onNet
   };
   CM.layers.moments = {
     mount(el) {

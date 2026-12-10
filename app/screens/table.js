@@ -36,6 +36,9 @@
     return {headline: w ? `${w[1]} wins` : s.startsWith('Draw') ? 'Draw' : s, detail, army};
   }
   const reduced = () => CM.motion.reduced();
+  // Online (CM.match.seat set) only the seat on move gets highlights and drags.
+  const myTurn = () => !CM.match.seat || CM.session.activeSeat() === CM.match.seat;
+  const mmss = ms => { const v = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
   const running = () => CM.match.phase === 'play' || CM.match.phase === 'promote';
 
   const TEMPLATE = `
@@ -252,7 +255,7 @@
       const kingAt = s.b.indexOf(s.turn === 'White' ? 'K' : 'k');
       const check = kingAt >= 0 && threat(s, kingAt, s.turn);
       st.squares.forEach((b, i) => {
-        const p = s.b[i], target = all.includes(i), movable = CM.session.movable(i);
+        const p = s.b[i], target = all.includes(i), movable = myTurn() && CM.session.movable(i);
         const t = b.classList;
         t.toggle('is-last', !!lm && (i === lm.from || i === lm.to));
         t.toggle('is-sel', i === sel);
@@ -269,6 +272,7 @@
       st.pieces.forEach((node, i) => { if (node) node.classList.toggle('is-sel', i === sel); });
       el.table.classList.toggle('is-play', M.phase === 'play');
       el.table.classList.toggle('is-over', M.phase === 'over');
+      el.table.classList.toggle('is-waiting', !!M.seat && M.phase === 'resolving');
       hoverAt(st.hover);
     }
     function hoverAt(i) {
@@ -300,7 +304,8 @@
           B.disc.innerHTML = chessman(seat === 'White' ? 'K' : 'k');
         }
         const army = M.s ? CM.session.armyOf(seat) : seat;
-        const armyTxt = army && army !== seat ? `commands ${army} army` : '';
+        let armyTxt = army && army !== seat ? `commands ${army} army` : '';
+        if (pos === 'top' && st.grace) armyTxt = `Reconnecting ${mmss(st.grace - Date.now())}`;
         if (B.army.textContent !== armyTxt) B.army.textContent = armyTxt;
         B.bar.classList.toggle('is-swapped', !!armyTxt);
         const pts = M.scores[seat] || 0;
@@ -392,13 +397,16 @@
     function status() {
       let t = '';
       if (M.phase === 'over') { const r = describe(M.result); t = `${r.headline}${r.detail ? ', ' + r.detail : ''}.`; }
+      else if (M.seat && M.phase === 'resolving') t = 'Waiting for the server.';
       else if (M.s && M.phase === 'play') t = `${CM.session.activeSeat()} to move with the ${M.s.turn} army.`;
       if (el.status.textContent !== t) el.status.textContent = t;
     }
     // Orientation follows the active army; only changes when hidden (handoff) or on start.
     function adoptView() {
       if (!M.s) return;
-      const army = M.s.turn, seat = CM.session.activeSeat() || army;
+      // Online the board is fixed to the own seat's army; Pass & Play follows the active army.
+      const own = M.seat && CM.session.armyOf(M.seat);
+      const army = own || M.s.turn, seat = own ? M.seat : CM.session.activeSeat() || army;
       const changed = army !== st.view.army;
       st.view = {army, seat};
       if (changed) {
@@ -442,7 +450,7 @@
       setRoving(fromCell(nr, nc), true);
     });
     el.board.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || M.phase !== 'play' || st.drag) return;
+      if (e.button !== 0 || M.phase !== 'play' || st.drag || !myTurn()) return;
       const i = sqOf(e.target);
       if (i < 0 || !st.pieces[i] || !CM.session.movable(i)) return;
       st.drag = {from: i, x: e.clientX, y: e.clientY, id: e.pointerId, on: false};
@@ -504,7 +512,7 @@
       CM.shell.dialog({title: 'Paused', dismissible: true, actions: [
         {label: 'Resume', kind: 'primary'},
         {label: 'Resign', kind: 'danger', onClick: () => { CM.session.resign(); }},
-        {label: 'Quit to title', kind: 'quiet', onClick: () => { CM.session.quit(); CM.shell.go('title'); }}
+        {label: 'Quit to title', kind: 'quiet', onClick: () => { if (M.seat && CM.online) CM.online.leave(); CM.session.quit(); CM.shell.go('title'); }}
       ]});
     });
 
@@ -556,6 +564,23 @@
       adoptView(); reconcile(null, false); paint(); objective(true); status();
       showPlayed(true);
     });
+    // Online: the opponent's reconnect countdown rides in the opponent bar's second line.
+    function graceTick() {
+      const o = CM.online && CM.online.state ? CM.online.state() : null, lob = o && o.lobby, mine = M.seat;
+      const other = mine ? (mine === 'White' ? 'Black' : 'White') : null;
+      const g = other && lob && lob.seats && lob.seats[other] && lob.seats[other].connected === false && o.state !== 'closed' ? lob.seats[other].graceUntil : null;
+      const next = g && g > Date.now() ? g : 0;
+      if (next !== st.grace) { st.grace = next; bars(); }
+      else if (next) bars();
+    }
+    on('net', d => {
+      graceTick();
+      if (d && d.error && M.seat && d.state !== 'closed') { // a closed room gets moments' own dialog
+        const copy = CM.screens && CM.screens.online && CM.screens.online.copy;
+        CM.shell.toast((copy && copy(d.error.code)) || d.error.message || 'Connection problem');
+      }
+    });
+    st.graceTimer = setInterval(() => { if (st.grace) graceTick(); }, 1000);
     on('over', () => {
       paint(); bars(); objective(true); status();
       showPlayed(true);
@@ -572,7 +597,7 @@
       format(); objective(false); movesList(); paint(); status();
       if (M.phase === 'play' || M.phase === 'over') { if (M.lastMove && M.lastMove.card) { st.playedId = M.lastMove.card; showPlayed(false); } }
     }
-    st.cleanup = clearTimers;
+    st.cleanup = () => { clearTimers(); clearInterval(st.graceTimer); };
     if (document.documentElement.classList.contains('is-portrait') && matchMedia('(pointer: coarse)').matches && !rotateHinted) {
       rotateHinted = true;
       later(() => CM.shell.toast('Rotate for a bigger table'), 600);

@@ -250,6 +250,47 @@ async function interactions() {
   });
 }
 
+// M2 B2: Online tile, no-server lock, Return-to-room item (screenshots: setup online, title return).
+async function onlineSetup() {
+  const mshots = path.join(process.env.TEMP || os.tmpdir(), 'opencode', 'm2');
+  require('node:fs').mkdirSync(mshots, {recursive: true});
+  await cdp.run(url, {width: 390, height: 844, touch: true, colorScheme: 'dark'}, async page => {
+    await settled(page, 'title');
+    ok(await page.eval('document.querySelector("[data-return]") === null'), 'no Return item without a stored room');
+    await page.eval('CM.shell.go("setup")'); await settled(page, 'setup');
+    ok(await page.eval('!document.querySelector("[data-mode=online]").disabled && !document.querySelector("[data-mode=online]").classList.contains("is-locked")'), 'Online tile unlocked with a server');
+    await page.click('[data-mode="online"]');
+    ok(await page.eval('document.querySelector("[data-mode=online]").getAttribute("aria-pressed") === "true" && document.querySelector("[data-mode=pass]").getAttribute("aria-pressed") === "false"'), 'Online selectable');
+    ok(await page.eval('document.querySelector("[data-start]").textContent === "Create room" && !document.querySelector("[data-join]").hidden && document.querySelector(".deck-slot[data-seat=Black]").hidden'), 'Create room, Join and one deck slot');
+    await page.screenshot(path.join(mshots, 'b2-setup-online-390-dark.png'));
+    await page.eval('CM.decks.remove("White", CM.decks.get("White")[0])');
+    ok(await page.eval('document.querySelector("[data-start]").disabled && /Your deck/.test(document.querySelector("[data-reason]").textContent)'), 'Create room disabled with a reason when the deck is short');
+    await page.eval('CM.decks.reset("White")');
+    await page.click('[data-mode="pass"]');
+    ok(await page.eval('document.querySelector("[data-start]").textContent === "Start match" && document.querySelector("[data-join]").hidden && !document.querySelector(".deck-slot[data-seat=Black]").hidden'), 'Pass & Play restored');
+    ok(problems(page).length === 0, 'online setup page errors: ' + problems(page).join('\n'));
+  });
+  await cdp.run(url, {width: 1366, height: 768}, async page => { // no room server configured: Online stays locked
+    await page.eval('CM.config.server = () => null; CM.shell.go("setup")'); await settled(page, 'setup');
+    ok(await page.eval('document.querySelector("[data-mode=online]").disabled && /Not available yet/.test(document.querySelector("[data-online-sub]").textContent)'), 'no server: Online locked, "Not available yet"');
+    await page.eval('document.querySelector("[data-mode=online]").click()');
+    ok(await page.eval('document.querySelector("[data-start]").textContent === "Start match" && document.querySelector("[data-join]").hidden'), 'no server: Join unreachable');
+    await page.click('[data-start]'); await settled(page, 'table');
+    ok(await page.eval('CM.match.phase === "play"'), 'no server: Pass & Play still starts');
+  });
+  await cdp.run(url, {width: 390, height: 844, touch: true, colorScheme: 'dark'}, async page => { // stored room -> Return item
+    await page.eval('localStorage.setItem("cm.online", JSON.stringify({server: CM.config.server(), code: "KXRT", seat: "White", token: "t", at: Date.now()}))');
+    await page.eval('location.reload()'); await page.waitFor('document.querySelector(".title")', 5000);
+    await settled(page, 'title');
+    ok(await page.eval('(document.querySelector("[data-return]") || {}).textContent === "Return to room KXRT"'), 'Return to room KXRT shown');
+    await page.wait(700);
+    await page.screenshot(path.join(mshots, 'b2-title-return-390-dark.png'));
+    await page.eval('CM.bus.emit("net", {state: "closed", code: "KXRT", error: {code: "bad_token", message: "x"}})');
+    ok(await page.eval('document.querySelector("[data-return]") === null'), 'Return item disappears when the room is gone');
+    await page.eval('localStorage.removeItem("cm.online")');
+  });
+}
+
 async function reduced() {
   await cdp.run(url, {width: 1366, height: 768, reducedMotion: true}, async page => {
     await settled(page, 'title');
@@ -272,6 +313,7 @@ async function reduced() {
 (async () => {
   await sizes();
   await interactions();
+  await onlineSetup();
   await reduced();
   console.log(`PASS title ${passed} checks${notes.length ? ' (' + notes.join(', ') + ')' : ''}; screenshots in ${shots}`);
 })().catch(e => { console.error('FAIL title after ' + passed + ' checks: ' + e.message); process.exit(1); });

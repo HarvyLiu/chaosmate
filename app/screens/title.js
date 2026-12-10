@@ -67,7 +67,7 @@
         '</div>' +
       '</div>' +
       `<button type="button" class="btn btn--quiet btn--icon title__fs" data-fullscreen aria-label="Fullscreen" aria-pressed="false">${FS_ICON}</button>` +
-      '<p class="title__version">Local playtest \u00b7 Online and solo coming</p>';
+      '<p class="title__version">Local playtest \u00b7 Solo coming</p>';
     return el;
   }
 
@@ -98,12 +98,38 @@
       root.append(el);
       const on = (target, type, fn) => { target.addEventListener(type, fn); cleanup.push(() => target.removeEventListener(type, fn)); };
 
-      const menu = [...el.querySelectorAll('.title__menu > button')];
+      const nav = el.querySelector('.title__menu');
+      let menu = [...nav.querySelectorAll(':scope > button')];
       menu.forEach(b => {
         if (b.dataset.go) on(b, 'click', () => CM.shell.go(b.dataset.go, {back: 'title'}));
       });
+      // Return to an online room (design section 4): only while a fresh stored room exists; a failed resume removes it.
+      let ret = null;
+      const dropReturn = () => {
+        if (!ret) return;
+        const was = document.activeElement === ret;
+        ret.remove(); ret = null;
+        menu = [...nav.querySelectorAll(':scope > button')];
+        if (was) menu[0].focus({preventScroll: true});
+        rest();
+      };
+      const stored = CM.online && CM.online.stored();
+      if (stored) {
+        ret = document.createElement('button');
+        ret.type = 'button';
+        ret.className = 'btn btn--quiet title__item';
+        ret.dataset.return = '';
+        ret.textContent = 'Return to room ' + stored.code;
+        nav.insertBefore(ret, el.querySelector('[data-howto]'));
+        menu = [...nav.querySelectorAll(':scope > button')];
+        on(ret, 'click', () => {
+          if (!CM.online.resume()) { dropReturn(); return; }
+          CM.shell.go('online', {mode: 'lobby'});
+        });
+        cleanup.push(CM.bus.on('net', n => { if (n && n.state === 'closed' && (n.error || n.reason) && ret && CM.shell.current() === 'title') dropReturn(); }));
+      }
       on(el.querySelector('[data-howto]'), 'click', howToPlay);
-      on(el.querySelector('.title__menu'), 'keydown', e => {
+      on(nav, 'keydown', e => {
         const i = menu.indexOf(document.activeElement);
         if (i < 0) return;
         let n = -1;
@@ -133,7 +159,7 @@
         on(b, 'pointerenter', () => mark(b));
         on(b, 'focus', () => mark(b));
       });
-      on(el.querySelector('.title__menu'), 'pointerleave', rest);
+      on(nav, 'pointerleave', rest);
       on(window, 'resize', () => { markerShown = false; rest(); });
 
       // Ambient loop (card bob) pause while the tab is hidden.

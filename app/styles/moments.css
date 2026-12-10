@@ -382,3 +382,14 @@
 @media (hover: hover) and (pointer: fine) {
   .mo-gesture:hover .mo-gesture__face, .mo-promo__piece:hover .chessman { transition: transform var(--dur-lift) var(--ease-lift); }
 }
+
+/* a primary button that is waiting (online Rematch): quiet face, full-opacity cream label */
+.mo-over-dialog .btn--primary:disabled { opacity: 1; color: var(--cream-0); }
+.mo-over-dialog .btn--primary:disabled::after { background: var(--felt-3); box-shadow: inset 0 0 0 1px rgba(251, 241, 217, .22); }
+.mo-over-dialog .btn--primary:disabled::before { background: var(--felt-0); }
+@media (prefers-reduced-motion: no-preference) {
+  .mo-reconnect-dialog .cm-dialog__title { animation: mo-recon-pulse 1.8s ease-in-out infinite; }
+}
+@keyframes mo-recon-pulse { 50% { opacity: .55; } }
+.mo-over__wait { color: var(--cream-2); font-size: .95rem; min-height: 1.4em; margin: var(--space-2) 0 0; }
+.mo-menu__rtt { grid-column: 1 / -1; text-align: center; color: var(--cream-2); font-size: .8rem; margin: 0; }

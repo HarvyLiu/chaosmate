@@ -229,6 +229,8 @@
 .sq--dark { background: var(--board-dark); }
 .sq:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; z-index: 1; }
 .tbl.is-play .sq.is-movable, .tbl.is-play .sq.is-target { cursor: pointer; }
+/* Online: a sent move waits for the server; the board shows no optimistic change. */
+.tbl.is-waiting .board { cursor: progress; }
 .sq::before, .sq::after { content: ""; position: absolute; pointer-events: none; opacity: 0; }
 .sq::after { transform: scale(.5); }
 .sq.is-dot::after, .sq.is-cap::after { transform: none; }
