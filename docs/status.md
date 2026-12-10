@@ -98,6 +98,9 @@ Local only (`wrangler dev` 4.172.1, workerd 1.20261207.1, Node 26.15.0, Windows 
 - Smoke: no Origin gives 403; an unknown code gives 404 `not_found`. A Rapid game from local pages (Origin http://127.0.0.1) against production: create, join, ready, 19 plies, a fool's-mate pattern with 9 cards in White's hand (a card escaped, so play went on, as `ending()` would say).
 - **R1 production evidence** (`wrangler tail --format json`, `cpuTime` per invocation): WebSocket messages max 4 ms (median 1, n=26), alarms including end-check chunks max 2 ms (n=5), POST create max 6 ms, join max 3 ms, RPCs max 1 ms. All under the 10 ms Free limit; no `exceededCpu` outcome. `performance.now()` does not advance during computation in production (the CMTIME log reads 0), so tail's `cpuTime` is the measure. Not measured in production: a mate against a full 18-card hand (needs the TEST_HOOKS seed, off in production).
 
+## Playtest 2 (2026-12-11, automated, both seats)
+- Report: `docs/review/playtest-2.md` (findings only, nothing fixed). All 27 cards and every result type reached in Pass & Play, local online and one production game. Top items: Cold Feet / Broken Compass promote a pawn on its own back rank (high), a hovered hand card swallows clicks on the nearest two ranks, and online Continue after a non-final duel does nothing for 6 s.
+
 ## Open / next
 - Portrait (390×844) still has empty space between the bottom bar and the hand; landscape is the recommended phone layout.
 - Not tested: real iOS/Android devices, Safari, Firefox, screen readers.
