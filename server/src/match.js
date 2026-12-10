@@ -22,18 +22,32 @@
 // unopened(room, {sid})                           -> {room, out: []}  a socket closed before `hello`
 // dropped(room, {seat, now})                      -> {room, out}  the seat's LAST socket closed (or the
 //     DO's liveness check closed it). Starts grace in a live match; pauses grace while both are gone.
-// intent(room, {seat, msg, now, random})          -> {room, out}  msg already validated by
+// intent(room, {seat, msg, now, random, chunk})   -> {room, out}  msg already validated by
 //     protocol.parseFrame: t in ready | move | duel | resign | leave. Unknown t -> error bad_request.
 //     `hello` and `debug` frames are the DO's: debug seed = the DO's own seeded `random`, debug
-//     shift/clocks = debugShift/debugClocks below.
-// alarm(room, {now, random})                      -> {room, out}  idempotent; recomputes from stored
+//     shift/clocks = debugShift/debugClocks below. `chunk` (default CHUNK; TEST_HOOKS may override,
+//     Infinity = one unchunked end check) sizes the chunked end check below.
+// alarm(room, {now, random, chunk})               -> {room, out}  idempotent; recomputes from stored
 //     times (flag-fall, grace expiry, hello deadlines, expiry, liveness tick). Every other entry
 //     point runs the same due-time processing first, so a late alarm never changes an outcome.
+//     While an end check is pending it first checks the next CHUNK cards (see "End check").
 // nextAlarm(room)                                 -> epoch ms | null  set the DO alarm to this after
 //     every change: earliest of flag time, graceUntil, expiresAt / 4 h cap (outside playing),
-//     hello deadlines, and the 30 s liveness tick (`room.liveAt`) while playing. When the alarm
+//     hello deadlines, the 30 s liveness tick (`room.liveAt`) while playing, and `pending.at`
+//     (already past, so the alarm fires at once) while an end check is pending. When the alarm
 //     fires the DO runs its socket liveness check (auto-response timestamps > 45 s -> close socket,
 //     then dropped()) before calling alarm().
+//
+// End check (design R1: every invocation stays under the Workers Free CPU limit). ending(s, hand)
+// is '' iff no world win fired and some card in {null} + hand has a legal move; otherwise it returns
+// the same string whatever the hand. So commit calls ending(s, first CHUNK distinct playable cards of
+// the next seat); a world win or '' is final at once. A mate/stalemate with cards left is stored as
+// room.pending = {cards, result, next, at, clocks, deferred} and each alarm checks the next CHUNK
+// cards: any '' clears it (the game goes on), all non-empty ends the match with the stored result,
+// clocks as of commit, as an `update [over]` with v+1. While pending, only a move that would be
+// accepted acts at once (it proves an escape); every other intent waits in `deferred` ({seat, msg, at};
+// 8 per seat, more get bad_request at once) and is replayed in order once the check resolves (see
+// resolve()); flag-fall and grace expiry wait too. game.js stays the only judge.
 // seatOf(room, hash)                              -> 'White' | 'Black' | null. Seats SWAP on rematch
 //     (D10), so keep the token hash (not the seat) in the socket attachment and map it here.
 // welcome(room, seat, now)                        -> the `welcome` message object
@@ -53,6 +67,7 @@
 //   {code, created, settings: {format, preset, worlds}, v, state: 'waiting'|'ready'|'playing'|'over',
 //    expiresAt, liveAt, matches, rematch: {White, Black}, sockets: {sid: helloDeadline},
 //    seats: {White: Seat, Black: Seat}, m: Match | null}
+//   (plus `pending` only while an end check is pending; see "End check")
 //   Seat = {hash, creator, connected, ready, deck, graceUntil, helloBy}
 //   Match = {s, hands, decks, scores, result, lastMove, fresh, fight, format, preset,
 //            phase: 'play'|'duel'|'over', clocks, running: seat|null, since}
@@ -78,6 +93,14 @@ export const TIMES = Object.freeze({
   cap: 4 * 3600000, live: 30000, settle: 260, settleCard: 480
 });
 export const SEATS = Object.freeze(['White', 'Black']);
+// Cards per end-check invocation (commit or alarm); each scans the null card plus at most CHUNK cards.
+// wrangler dev, 18-card mate, worst invocation vs unchunked in the same run: CHUNK 4 = 4 vs 11 ms
+// (0.36), CHUNK 3 = 3 vs 11 ms (0.27, two runs). See docs/status.md "R1".
+export const CHUNK = 3;
+const DEFER_MAX = 8; // intents kept per seat while an end check is pending; more are refused at once
+// A usable chunk size: a positive integer (fractions round down) or Infinity; anything else is CHUNK.
+const chunkOf = c => c === Infinity ? c : Math.max(1, Math.floor(c)) || CHUNK;
+const MATE = /\u00b7 (checkmate|stalemate)$/;
 const MATERIAL = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0};
 const STAMINA = {p: 2, n: 3, b: 3, r: 4, q: 5};
 const MESSAGES = {
@@ -137,6 +160,7 @@ export function nextAlarm(room) {
     const f = flagAt(room.m);
     if (f != null) times.push(f);
     if (room.liveAt != null) times.push(room.liveAt);
+    if (room.pending) times.push(room.pending.at);
   } else {
     if (room.expiresAt != null) times.push(room.expiresAt);
     times.push(room.created + TIMES.cap);
@@ -289,7 +313,7 @@ function due(input, now) {
       out.push(...lobbyOut(room));
     }
   }
-  if (room.state === 'playing') {
+  if (room.state === 'playing' && !room.pending) { // a pending end check resolves first
     const m = room.m, f = flagAt(m);
     const graced = SEATS.filter(seat => room.seats[seat].graceUntil != null && !room.seats[seat].connected)
       .sort((a, b) => room.seats[a].graceUntil - room.seats[b].graceUntil)[0];
@@ -312,26 +336,81 @@ function due(input, now) {
   return {room, out};
 }
 
-export function alarm(input, {now}) { return due(input, now); }
+export function alarm(input, {now, random, chunk: size = CHUNK}) {
+  if (!input || !input.pending) return due(input, now);
+  const chunk = chunkOf(size);
+  const room = clone(input), p = room.pending;
+  const verdict = ending(room.m.s, p.cards.slice(0, chunk));
+  p.cards = p.cards.slice(chunk);
+  let r = {room, out: []};
+  if (!verdict) r = resolve(room, true, now, random, chunk);
+  else if (!p.cards.length) r = resolve(room, false, now, random, chunk);
+  else p.at = now;
+  const after = due(r.room, now);
+  return {room: after.room, out: [...r.out, ...after.out]};
+}
+
+// Ends a pending end check: escaped = some card has a legal move (the game goes on); otherwise the
+// stored result ends the match with the clocks as of commit. Deferred intents then run in order, each
+// at its own arrival time when the game went on (so a resign before a flag still beats it), at
+// `now` after a result (which unchunked fell at commit, before all of them). A refusal is answered as of now.
+function resolve(input, escaped, now, random, chunk) {
+  let room = input;
+  const p = room.pending, m = room.m;
+  delete room.pending;
+  const out = [];
+  if (escaped) m.fresh[p.next] = false; // session.js reveal(), with no curtain online
+  else {
+    m.clocks = p.clocks;
+    room.v++;
+    out.push(...updates(room, [finish(room, p.result, now)], now));
+  }
+  let at = escaped ? -Infinity : now;
+  for (const d of p.deferred) {
+    if (!room) break;
+    at = Math.max(at, d.at);
+    const r = intent(room, {seat: d.seat, msg: d.msg, now: at, random, chunk});
+    room = r.room;
+    for (const o of r.out) out.push(room && o.msg && o.msg.t === 'welcome' ? {to: o.to, msg: welcome(room, o.to, now)} : o);
+  }
+  return {room, out};
+}
 
 // ---- intents ----
-export function intent(input, {seat, msg, now, random}) {
+export function intent(input, {seat, msg, now, random, chunk: size = CHUNK}) {
+  const chunk = chunkOf(size);
   const pre = due(input, now);
   const room = pre.room;
   if (!room) return pre;
   const wasPlaying = input.state === 'playing';
   if (wasPlaying && room.state !== 'playing') return pre; // the flag fell (or grace ran out) first
   if (!SEATS.includes(seat) || !msg || typeof msg !== 'object') return {room, out: pre.out};
+  if (room.pending) {
+    // Only a move that would be accepted acts now: it proves an escape. Anything else (resign,
+    // leave, a rejected move...) waits, so it can never beat a result session.js would have declared.
+    if (msg.t !== 'move' || moveError(room, seat, msg)) {
+      if (room.pending.deferred.filter(d => d.seat === seat).length >= DEFER_MAX) {
+        const f = fail(room, seat, 'bad_request', now);
+        return {room: f.room, out: [...pre.out, ...f.out]};
+      }
+      room.pending.deferred.push({seat, msg: clone(msg), at: now});
+      return {room, out: pre.out};
+    }
+    const r = resolve(room, true, now, random, chunk);
+    if (!r.room) return {room: r.room, out: [...pre.out, ...r.out]};
+    const again = intent(r.room, {seat, msg, now, random, chunk});
+    return {room: again.room, out: [...pre.out, ...r.out, ...again.out]};
+  }
   if (room.state === 'playing') charge(room.m, now);
-  const res = handle(room, seat, msg, now, random);
+  const res = handle(room, seat, msg, now, random, chunk);
   return {room: res.room, out: [...pre.out, ...res.out]};
 }
 
-function handle(room, seat, msg, now, random) {
+function handle(room, seat, msg, now, random, chunk) {
   switch (msg.t) {
     case 'ready': return ready(room, seat, msg.deck, now, random);
-    case 'move': return move(room, seat, msg, now, random);
-    case 'duel': return pick(room, seat, msg, now, random);
+    case 'move': return move(room, seat, msg, now, random, chunk);
+    case 'duel': return pick(room, seat, msg, now, random, chunk);
     case 'resign': return resign(room, seat, now);
     case 'leave': return leave(room, seat, now);
     default: return fail(room, seat, 'bad_request', now);
@@ -351,17 +430,26 @@ function ready(room, seat, deck, now, random) {
   return {room, out: [...lobbyOut(room), ...tryStart(room, now, random)]};
 }
 
-function move(room, seat, msg, now, random) {
-  if (room.state !== 'playing') return fail(room, seat, 'bad_request', now);
-  if (msg.v !== room.v) return fail(room, seat, 'stale', now);
+// The rejection code for a move intent, or null when it would be accepted. Changes nothing.
+function moveError(room, seat, msg) {
+  if (room.state !== 'playing') return 'bad_request';
+  if (msg.v !== room.v) return 'stale';
   const m = room.m, s = m.s;
-  if (m.phase !== 'play' || seat !== activeSeat(m)) return fail(room, seat, 'not_your_turn', now);
+  if (m.phase !== 'play' || seat !== activeSeat(m)) return 'not_your_turn';
   const {from, to} = msg, card = msg.card == null ? null : msg.card, promo = msg.promo == null ? null : msg.promo;
-  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from > 63 || to < 0 || to > 63) return fail(room, seat, 'bad_request', now);
-  if (card !== null && (!m.hands[seat].includes(card) || !playable(card, s))) return fail(room, seat, 'illegal', now);
-  if (!legal(s, from, card || undefined).includes(to)) return fail(room, seat, 'illegal', now);
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from > 63 || to < 0 || to > 63) return 'bad_request';
+  if (card !== null && (!m.hands[seat].includes(card) || !playable(card, s))) return 'illegal';
+  if (!legal(s, from, card || undefined).includes(to)) return 'illegal';
   const promoting = s.b[from].toLowerCase() === 'p' && (to < 8 || to > 55);
-  if (promoting ? !['q', 'r', 'b', 'n'].includes(promo) : promo !== null) return fail(room, seat, 'illegal', now);
+  if (promoting ? !['q', 'r', 'b', 'n'].includes(promo) : promo !== null) return 'illegal';
+  return null;
+}
+
+function move(room, seat, msg, now, random, chunk) {
+  const err = moveError(room, seat, msg);
+  if (err) return fail(room, seat, err, now);
+  const m = room.m, s = m.s;
+  const {from, to} = msg, card = msg.card == null ? null : msg.card, promo = msg.promo == null ? null : msg.promo;
   room.v++;
   // session.js attempt(): a contested capture opens a duel; the attacker's clock keeps running.
   if (contested({...s, mode: s.mode || (card === 'duel' ? 'duel' : null)}, from, to)) {
@@ -375,7 +463,7 @@ function move(room, seat, msg, now, random) {
     };
     return {room, out: updates(room, [{name: 'duel', detail: duelDetail(m.fight, 'choose')}], now)};
   }
-  return {room, out: commit(room, from, to, promo, card, undefined, now, random)};
+  return {room, out: commit(room, from, to, promo, card, undefined, now, random, [], chunk)};
 }
 
 function duelDetail(f, stage, extra) {
@@ -384,7 +472,7 @@ function duelDetail(f, stage, extra) {
 }
 
 // session.js duelChoose(). Picks get no settle allowance: the next chooser's clock starts now.
-function pick(room, seat, msg, now, random) {
+function pick(room, seat, msg, now, random, chunk) {
   if (room.state !== 'playing') return fail(room, seat, 'bad_request', now);
   if (msg.v !== room.v) return fail(room, seat, 'stale', now);
   const m = room.m, f = m.fight, n = msg.pick;
@@ -405,7 +493,7 @@ function pick(room, seat, msg, now, random) {
     const outcome = f.h[0] <= 0 ? 'defended' : 'capture won';
     const event = {name: 'duel', detail: duelDetail(f, 'done', {outcome, seat: null})};
     m.fight = null;
-    return {room, out: commit(room, f.from, f.to, f.promo, f.card, outcome, now, random, [event])};
+    return {room, out: commit(room, f.from, f.to, f.promo, f.card, outcome, now, random, [event], chunk)};
   }
   f.round++; f.chooser = f.attacker;
   m.running = f.chooser; m.since = now;
@@ -413,7 +501,7 @@ function pick(room, seat, msg, now, random) {
 }
 
 // session.js commit() + settle(): `card` is the played card id or null. room.v is already bumped.
-function commit(room, from, to, promo, card, outcome, now, random, lead = []) {
+function commit(room, from, to, promo, card, outcome, now, random, lead = [], chunk = CHUNK) {
   const m = room.m;
   const s0 = m.s, army = s0.turn, seat = activeSeat(m), piece = s0.b[from];
   // Compare only the opponent of the successful combatant, before any ownership change.
@@ -431,9 +519,13 @@ function commit(room, from, to, promo, card, outcome, now, random, lead = []) {
   const drawn = dealt ? m.hands[seat][m.hands[seat].length - 1] : null;
   const awakened = !wasAwake && !!s.awake;
   const next = activeSeat(m);
-  const verdict = ending(s, m.hands[next].filter(id => playable(id, s)));
+  // End check, chunked (see "End check" above): the first CHUNK distinct playable cards now.
+  const hand = [...new Set(m.hands[next].filter(id => playable(id, s)))];
+  const verdict = ending(s, hand.slice(0, chunk));
+  const left = MATE.test(verdict) ? hand.slice(chunk) : [];
   // Name the winning seat; a Treaty on the mating ply credits the seat that moved.
-  m.result = verdict.replace(/^(White|Black) wins/, (_, w) => `${w === army ? seat : enemy(seat)} seat wins (${w} army)`);
+  const named = verdict.replace(/^(White|Black) wins/, (_, w) => `${w === army ? seat : enemy(seat)} seat wins (${w} army)`);
+  m.result = left.length ? '' : named;
   m.fight = null;
   const promoted = outcome !== 'defended' && piece.toLowerCase() === 'p' && (to < 8 || to > 55);
   const world = card && cards[card][0] === 5 ? card : null;
@@ -452,8 +544,10 @@ function commit(room, from, to, promo, card, outcome, now, random, lead = []) {
   m.phase = 'play';
   m.running = next;
   m.since = now + (card ? TIMES.settleCard : TIMES.settle);
+  if (left.length) room.pending = {cards: left, result: named, next, at: now, clocks: clone(m.clocks), deferred: []};
   const out = updates(room, events, now);
-  m.fresh[next] = false; // session.js reveal(), with no curtain online
+  // session.js reveal(), with no curtain online; a pending check clears it only if the game goes on.
+  if (!room.pending) m.fresh[next] = false;
   return out;
 }
 
@@ -483,6 +577,7 @@ export function debugShift(input, ms) {
     r.graceUntil = back(r.graceUntil); r.helloBy = back(r.helloBy);
   }
   if (room.m) room.m.since = back(room.m.since);
+  if (room.pending) room.pending.at = back(room.pending.at);
   return {room, out: []};
 }
 

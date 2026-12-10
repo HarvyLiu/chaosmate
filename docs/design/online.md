@@ -262,6 +262,16 @@ the server; it does not stop scripts, which is why the server validates everythi
   seat's `hello` deadline, the next 30 s liveness check while live. Alarms are at-least-once, so the handler recomputes from
   stored times and is idempotent. Alarm wake-up from hibernation: documented [30], confirm in `wrangler
   dev` (F2 check).
+- **End check in chunks (R1).** A commit checks the null card plus the first `CHUNK` distinct playable
+  cards of the next seat (`ending(s, chunk)`); a world win or an escape is final at once. A mate or
+  stalemate with cards left is stored as `room.pending` and the alarm is set to a time already past, so
+  each alarm checks the next `CHUNK`. An escape clears it silently; otherwise the match ends with the
+  stored result, clocks as of commit, as its own `update [over]` (`v` +1). While pending, only a move
+  that would be accepted acts at once (it proves an escape); every other intent (resign, leave, a
+  rejected move, ready) waits (at most 8 per seat; more get `bad_request` at once) and is replayed in order
+  afterwards: at its own arrival time if the game went on (a resign before a flag still wins), at once
+  after a result, so a waiting resign then gets `bad_request` and a leave closes the room, as after any result. Flag-fall and grace expiry wait for the
+  check. The client holds an `over` that arrives while the last move still animates until `settle()`.
 - **Latency.** No lag compensation in v1: a move costs the mover the time until it reaches the server,
   and the opponent's next clock starts before the move reaches them (one-way latency, typically tens of
   ms). For Bullet with no increment that is about a few seconds over a whole game at 50 ms each way;
@@ -422,9 +432,13 @@ Risks:
 - R1. **DO CPU limit on Free is unverified** (30 s per message vs Workers Free 10 ms; comparison.md
   section 5). `ending()` scans every card in the hand across all pieces; a mate with a full Rapid hand is
   the worst case. Measured locally in F2 before any UI work; closed only after `wrangler tail` on the
-  first deploy. If over: deduplicate and order the hand list passed
-  to `ending()` (the engine already dedupes and short-circuits), or move to Workers Paid ($5/month [7],
-  needs the user's yes).
+  first deploy. Mitigated (user cannot pay, so Workers Free stays): the end check runs in chunks of
+  `CHUNK` = 3 cards, one chunk per invocation (section 5), exact by construction because `ending()` gives
+  the same mate/stalemate string whatever the hand; parity and unit tests compare it with the full-hand
+  `ending()`. Local `wrangler dev`: worst invocation 3 ms vs 11 ms unchunked in the same run. Still
+  unverified: production CPU and alarm latency between chunks (`wrangler tail` on the first deploy).
+  Accepted: the mover can time how long a pending check takes, which leaks a little about the order of the
+  opponent's hidden hand. Accepted: a reconnect within the ~100 ms pending window shows `fresh: true`.
 - R2. **Drift** between `match.js` and `session.js` commit logic. Parity test (section 8) is the guard;
   any future rule change must touch both and pass it.
 - R3. **Quota exhaustion.** Free plan fails hard at 100,000 requests/day [1]; a script hammering the

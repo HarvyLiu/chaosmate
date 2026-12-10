@@ -68,6 +68,19 @@ export function startedRoom({settings = SETTINGS, decks, random, now = T0} = {})
   return {room, outs, now};
 }
 
+// Runs alarms until no end check is pending (match.js "End check"): {room, out, alarms}.
+export function drain(room, {now, random, chunk} = {}) {
+  const out = [];
+  let alarms = 0;
+  while (room && room.pending) {
+    if (++alarms > 64) throw new Error('end check never resolved');
+    const r = M.alarm(room, {now, random, chunk});
+    room = r.room;
+    out.push(...r.out);
+  }
+  return {room, out, alarms};
+}
+
 export const errorsIn = out => out.filter(o => o.msg && o.msg.t === 'error').map(o => o.msg.code);
 export const msgsTo = (out, seat, t) => out.filter(o => o.to === seat && o.msg && (!t || o.msg.t === t)).map(o => o.msg);
 

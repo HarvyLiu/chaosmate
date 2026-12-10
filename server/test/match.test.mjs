@@ -5,9 +5,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../src/match.js';
-import {GAME_SRC, DECKS_SRC, cards, controller, ending} from '../src/gen/engine.js';
-import {read, json, mulberry32, scripted, die, deckFor, startedRoom, errorsIn, msgsTo, eventsOf,
-  TOKENS, SETTINGS, T0} from './helpers/harness.mjs';
+import {GAME_SRC, DECKS_SRC, cards, controller, ending, legal, side, makeDecks} from '../src/gen/engine.js';
+import {read, json, mulberry32, scripted, die, deckFor, startedRoom, errorsIn, msgsTo, eventsOf, drain, moveList,
+  promoting, TOKENS, SETTINGS, T0} from './helpers/harness.mjs';
 
 const MIN = 60000;
 const BLITZ = {format: 'Blitz', preset: 'Standard', worlds: ['duel', 'race', 'hill']};
@@ -370,30 +370,348 @@ test('debugShift backdates every stored time', () => {
   assert.equal(s.m.since, room.m.since - 5000); assert.equal(s.seats.Black.graceUntil, room.seats.Black.graceUntil - 5000);
 });
 
-test('CPU: a mating commit with a full Rapid hand of 18 (Node)', () => {
+// ---- chunked end check (match.js "End check", design R1) ----
+// 17 distinct cards plus a copy, none of which gives White a move once Black plays Qh4 mate.
+const NO_ESCAPE = ['watch', 'watch', 'tiptoe', 'relay', 'slip', 'leap', 'feint', 'lance', 'vault', 'ram',
+  'echo', 'anchor', 'escort', 'tunnel', 'ferryman', 'mirror', 'phoenix', 'borrow'];
+const DISTINCT = [...new Set(NO_ESCAPE)];
+const LAST_ESCAPES = [...DISTINCT, 'compass']; // compass (f3-f2 blocks) is the only escape, in the last chunk
+const MATED = 'Black seat wins (Black army) \u00b7 checkmate';
+const playableIn = s => id => !!cards[id] && (cards[id][0] !== 5 || (!!s.awake && !s.mode));
+const unname = result => result.replace(/^(White|Black) seat wins \((White|Black) army\)/, '$2 wins');
+
+// Fool's mate one ply before 2...Qh4#, White holding `hand`.
+function beforeMate(hand) {
   let {room} = start();
   let t = T0 + 1000;
-  for (const [seat, from, to] of [['White', 53, 45], ['Black', 12, 28], ['White', 54, 38]]) {
-    room = go(room, seat, mv(room, from, to), t += 1000).room;
-  }
+  for (const [seat, from, to] of [['White', 53, 45], ['Black', 12, 28], ['White', 54, 38]]) room = go(room, seat, mv(room, from, to), t += 1000).room;
   room = json(room);
-  // 18 distinct cards none of which rescues White, so ending() scans every card for every piece.
-  let probe = json(room.m.s);
-  probe = {...probe, b: probe.b.slice()}; probe.b[39] = 'q'; probe.b[3] = ''; probe.turn = 'White'; probe.ep = -1;
-  const hand = Object.keys(cards).filter(id => !['boots', 'retreat', 'compass', 'mask', 'tower', 'orbit'].includes(id)).slice(0, 18);
-  assert.equal(hand.length, 18);
-  assert.equal(ending({...probe, awake: true}, hand), 'Black wins \u00b7 checkmate');
-  room.m.hands.White = hand; room.m.s.awake = true;
-  const times = [];
-  for (let i = 0; i < 30; i++) {
-    const t0 = performance.now();
-    const r = go(room, 'Black', mv(room, 3, 39), t + 1000);
-    times.push(performance.now() - t0);
-    assert.equal(r.room.m.result, 'Black seat wins (Black army) \u00b7 checkmate');
+  room.m.hands.White = hand.slice(); room.m.s.awake = true;
+  return {room, t: t + 1000};
+}
+const mate = (b, chunk) => R.intent(b.room, {seat: 'Black', msg: mv(b.room, 3, 39), now: b.t, random: mulberry32(2), chunk});
+const alarmAt = (room, now) => R.alarm(room, {now, random: mulberry32(3)});
+
+test('end check: a mate with a full hand goes pending, then ends through alarms (v, events, clocks)', () => {
+  const b = beforeMate(NO_ESCAPE);
+  const full = mate(b, Infinity); // the unchunked reference: one ending() over every card
+  assert.equal(full.room.m.result, MATED); assert.equal(full.room.pending, undefined);
+  const r = mate(b);
+  let room = r.room;
+  assert.equal(room.state, 'playing'); assert.equal(room.m.result, ''); assert.equal(room.v, b.room.v + 1);
+  assert.deepStrictEqual(room.pending.cards, DISTINCT.slice(R.CHUNK));
+  assert.deepStrictEqual(eventsOf(r.out).map(e => e.name), ['move', 'draw']);
+  assert.equal(msgsTo(r.out, 'White', 'update')[0].view.result, '');
+  assert.ok(R.nextAlarm(room) <= b.t, 'the alarm is due at once');
+  let now = b.t + 3000, alarms = 0, last;
+  while (room.pending) { // alarms 3 s late: White's clock is not charged for the pending time
+    const a = alarmAt(room, now += 10);
+    alarms++; room = a.room; last = a.out;
+    if (room.pending) assert.deepStrictEqual(a.out, [], 'a chunk with no verdict sends nothing');
   }
-  const sorted = times.slice().sort((a, b) => a - b);
-  const line = `move commit with legal+ending, 18-card hand at mate: first ${times[0].toFixed(2)} ms, ` +
-    `median ${sorted[15].toFixed(2)} ms, max ${sorted.at(-1).toFixed(2)} ms`;
-  console.log('CPU ' + line);
-  assert.ok(sorted[15] < 50, line);
+  assert.equal(alarms, Math.ceil((DISTINCT.length - R.CHUNK) / R.CHUNK));
+  assert.equal(room.state, 'over'); assert.equal(room.v, b.room.v + 2, 'the result is its own v');
+  assert.deepStrictEqual(eventsOf(last), [{name: 'over', detail: {result: MATED}}]);
+  for (const k of ['s', 'hands', 'decks', 'scores', 'result', 'lastMove', 'fresh', 'phase', 'running', 'fight', 'clocks']) {
+    assert.deepStrictEqual(room.m[k], full.room.m[k], k + ' as an unchunked commit leaves it');
+  }
+  const u = msgsTo(last, 'White', 'update')[0];
+  assert.equal(u.v, room.v); assert.equal(u.view.phase, 'over'); assert.deepStrictEqual(u.view.clocks, full.room.m.clocks);
+  assert.equal(room.expiresAt, now + 15 * MIN);
+});
+
+test('end check: the result equals ending(s, full hand) for every chunk size (escape last, first, none; copies; empty)', () => {
+  const hands = [NO_ESCAPE, LAST_ESCAPES, ['compass', ...DISTINCT], [...DISTINCT.slice(0, 8), 'boots', ...DISTINCT.slice(8)], [],
+    ['watch', 'watch', 'tiptoe', 'tiptoe', 'relay', 'relay', 'slip', 'slip', 'leap']];
+  for (const hand of hands) {
+    const b = beforeMate(hand);
+    for (const chunk of [1, 2, 3, R.CHUNK, 5, 17, Infinity]) {
+      const label = `${hand.length} cards, chunk ${chunk}`;
+      const r = mate(b, chunk);
+      const s = r.room.m.s, list = [...new Set(r.room.m.hands.White.filter(playableIn(s)))];
+      const want = ending(s, r.room.m.hands.White.filter(playableIn(s)));
+      assert.equal(!!r.room.pending, list.length > chunk && ending(s, list.slice(0, chunk)) !== '', label + ': pending');
+      const d = drain(r.room, {now: b.t + 1, random: mulberry32(3), chunk});
+      assert.equal(unname(d.room.m.result), want, label);
+      assert.equal(d.room.state, want ? 'over' : 'playing', label);
+      if (!want) assert.equal(d.room.m.fresh.White, false, label + ': reveal after the check');
+    }
+  }
+  const s = mate(beforeMate([]), Infinity).room.m.s;
+  assert.equal(ending(s, ['compass']), '', 'compass escapes');
+  assert.equal(ending(s, ['boots']), '', 'boots escapes');
+  assert.equal(ending(s, DISTINCT), 'Black wins \u00b7 checkmate', 'no other card escapes');
+});
+
+function placed(board, hands, extra = {}) {
+  let {room} = start();
+  room = json(room);
+  room.m.s = {...room.m.s, rights: '', ep: -1, b: Array(64).fill(''), ...extra};
+  Object.assign(room.m.s.b, board);
+  room.m.hands = hands;
+  return room;
+}
+
+test('end check: stalemate with a hand goes pending; a world win is final at once whatever the hand', () => {
+  let room = placed({0: 'k', 18: 'K', 25: 'Q'}, {White: [], Black: DISTINCT.slice(0, 8)});
+  let r = go(room, 'White', mv(room, 25, 17), T0 + 1000);
+  assert.deepStrictEqual(r.room.pending.cards, DISTINCT.slice(R.CHUNK, 8));
+  let d = drain(r.room, {now: T0 + 1001, random: mulberry32(3)});
+  assert.equal(d.room.m.result, 'Draw \u00b7 stalemate');
+  assert.deepStrictEqual(eventsOf(d.out), [{name: 'over', detail: {result: 'Draw \u00b7 stalemate'}}]);
+  room = placed({0: 'k', 12: 'K', 55: 'p'}, {White: ['race'], Black: NO_ESCAPE.slice()}, {awake: true});
+  r = go(room, 'White', mv(room, 12, 4, 'race'), T0 + 1000);
+  assert.equal(r.room.pending, undefined);
+  assert.equal(r.room.m.result, 'White seat wins (White army) \u00b7 Crown Run');
+  assert.deepStrictEqual(eventsOf(r.out).map(e => e.name), ['move', 'world', 'draw', 'over']);
+});
+
+test('pending: a move the next seat may make proves an escape and is handled at once', () => {
+  const b = beforeMate(LAST_ESCAPES);
+  let room = mate(b).room;
+  assert.ok(room.pending);
+  // a rejected move waits like any other intent, then gets its usual answer
+  let r = go(room, 'White', mv(room, 52, 44), b.t + 300);
+  assert.deepStrictEqual(r.out, []); assert.equal(r.room.pending.deferred.length, 1);
+  assert.ok(legal(r.room.m.s, 45, 'compass').includes(53));
+  r = go(r.room, 'White', mv(r.room, 45, 53, 'compass'), b.t + 500);
+  assert.equal(r.room.pending, undefined);
+  assert.deepStrictEqual(errorsIn(r.out), ['illegal'], 'the deferred move is answered first');
+  assert.deepStrictEqual(msgsTo(r.out, 'White').map(m => m.t), ['error', 'welcome', 'update']);
+  assert.equal(r.room.m.s.b[53], 'P'); assert.equal(r.room.v, b.room.v + 2);
+  assert.equal(r.room.m.clocks.White, room.m.clocks.White - (500 - 260) + 5000, 'charged from the settle start, as usual');
+  assert.ok(!r.room.m.hands.White.includes('compass'));
+});
+
+test('pending: resign and leave wait; the mate still wins; with an escape the resignation stands', () => {
+  let b = beforeMate(NO_ESCAPE);
+  let room = mate(b).room;
+  let r = go(room, 'White', {t: 'resign'}, b.t + 50);
+  assert.deepStrictEqual(r.out, []); assert.equal(r.room.state, 'playing'); assert.equal(r.room.v, room.v);
+  r = go(r.room, 'Black', {t: 'duel', v: r.room.v, pick: 1}, b.t + 60);
+  let d = drain(r.room, {now: b.t + 100, random: mulberry32(3)});
+  assert.equal(d.room.m.result, MATED, 'a resign can never beat the mate');
+  assert.deepStrictEqual(errorsIn(d.out), ['bad_request', 'bad_request'], 'replayed after over, answered as after any result');
+  assert.equal(d.room.v, room.v + 1);
+  // leave while pending: the mate ends the match, then the leave closes the room (leave after over)
+  r = go(room, 'White', {t: 'leave'}, b.t + 50);
+  d = drain(r.room, {now: b.t + 100, random: mulberry32(3)});
+  assert.equal(d.room, null);
+  assert.equal(eventsOf(d.out)[0].detail.result, MATED);
+  assert.deepStrictEqual(d.out.filter(o => o.msg && o.msg.t === 'closed').map(o => o.msg.reason), ['left', 'left']);
+  // an escape exists: the deferred resignation applies once the check clears
+  b = beforeMate(LAST_ESCAPES);
+  room = mate(b).room;
+  r = go(room, 'White', {t: 'resign'}, b.t + 50);
+  d = drain(r.room, {now: b.t + 100, random: mulberry32(3)});
+  assert.equal(d.room.m.result, 'Black seat wins \u00b7 resignation');
+  assert.deepStrictEqual(eventsOf(d.out).map(e => e.name), ['over']);
+});
+
+test('pending: flag time passed never pre-empts the end check', () => {
+  for (const [hand, result] of [[NO_ESCAPE, MATED], [LAST_ESCAPES, 'Black seat wins \u00b7 time']]) {
+    const b = beforeMate(hand);
+    b.room = R.debugClocks(b.room, {clocks: {White: 1000, Black: 60000}, now: b.t - 10}).room;
+    const room = mate(b).room;
+    assert.ok(room.pending);
+    assert.equal(R.nextAlarm(room), b.t, 'pending.at, not the flag time ' + (b.t + 1260));
+    // an intent past White's flag waits too
+    let r = go(room, 'Black', {t: 'resign'}, b.t + 5000);
+    assert.deepStrictEqual(r.out, []);
+    const d = drain(r.room, {now: b.t + 5000, random: mulberry32(3)});
+    assert.equal(d.room.m.result, result);
+    if (result === MATED) assert.equal(d.room.m.clocks.White, 1000, 'clocks as of commit');
+  }
+});
+
+// White's flag falls at b.t + 1260 (1000 ms left, 260 ms settle); the escape is found later.
+function flagging(hand) {
+  const b = beforeMate(hand);
+  b.room = R.debugClocks(b.room, {clocks: {White: 1000, Black: 60000}, now: b.t - 10}).room;
+  return {b, room: mate(b).room};
+}
+
+test('pending: deferred intents replay at their own time against the flag', () => {
+  // Black resigns before White's flag: unchunked the resignation stands, so it must here too.
+  let {b, room} = flagging(LAST_ESCAPES);
+  let r = go(room, 'Black', {t: 'resign'}, b.t + 500);
+  let d = drain(r.room, {now: b.t + 5000, random: mulberry32(3)});
+  assert.equal(d.room.m.result, 'White seat wins \u00b7 resignation');
+  // White resigns after its own flag: time came first
+  r = go(room, 'White', {t: 'resign'}, b.t + 2000);
+  d = drain(r.room, {now: b.t + 5000, random: mulberry32(3)});
+  assert.equal(d.room.m.result, 'Black seat wins \u00b7 time');
+  // a refused intent replayed after the result is answered as of now
+  ({b, room} = flagging(NO_ESCAPE));
+  r = go(room, 'White', {t: 'resign'}, b.t + 500);
+  d = drain(r.room, {now: b.t + 5000, random: mulberry32(3)});
+  assert.equal(d.room.m.result, MATED);
+  const w = msgsTo(d.out, 'White', 'welcome')[0];
+  assert.equal(w.now, b.t + 5000); assert.equal(w.view.phase, 'over');
+});
+
+test('pending: an accepted move after the flag time gets only the result', () => {
+  const {b, room} = flagging(LAST_ESCAPES);
+  const r = go(room, 'White', mv(room, 45, 53, 'compass'), b.t + 5000);
+  assert.deepStrictEqual(errorsIn(r.out), []);
+  assert.equal(r.room.m.result, 'Black seat wins \u00b7 time');
+  assert.equal(r.room.m.s.b[45], 'P', 'the move was not applied');
+});
+
+test('pending: a legal move that is stale or from the wrong seat waits, then gets its usual answer', () => {
+  const b = beforeMate(LAST_ESCAPES);
+  const room = mate(b).room;
+  let r = go(room, 'White', {...mv(room, 45, 53, 'compass'), v: room.v - 1}, b.t + 300);
+  assert.deepStrictEqual(r.out, []); assert.ok(r.room.pending, 'stale: no proof');
+  r = go(r.room, 'Black', mv(room, 45, 53, 'compass'), b.t + 310);
+  assert.deepStrictEqual(r.out, []); assert.ok(r.room.pending, 'wrong seat: no proof');
+  const d = drain(r.room, {now: b.t + 400, random: mulberry32(3)});
+  assert.deepStrictEqual(errorsIn(d.out), ['stale', 'not_your_turn']);
+  assert.equal(d.room.state, 'playing'); assert.equal(d.room.v, room.v);
+});
+
+test('pending: more than DEFER_MAX (8) intents from one seat are refused at once; the other seat is unaffected', () => {
+  const b = beforeMate(NO_ESCAPE);
+  let room = mate(b).room;
+  for (let i = 0; i < 8; i++) {
+    const r = go(room, 'White', {t: 'resign'}, b.t + 10 + i);
+    assert.deepStrictEqual(r.out, []);
+    room = r.room;
+  }
+  const r = go(room, 'White', {t: 'resign'}, b.t + 50);
+  expectError(r, 'White', 'bad_request', room);
+  assert.equal(r.room.pending.deferred.length, 8);
+  const k = go(r.room, 'Black', {t: 'resign'}, b.t + 60);
+  assert.deepStrictEqual(k.out, []); assert.equal(k.room.pending.deferred.length, 9);
+  const d = drain(k.room, {now: b.t + 100, random: mulberry32(3)});
+  assert.equal(d.room.m.result, MATED);
+  assert.equal(errorsIn(d.out).length, 9);
+});
+
+test('pending: grace expiry never pre-empts the end check', () => {
+  for (const [hand, result] of [[NO_ESCAPE, MATED], [LAST_ESCAPES, 'Black seat wins \u00b7 abandoned']]) {
+    const b = beforeMate(hand);
+    const room = R.dropped(mate(b).room, {seat: 'White', now: b.t + 100}).room;
+    assert.equal(room.seats.White.graceUntil, b.t + 100 + 120000);
+    const late = b.t + 130000; // past grace (White's 10 min clock has not run out)
+    assert.equal(R.alarm(room, {now: late, random: mulberry32(3), chunk: 1}).room.state, 'playing', 'first chunk: still pending');
+    const d = drain(room, {now: late, random: mulberry32(3)});
+    assert.equal(d.room.m.result, result);
+  }
+});
+
+test('chunk sizes: fractions round down, nonsense falls back to CHUNK, Infinity is one check', () => {
+  const b = beforeMate(NO_ESCAPE);
+  assert.equal(mate(b, 0.5).room.pending.cards.length, DISTINCT.length - 1);
+  assert.equal(mate(b, 2.7).room.pending.cards.length, DISTINCT.length - 2);
+  assert.equal(mate(b, 'x').room.pending.cards.length, DISTINCT.length - R.CHUNK);
+  assert.equal(mate(b, -3).room.pending.cards.length, DISTINCT.length - 1);
+  assert.equal(mate(b, Infinity).room.pending, undefined);
+  const room = mate(b).room;
+  assert.equal(R.alarm(room, {now: b.t + 1, random: mulberry32(3), chunk: 0.5}).room.pending.cards.length, room.pending.cards.length - 1);
+});
+
+test('pending survives a hibernation reload: stored JSON, alarm recomputed, same result', () => {
+  const b = beforeMate(NO_ESCAPE);
+  let room = alarmAt(mate(b).room, b.t + 5).room;
+  assert.ok(room.pending);
+  const stored = JSON.parse(JSON.stringify(room));
+  assert.deepStrictEqual(stored, room);
+  assert.equal(R.nextAlarm(stored), b.t + 5, 'already due: the alarm fires as soon as it is set');
+  assert.equal(R.debugShift(stored, 1000).room.pending.at, b.t + 5 - 1000);
+  const d = drain(stored, {now: b.t + 60000, random: mulberry32(3)});
+  assert.equal(d.room.m.result, MATED); assert.equal(d.room.v, b.room.v + 2);
+  assert.equal(R.nextAlarm(d.room), d.room.expiresAt);
+});
+
+// Seeded random games, then seeded sparse endings (White K+Q+R, maybe pawns, against a lone king with a
+// random hand; every White move is tried): after every commit the drained result equals ending(s,
+// the next seat's full playable hand), both ways ('' means the game goes on).
+test('end check equals ending() with the full hand on every position of seeded games', () => {
+  const seen = {commits: 0, pending: 0, decided: 0};
+  for (const chunk of [1, 2, R.CHUNK]) {
+    for (const [settings, seeds] of [[SETTINGS, 6], [{format: 'Blitz', preset: 'House Rules', worlds: ['duel', 'hill']}, 4]]) {
+      const list = makeDecks(settings).starter();
+      for (let seed = 1; seed <= seeds; seed++) {
+        const random = mulberry32(seed), choose = mulberry32(seed + 104729);
+        let {room} = startedRoom({settings, decks: {White: list, Black: list.slice().reverse()}, random});
+        let now = T0 + 1000;
+        for (let ply = 0; room.state === 'playing' && ply < 160; ply++) {
+          const m = room.m;
+          let seat, msg;
+          if (m.phase === 'duel') { seat = m.fight.chooser; msg = {t: 'duel', v: room.v, pick: Math.floor(choose() * 3)}; }
+          else {
+            seat = controller(m.s, m.s.turn);
+            const moves = moveList(m.s, m.hands[seat], playableIn(m.s));
+            const a = moves[Math.floor(choose() * moves.length)];
+            msg = {t: 'move', v: room.v, from: a.from, to: a.to, card: a.card, promo: promoting(m.s, a.from, a.to) ? 'qrbn'[Math.floor(choose() * 4)] : null};
+          }
+          const r = R.intent(room, {seat, msg, now: now += 10, random, chunk});
+          assert.deepStrictEqual(errorsIn(r.out), []);
+          if (r.room.m.phase === 'duel') { room = r.room; continue; }
+          const s = r.room.m.s, next = controller(s, s.turn);
+          const want = ending(s, r.room.m.hands[next].filter(playableIn(s)));
+          if (r.room.pending) seen.pending++;
+          const d = drain(r.room, {now: now += 1, random, chunk});
+          room = d.room;
+          seen.commits++; if (want) seen.decided++;
+          assert.equal(unname(room.m.result), want, `chunk ${chunk} seed ${seed} ply ${ply}`);
+          assert.equal(room.state, want ? 'over' : 'playing');
+        }
+      }
+    }
+  }
+  const pool = Object.keys(cards).filter(id => cards[id][0] < 5);
+  const rnd = mulberry32(99);
+  const sq = () => Math.floor(rnd() * 64);
+  for (let n = 0; n < 300; n++) {
+    const board = {}, free = i => !board[i];
+    const put = (p, ok = () => true) => { for (;;) { const i = sq(); if (free(i) && ok(i)) { board[i] = p; return i; } } };
+    const k = put('k'), dist = (a, b) => Math.max(Math.abs(a % 8 - b % 8), Math.abs((a >> 3) - (b >> 3)));
+    put('K', i => dist(i, k) > 1); put('Q'); put('R');
+    const pawnOk = i => i >= 8 && i < 56;
+    if (rnd() < 0.5) put('p', pawnOk);
+    if (rnd() < 0.3) put('P', pawnOk);
+    const hand = Array.from({length: Math.floor(rnd() * 13)}, () => pool[Math.floor(rnd() * pool.length)]);
+    const base = placed(board, {White: [], Black: hand});
+    const chunk = [1, 2, R.CHUNK][n % 3];
+    for (const a of moveList(base.m.s, [], () => false)) {
+      const r = R.intent(base, {seat: 'White', msg: mv(base, a.from, a.to, null, promoting(base.m.s, a.from, a.to) ? 'q' : null), now: T0 + 1000, random: mulberry32(n), chunk});
+      assert.deepStrictEqual(errorsIn(r.out), []);
+      const s = r.room.m.s, want = ending(s, r.room.m.hands.Black.filter(playableIn(s)));
+      if (r.room.pending) seen.pending++;
+      const d = drain(r.room, {now: T0 + 1001, random: mulberry32(n), chunk});
+      seen.commits++; if (want) seen.decided++;
+      if (want && /stalemate/.test(want)) seen.stalemates = (seen.stalemates || 0) + 1;
+      if (r.room.pending && !want) seen.escapedLate = (seen.escapedLate || 0) + 1;
+      assert.equal(unname(d.room.m.result), want, `ending ${n} chunk ${chunk} ${JSON.stringify(board)} ${hand} ${a.from}-${a.to}`);
+      assert.equal(d.room.state, want ? 'over' : 'playing');
+    }
+  }
+  console.log('end check coverage', JSON.stringify(seen));
+  assert.ok(seen.pending > 0 && seen.decided > 0 && seen.stalemates > 0 && seen.escapedLate > 0, JSON.stringify(seen));
+});
+
+test('CPU: a mating commit with a full Rapid hand of 18 (Node), chunked vs unchunked', () => {
+  const b = beforeMate(NO_ESCAPE);
+  const runs = {move: [], alarm: [], unchunked: []};
+  for (let i = 0; i < 30; i++) {
+    let t0 = performance.now();
+    const full = mate(b, Infinity);
+    runs.unchunked.push(performance.now() - t0);
+    assert.equal(full.room.m.result, MATED);
+    t0 = performance.now();
+    let room = mate(b).room;
+    runs.move.push(performance.now() - t0);
+    while (room.pending) {
+      t0 = performance.now();
+      room = alarmAt(room, b.t + 1).room;
+      runs.alarm.push(performance.now() - t0);
+    }
+    assert.equal(room.m.result, MATED);
+  }
+  const stat = a => { const s = a.slice().sort((x, y) => x - y); return `first ${a[0].toFixed(2)}, median ${s[s.length >> 1].toFixed(2)}, max ${s.at(-1).toFixed(2)} ms`; };
+  console.log(`CPU (Node, CHUNK ${R.CHUNK}) mating move: ${stat(runs.move)}; each alarm chunk: ${stat(runs.alarm)}; unchunked move: ${stat(runs.unchunked)}`);
+  const median = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+  assert.ok(median(runs.move) < median(runs.unchunked), 'the chunked mating move is cheaper');
 });

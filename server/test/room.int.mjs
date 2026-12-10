@@ -14,6 +14,7 @@ import net from 'node:net';
 import http from 'node:http';
 import assert from 'node:assert/strict';
 import {makeDecks, cards} from '../src/gen/engine.js';
+import {CHUNK} from '../src/match.js';
 import {validDeck} from '../src/protocol.js';
 import {ALPHABET, CODE_COPY} from '../src/codes.js';
 
@@ -45,12 +46,14 @@ function portBusy(port) {
   });
 }
 
-async function startWrangler() {
+// extra: more --var NAME:value pairs (the CPU baseline run adds END_CHUNK:0, TEST_HOOKS only).
+async function startWrangler(extra = []) {
   if (await portBusy(PORT)) throw new Error(`port ${PORT} is busy: stop the other wrangler dev first`);
   persist = mkdtempSync(join(tmpdir(), 'cm-int-'));
+  const mark = logs.length;
   const bin = join(SERVER, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
   child = spawn(process.execPath, [bin, 'dev', '--port', String(PORT), '--ip', '127.0.0.1',
-    '--var', 'TEST_HOOKS:1', '--var', 'ALLOW_FILE_ORIGIN:1', '--var', `LIVE_STALE_MS:${LIVE_STALE_MS}`,
+    '--var', 'TEST_HOOKS:1', '--var', 'ALLOW_FILE_ORIGIN:1', '--var', `LIVE_STALE_MS:${LIVE_STALE_MS}`, ...extra.flatMap(v => ['--var', v]),
     '--persist-to', persist, '--show-interactive-dev-session=false', '--log-level', 'log'],
   {cwd: SERVER, env: {...process.env, NO_COLOR: '1', CI: '1'}, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32'});
   let tail = '';
@@ -65,7 +68,7 @@ async function startWrangler() {
   const t0 = Date.now();
   while (Date.now() - t0 < 90000) {
     if (child.exitCode != null) throw new Error('wrangler exited:\n' + logs.slice(-20).join('\n'));
-    if (logs.some(l => l.includes('Ready on'))) return;
+    if (logs.slice(mark).some(l => l.includes('Ready on'))) return;
     await sleep(250);
   }
   throw new Error('wrangler did not start:\n' + logs.slice(-20).join('\n'));
@@ -547,10 +550,15 @@ it('leave: joiner frees the seat in the lobby; creator leaving closes the room',
 // White a move (boots, retreat, compass, mask, tower and orbit would), so ending() scans all of them.
 const CPU_DECK = ['watch', 'watch', 'tiptoe', 'relay', 'slip', 'leap', 'feint', 'lance', 'vault', 'ram',
   'echo', 'anchor', 'escort', 'tunnel', 'ferryman', 'mirror', 'phoenix', 'borrow'];
-let cpuNote = '';
+let cpuNote = '', cpuChunked = null;
 
+// CMTIME lines (room.js): `move <ms> rules <ms>` per message; `alarm <ms> rules <ms> chunk <n>` per
+// alarm that checked a chunk of the pending end check (match.js "End check").
 const MOVE_RE = /CMTIME move ([\d.]+) rules ([\d.]+)/;
-async function cpuGame() {
+const CHUNK_RE = /CMTIME alarm ([\d.]+) rules ([\d.]+) chunk (\d+)/;
+// One game to fool's mate with White holding 18 cards. chunked: the server runs the chunked end check
+// (the mate then arrives through alarms, with no client frame after the move); false: END_CHUNK:0.
+async function cpuGame(chunked = true) {
   const r = await pair(RAPID);
   await begin(r, CPU_DECK, starter(RAPID));
   let v = 1;
@@ -572,26 +580,49 @@ async function cpuGame() {
   const mark = logs.length;
   const t0 = performance.now();
   r.B.send({t: 'move', v, from: sq('d8'), to: sq('h4'), card: null, promo: null});
-  const o = await r.A.over();
+  const u = await r.A.t('update');
+  if (chunked) {
+    assert.equal(u.v, v + 1); assert.equal(u.view.result, '', 'the move update: end check still pending');
+    assert.deepStrictEqual(u.events.map(e => e.name), ['move', 'draw']);
+  }
+  const o = chunked ? await r.A.over(5000) : u;
   const rttMate = o._at - t0;
+  assert.equal(o.v, v + (chunked ? 2 : 1));
+  assert.deepStrictEqual(o.events.map(e => e.name), chunked ? ['over'] : ['move', 'draw', 'over']);
   assert.equal(o.view.result, 'Black seat wins (Black army) \u00b7 checkmate');
-  let line = null;
-  for (let i = 0; i < 20 && !line; i++) { line = logs.slice(mark).find(l => MOVE_RE.test(l)); if (!line) await sleep(100); }
+  assert.equal(o.view.clocks.White, u.view.clocks.White, 'White not charged for the pending time');
+  const ob = await r.B.over();
+  assert.equal(ob.view.result, o.view.result);
+  const want = chunked ? Math.ceil((17 - CHUNK) / CHUNK) : 0; // 17 distinct cards: CHUNK at commit, the rest by alarm
+  let line = null, chunks = [];
+  for (let i = 0; i < 30; i++) {
+    line = logs.slice(mark).find(l => MOVE_RE.test(l));
+    chunks = logs.slice(mark).filter(l => CHUNK_RE.test(l));
+    if (line && chunks.length >= want) break;
+    await sleep(100);
+  }
   assert.ok(line, 'mating move timing logged');
+  assert.equal(chunks.length, want, 'alarm chunks logged');
+  assert.equal(logs.slice(mark).filter(l => /^CMTIME (?!alarm|close)/.test(l)).length, 1, 'no client frame after the move');
   const [, total, rules] = line.match(MOVE_RE).map(Number);
+  const alarms = chunks.map(l => l.match(CHUNK_RE)).map(m => ({total: Number(m[1]), rules: Number(m[2]), cards: Number(m[3])}));
   r.A.close(); r.B.close();
-  return {total, rules, rttMate, rttQuiet: rtt.slice().sort((x, y) => x - y)[rtt.length >> 1]};
+  return {total, rules, alarms, rttMate, rttQuiet: rtt.slice().sort((x, y) => x - y)[rtt.length >> 1]};
 }
 
-it('CPU: mating move with a full Rapid hand of 18 (wrangler dev)', async () => {
+const ms = x => x.toFixed(0);
+it('CPU: mating move with a full Rapid hand of 18 (wrangler dev), the mate arrives through alarm chunks', async () => {
   assert.ok(validDeck(CPU_DECK, RAPID), 'CPU deck is valid');
   const runs = [];
   for (let i = 0; i < 5; i++) runs.push(await cpuGame());
+  cpuChunked = runs;
   const quiet = logs.filter(l => MOVE_RE.test(l)).map(l => Number(l.match(MOVE_RE)[2]));
-  cpuNote = 'mating move, 5 games: rules ms ' + runs.map(x => x.rules.toFixed(0)).join('/') +
-    ', handler incl. storage write ' + runs.map(x => x.total.toFixed(0)).join('/') +
-    ', client round trip ' + runs.map(x => x.rttMate.toFixed(0)).join('/') +
-    `; quiet moves: round trip median ${runs[0].rttQuiet.toFixed(1)} ms, rules median ${quiet.sort((x, y) => x - y)[quiet.length >> 1]} ms`;
+  cpuNote = 'chunked, 5 games: mating move rules ms ' + runs.map(x => ms(x.rules)).join('/') +
+    ' (handler incl. storage ' + runs.map(x => ms(x.total)).join('/') + ')' +
+    '; alarm chunks rules ms ' + runs.map(x => x.alarms.map(a => ms(a.rules)).join('+')).join(' / ') +
+    ' (handler ' + runs.map(x => x.alarms.map(a => ms(a.total)).join('+')).join(' / ') + ')' +
+    '; move to over at the client ' + runs.map(x => ms(x.rttMate)).join('/') +
+    ` ms; quiet moves: round trip median ${runs[0].rttQuiet.toFixed(1)} ms, rules median ${quiet.sort((x, y) => x - y)[quiet.length >> 1]} ms`;
   console.log('# CPU ' + cpuNote);
 });
 
@@ -672,6 +703,36 @@ try {
       console.log('  wrangler log:\n    ' + logs.slice(mark).filter(l => !/^\[wrangler:info\] (GET|POST|OPTIONS)/.test(l)).slice(-12).join('\n    '));
     } finally {
       while (clients.length) clients.pop().close();
+    }
+  }
+  if (cpuChunked) { // same test run: a fresh wrangler with END_CHUNK:0 (unchunked), then a fresh one chunked
+    await stopWrangler();
+    await startWrangler(['END_CHUNK:0']);
+    const base = [], fresh = [];
+    try {
+      for (let i = 0; i < 5; i++) base.push(await cpuGame(false));
+      await stopWrangler();
+      await startWrangler();
+      for (let i = 0; i < 5; i++) fresh.push(await cpuGame());
+    } catch (e) {
+      failed++;
+      console.log('not ok - CPU unchunked baseline\n  ' + String(e && e.stack || e).split('\n').slice(0, 6).join('\n  '));
+    } finally { while (clients.length) clients.pop().close(); }
+    if (base.length && fresh.length) {
+      const max = a => Math.max(...a);
+      const rows = [
+        ['move message, chunked, fresh server', fresh.map(x => x.rules), fresh.map(x => x.total)],
+        ['each alarm chunk, fresh server', fresh.flatMap(x => x.alarms.map(a => a.rules)), fresh.flatMap(x => x.alarms.map(a => a.total))],
+        ['move message, unchunked, fresh server', base.map(x => x.rules), base.map(x => x.total)],
+        ['move message, chunked, case 16 (after 15 cases)', cpuChunked.map(x => x.rules), cpuChunked.map(x => x.total)],
+        ['each alarm chunk, case 16', cpuChunked.flatMap(x => x.alarms.map(a => a.rules)), cpuChunked.flatMap(x => x.alarms.map(a => a.total))]
+      ];
+      for (const [what, rules, total] of rows) console.log(`# CPU table: ${what}: rules ms ${rules.map(ms).join('/')} (max ${ms(max(rules))}); handler incl. storage ${total.map(ms).join('/')} (max ${ms(max(total))})`);
+      const worst = max([...rows[0][1], ...rows[1][1]]), ref = max(rows[2][1]);
+      console.log(`# CPU fresh servers: worst chunked invocation ${worst.toFixed(1)} ms vs unchunked worst ${ref.toFixed(1)} ms (rules): ${(worst / ref).toFixed(2)}`);
+      // Gate (R1): at most half the unchunked worst case in the same run (measured about 0.27; half avoids flakes).
+      if (worst <= 0.5 * ref) console.log('ok - CPU: worst chunked invocation <= 0.5 x unchunked');
+      else { failed++; console.log(`not ok - CPU: worst chunked invocation ${worst} ms > 0.5 x unchunked ${ref} ms`); }
     }
   }
   const errors = logs.filter(l => /room message failed|worker failed|close failed|Uncaught|\bERROR\b/.test(l));

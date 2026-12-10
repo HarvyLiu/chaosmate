@@ -175,6 +175,22 @@ async function session() {
   eq([names(from), M.phase], [['move'], 'resolving'], 'over waits for the move to settle');
   S.settle();
   eq([names(from), last('over').result, M.phase], [['move', 'over'], mate, 'over'], 'over once after settle');
+  // --- mate found by the server's chunked end check: [move, draw], then [over] in its own update
+  for (const early of [true, false]) {
+    S.receive(welcome(11, viewFor({s: s1, handCount: {White: 1, Black: 0}, running: 'Black'})));
+    S.select(12); S.select(28);
+    from = events.length;
+    S.receive(upd(12, [['move', mv(12, 28, s1, 'Black')], ['draw', {seat: 'Black', id: 'boots', roll: null, text: '', awakened: false}]],
+      viewFor({s: s2, hand: ['boots'], fresh: true, handCount: {White: 1, Black: 1}, running: 'White'}), 260));
+    if (!early) { S.settle(); eq(M.phase, 'play', 'late over: the move settled first'); }
+    S.receive(upd(13, [['over', {result: mate}]], viewFor({s: s2, hand: ['boots'], handCount: {White: 1, Black: 1}, phase: 'over', result: mate, running: null})));
+    if (early) {
+      eq([names(from), M.phase], [['move', 'draw'], 'resolving'], 'an over in its own update waits for the move to settle');
+      S.settle();
+    }
+    eq([names(from), last('over').result, M.phase], [['move', 'draw', 'over'], mate, 'over'], `over once (${early ? 'before' : 'after'} settle)`);
+    ok(!S.settle() && !S.select(52), 'nothing after over');
+  }
   ok(count('handoff') === 0, 'no handoff ever online');
 
   // --- detach, then Pass & Play in the same page

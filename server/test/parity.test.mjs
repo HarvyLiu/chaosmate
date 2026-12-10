@@ -2,22 +2,24 @@
 // and server/src/match.js must agree on s, hands, decks, scores, result, lastMove, phase and the
 // names and payloads of move/world/draw/duel/over (draw unredacted) after every ply and pick.
 // Clock values are excluded here (session.js pauses during duels, the server does not); match
-// tests cover clocks.
+// tests cover clocks. A pending end check (match.js "End check") is drained by alarms after each
+// ply, so the server's events may split into [move, draw] + [over]: the concatenation is compared.
+// The seeded games run at CHUNK and at chunk 1 (every mate or stalemate with 2+ cards goes pending).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../src/match.js';
 import {makeDecks, start} from '../src/gen/engine.js';
-import {json, mulberry32, scripted, die, deckFor, startedRoom, loadSession, eventsOf, errorsIn, moveList,
+import {json, mulberry32, scripted, die, deckFor, startedRoom, loadSession, eventsOf, errorsIn, moveList, drain,
   promoting, controller, SETTINGS, T0} from './helpers/harness.mjs';
 
 const GAME_EVENTS = new Set(['move', 'world', 'draw', 'duel', 'over']);
 
-function pair({settings = SETTINGS, decks, rng}) {
+function pair({settings = SETTINGS, decks, rng, chunk = R.CHUNK}) {
   const sess = loadSession({settings, decks});
   assert.equal(sess.S.start({random: rng(), now: () => 0}), true);
   const random = rng();
   const {room} = startedRoom({settings, decks, random});
-  const p = {sess, room, random, now: T0 + 1000, plies: 0, seen: {duel: 0, world: 0, awakened: 0, dormant: 0}};
+  const p = {sess, room, random, chunk, now: T0 + 1000, plies: 0, seen: {duel: 0, world: 0, awakened: 0, dormant: 0, pending: 0}};
   sess.events.length = 0;
   compare(p, 'start');
   return p;
@@ -67,10 +69,12 @@ function step(p, a) {
     : {t: 'move', v: p.room.v, from: a.from, to: a.to, card: a.card || null,
       promo: promoting(m.s, a.from, a.to) ? a.promo || 'q' : null};
   p.now += 10;
-  const r = R.intent(p.room, {seat, msg, now: p.now, random: p.random});
+  const r = R.intent(p.room, {seat, msg, now: p.now, random: p.random, chunk: p.chunk});
   assert.deepStrictEqual(errorsIn(r.out), [], label + ' rejected');
-  p.room = r.room;
-  const roomEvents = eventsOf(r.out);
+  if (r.room.pending) p.seen.pending++;
+  const d = drain(r.room, {now: p.now + 1, random: p.random, chunk: p.chunk});
+  p.room = d.room;
+  const roomEvents = [...eventsOf(r.out), ...eventsOf(d.out)];
   for (const e of roomEvents) {
     if (e.name === 'duel' && e.detail.stage === 'choose') p.seen.duel++;
     if (e.name === 'world') p.seen.world++;
@@ -94,6 +98,24 @@ test('ordinary chess to mate (fool\'s mate)', () => {
   assert.equal(p.room.m.result, 'Black seat wins (Black army) \u00b7 checkmate');
   assert.equal(p.room.state, 'over');
 });
+
+// 17 distinct cards (plus a copy) that give White no move in the fool's mate position.
+const NO_ESCAPE = ['watch', 'watch', 'tiptoe', 'relay', 'slip', 'leap', 'feint', 'lance', 'vault', 'ram',
+  'echo', 'anchor', 'escort', 'tunnel', 'ferryman', 'mirror', 'phoenix', 'borrow'];
+for (const [name, hand, result] of [
+  ['mate with a full hand: the end check runs through alarms', NO_ESCAPE, 'Black seat wins (Black army) \u00b7 checkmate'],
+  ['full hand whose last card escapes: the game goes on', [...NO_ESCAPE.slice(0, 17), 'compass'], '']
+]) {
+  test(name, () => {
+    const p = play(pair({decks: decks(QUIET, QUIET), rng: () => scripted(SKIP)}), [mv(53, 45), mv(12, 28), mv(54, 38)]);
+    inject(p, st => { st.hands.White = hand.slice(); });
+    play(p, [mv(3, 39)]);
+    assert.equal(p.seen.pending, 1, 'the mating ply left an end check pending (drained in step)');
+    assert.equal(p.room.m.result, result);
+    assert.equal(p.room.state, result ? 'over' : 'playing');
+    if (!result) play(p, [mv(45, 53, 'compass')]);
+  });
+}
 
 test('en passant and an ordinary game continues', () => {
   const p = play(pair({decks: decks(QUIET, QUIET), rng: () => scripted(SKIP)}),
@@ -206,11 +228,11 @@ const FUZZ = [
   [{format: 'Rapid', preset: 'House Rules', worlds: ['duel', 'hill']}, 8]
 ];
 test('seeded random games agree ply by ply', () => {
-  const seen = {duel: 0, world: 0, awakened: 0, dormant: 0, plies: 0, over: 0};
-  for (const [settings, seeds] of FUZZ) {
+  const seen = {duel: 0, world: 0, awakened: 0, dormant: 0, pending: 0, plies: 0, over: 0};
+  for (const chunk of [R.CHUNK, 1]) for (const [settings, seeds] of FUZZ) {
     const list = makeDecks(settings).starter();
     for (let seed = 1; seed <= seeds; seed++) {
-      const p = pair({settings, decks: {White: list, Black: list.slice().reverse()}, rng: () => mulberry32(seed)});
+      const p = pair({settings, decks: {White: list, Black: list.slice().reverse()}, rng: () => mulberry32(seed), chunk});
       const choose = mulberry32(seed + 7919);
       while (p.room.state === 'playing' && p.plies < 160) {
         const m = p.room.m;
@@ -220,12 +242,12 @@ test('seeded random games agree ply by ply', () => {
         const a = moves[Math.floor(choose() * moves.length)];
         step(p, {...a, promo: 'qrbn'[Math.floor(choose() * 4)]});
       }
-      for (const k of ['duel', 'world', 'awakened', 'dormant']) seen[k] += p.seen[k];
+      for (const k of ['duel', 'world', 'awakened', 'dormant', 'pending']) seen[k] += p.seen[k];
       seen.plies += p.plies;
       if (p.room.state === 'over') seen.over++;
     }
   }
   test.diagnostic?.(JSON.stringify(seen));
   console.log('fuzz coverage', JSON.stringify(seen));
-  assert.ok(seen.duel > 0 && seen.world > 0 && seen.awakened > 0 && seen.dormant > 0, JSON.stringify(seen));
+  assert.ok(seen.duel > 0 && seen.world > 0 && seen.awakened > 0 && seen.dormant > 0 && seen.pending > 0, JSON.stringify(seen));
 });

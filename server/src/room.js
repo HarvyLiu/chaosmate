@@ -57,6 +57,12 @@ export class Room extends DurableObject {
   }
 
   get hooks() { return this.env.TEST_HOOKS === '1'; }
+  // End-check chunk size: match.CHUNK, or END_CHUNK (TEST_HOOKS only; 0 = unchunked) for measurements.
+  get chunk() {
+    const c = Number(this.env.END_CHUNK);
+    if (!this.hooks || this.env.END_CHUNK == null || !Number.isInteger(c) || c < 0) return M.CHUNK;
+    return c === 0 ? Infinity : c;
+  }
 
   random() {
     if (this.rng == null) return crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
@@ -203,7 +209,7 @@ export class Room extends DurableObject {
       if (kind === 'hello') { this.error(ws, 'bad_request', seat, now); return; }
       if (kind === 'debug') return await this.debug(ws, att, seat, f.msg, now);
       const t1 = performance.now();
-      const r = M.intent(this.room, {seat, msg: f.msg, now, random: () => this.random()});
+      const r = M.intent(this.room, {seat, msg: f.msg, now, random: () => this.random(), chunk: this.chunk});
       rules = performance.now() - t1;
       await this.apply(r);
     } catch (e) {
@@ -254,6 +260,7 @@ export class Room extends DurableObject {
     const t0 = performance.now();
     const now = Date.now();
     this.alarmAt = null; // the alarm that fired is gone; apply() sets the next one
+    let rules = null, chunked = '';
     try {
       if (!this.room) { await this.ctx.storage.deleteAll(); return; }
       if (this.room.state === 'playing') {
@@ -270,9 +277,14 @@ export class Room extends DurableObject {
           }
         }
       }
-      await this.apply(M.alarm(this.room, {now}));
+      // A pending end check (match.js "End check"): this alarm checks the next chunk of cards.
+      if (this.room.pending) chunked = ` chunk ${Math.min(this.chunk, this.room.pending.cards.length)}`;
+      const t1 = performance.now();
+      const r = M.alarm(this.room, {now, random: () => this.random(), chunk: this.chunk});
+      rules = performance.now() - t1;
+      await this.apply(r);
     } finally {
-      console.log(`CMTIME alarm ${(performance.now() - t0).toFixed(3)}`);
+      console.log(`CMTIME alarm ${(performance.now() - t0).toFixed(3)}` + (rules == null ? '' : ` rules ${rules.toFixed(3)}`) + chunked);
     }
   }
 }

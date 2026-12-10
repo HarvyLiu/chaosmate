@@ -372,17 +372,20 @@
   function onlineUpdate(msg) {
     const events = (Array.isArray(msg.events) ? msg.events : []).filter(e => e && SERVER_EVENTS.includes(e.name));
     const begins = events.some(e => e.name === 'start'), moved = events.some(e => e.name === 'move');
+    // A result in its own update while the last move still animates (the server's chunked end check
+    // sends a mate after the move) waits for settle(), exactly like [move, over] in one update.
+    const animating = !begins && !moved && M.phase === 'resolving' && !awaiting && events.some(e => e.name === 'over');
     awaiting = false;
     if (begins) { generation++; dispatching = settleQueued = false; Object.assign(M, blank()); }
     if (msg.view && typeof msg.view === 'object') takeView(msg);
-    if (moved) M.phase = 'resolving'; // the table animates, then settle() moves on
+    if (moved || animating) M.phase = 'resolving'; // the table animates, then settle() moves on
     const g = generation;
     dispatching = true;
     try {
       for (const e of events) {
         if (g !== generation) break;
         if (e.name === 'start') emit('start', {format: M.format, preset: M.preset, online: true});
-        else if (e.name === 'over' && moved) continue; // settle() ends the match after the move animates
+        else if (e.name === 'over' && (moved || animating)) continue; // settle() ends the match after the move animates
         else emit(e.name, e.detail);
       }
     } finally { if (g === generation) dispatching = false; }
