@@ -42,7 +42,7 @@ Verdict: fine to move on. Chess board, pieces and their motion were called great
 What the motion polish changed (same look, new timing):
 - Tokens `--dur-glide` 340 ms + `--ease-glide` (ease-in-out) for anything travelling between choices; `--dur-lift` 280 ms + `--ease-lift` (ease-out) for hover rises, `--dur-settle` 240 ms back. All 0 under reduced motion.
 - `CM.motion.glide(group)` (shell.js): one sliding thumb behind any group of `aria-pressed` buttons; used by setup time control and table rules, collection seat switch and rarity chips.
-- Hand: the card leaving hover keeps a raised layer (`is-settling`) until it has settled, so it no longer pops behind its neighbours. Title fan: neighbours ease aside; same layering fix.
+- Hand: the card leaving hover keeps a raised layer (`is-settling`) until it has settled, so it no longer pops behind its neighbours. Title fan: a hovered card keeps its tilt and stacking order (user, after the pass), rises 18 px and its neighbours ease 12 px aside.
 - Title: gold diamond marker glides between menu items; a single sheen sweeps the wordmark on entrance; secondary buttons brighten on hover.
 - Setup: rule description and the Chaos worlds row fade in instead of snapping. Collection: filtering slides kept cards and fades new ones in.
 

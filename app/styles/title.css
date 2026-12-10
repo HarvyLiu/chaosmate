@@ -126,7 +126,6 @@
   color: inherit;
 }
 .title-card:focus-visible { outline: none; }
-.title-card:hover, .title-card:focus-visible { z-index: 10 !important; transition: none !important; }
 .title-card__deal, .title-card__bob, .title-card__lift { display: block; pointer-events: none; }
 .title-card__deal {
   position: absolute; left: 50%; bottom: 0;
@@ -142,18 +141,16 @@
   transition: transform var(--dur-settle) var(--ease-glide), translate var(--dur-glide) var(--ease-glide);
 }
 .title-card:hover .title-card__lift, .title-card:focus-visible .title-card__lift { transition: transform var(--dur-lift) var(--ease-lift); }
-/* Neighbours ease aside to make room for the lifted card. */
-.title-card:hover ~ .title-card .title-card__lift, .title-card:focus-visible ~ .title-card .title-card__lift { translate: 16px 0; }
-.title-card:has(~ .title-card:hover) .title-card__lift, .title-card:has(~ .title-card:focus-visible) .title-card__lift { translate: -16px 0; }
-/* The card leaving hover sinks through the stack while it settles instead of dropping behind at once. */
-.title-card { z-index: 1; transition: z-index var(--dur-settle) linear; }
+/* Hover keeps the card's tilt and stacking order: it only rises a little while neighbours ease aside. */
+.title-card:hover ~ .title-card .title-card__lift, .title-card:focus-visible ~ .title-card .title-card__lift { translate: 12px 0; }
+.title-card:has(~ .title-card:hover) .title-card__lift, .title-card:has(~ .title-card:focus-visible) .title-card__lift { translate: -12px 0; }
 .title-card:nth-child(1) .title-card__lift { --tilt: -10deg; --drop: 6px; }
 .title-card:nth-child(3) .title-card__lift { --tilt: 10deg; --drop: 6px; }
 .title-card .cm-card { box-shadow: inset 0 0 0 max(1px, calc(var(--u) * 1.5)) var(--rarity), 0 3px 0 rgba(0, 0, 0, .35), 0 16px 30px rgba(0, 0, 0, .5); }
 .title-card:focus-visible .cm-card { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.title-card:focus-visible .title-card__lift { transform: translateY(-16px) rotate(0deg) scale(1.05); }
+.title-card:focus-visible .title-card__lift { transform: translateY(calc(var(--drop) - 18px)) rotate(var(--tilt)) scale(1.03); }
 @media (hover: hover) and (pointer: fine) {
-  .title-card:hover .title-card__lift { transform: translateY(-16px) rotate(0deg) scale(1.05); }
+  .title-card:hover .title-card__lift { transform: translateY(calc(var(--drop) - 18px)) rotate(var(--tilt)) scale(1.03); }
 }
 
 /* ---------- Corner chrome ---------- */
