@@ -25,6 +25,27 @@ Repo: https://github.com/HarvyLiu/chaosmate (public), branch `main`. Old UI pres
 - Compact-landscape hand is a vertical cascade of 4 + "+N" opening a two-row spread; portrait hand cards 132 px.
 - Collection info button sits in the rarity band (discoverable on touch).
 
+## Playtest 1 (2026-12-10, local, two players on one device)
+Verdict: fine to move on. Chess board, pieces and their motion were called great.
+
+**Fix now** (done in the motion polish pass right after the playtest):
+- Title page needed refinement.
+- Card hover in the hand and on the title wasn't smooth (unlike the chess pieces).
+- Choice menus (time control, table rules, ...) snapped. The highlight should glide to the new choice with ease-in-out. Check the rest of the UI for other abrupt changes.
+
+**Future improvements** (not scheduled; plan before building):
+- VFX for casting cards and for special board events, to make play more fascinating and more chaotic. Probably SFX too.
+- More cards (the current 27 are enough for tests).
+- New card mechanics: draw a card, summon an extra pawn, return a used card to the deck, and similar.
+- A mana-style resource (like Hearthstone): several cards per turn, limited by what you can spend. This changes core rules (`game.js`, card text, turn flow), so it needs a design doc and engine tests first.
+
+What the motion polish changed (same look, new timing):
+- Tokens `--dur-glide` 340 ms + `--ease-glide` (ease-in-out) for anything travelling between choices; `--dur-lift` 280 ms + `--ease-lift` (ease-out) for hover rises, `--dur-settle` 240 ms back. All 0 under reduced motion.
+- `CM.motion.glide(group)` (shell.js): one sliding thumb behind any group of `aria-pressed` buttons; used by setup time control and table rules, collection seat switch and rarity chips.
+- Hand: the card leaving hover keeps a raised layer (`is-settling`) until it has settled, so it no longer pops behind its neighbours. Title fan: neighbours ease aside; same layering fix.
+- Title: gold diamond marker glides between menu items; a single sheen sweeps the wordmark on entrance; secondary buttons brighten on hover.
+- Setup: rule description and the Chaos worlds row fade in instead of snapping. Collection: filtering slides kept cards and fades new ones in.
+
 ## Open / next
 - Portrait (390×844) still has empty space between the bottom bar and the hand; landscape is the recommended phone layout.
 - Not tested: real iOS/Android devices, Safari, Firefox, screen readers.

@@ -93,9 +93,19 @@
     const S = CM.settings;
     for (const b of el.querySelectorAll('[data-format]')) b.setAttribute('aria-pressed', String(b.dataset.format === S.format));
     for (const b of el.querySelectorAll('[data-preset]')) b.setAttribute('aria-pressed', String(b.dataset.preset === S.preset));
-    el.querySelector('[data-preset-text]').textContent = PRESET_TEXT[S.preset] || '';
-    const house = S.preset === 'House Rules';
-    el.querySelector('[data-worlds]').hidden = !house;
+    const desc = el.querySelector('[data-preset-text]'), text = PRESET_TEXT[S.preset] || '';
+    const soft = !CM.motion.reduced() && desc.textContent !== ''; // first fill at mount stays still
+    if (desc.textContent !== text) {
+      desc.textContent = text;
+      if (soft) desc.animate([{opacity: 0, transform: 'translateY(4px)'}, {opacity: 1, transform: 'none'}],
+        {duration: 280, easing: 'cubic-bezier(0.33, 1, 0.68, 1)'});
+    }
+    const house = S.preset === 'House Rules', worlds = el.querySelector('[data-worlds]');
+    if (worlds.hidden === house) {
+      worlds.hidden = !house;
+      if (house && soft) worlds.animate([{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}],
+        {duration: 320, easing: 'cubic-bezier(0.33, 1, 0.68, 1)'});
+    }
     for (const b of el.querySelectorAll('[data-world]')) b.setAttribute('aria-pressed', String(S.worlds.includes(b.dataset.world)));
 
     const size = CM.decks.size(), short = [];
@@ -144,6 +154,7 @@
       });
       offs = ['settings', 'deck'].map(n => CM.bus.on(n, () => update(el)));
       update(el);
+      el.querySelectorAll('.segmented').forEach(g => offs.push(CM.motion.glide(g)));
       const pressed = el.querySelector('[data-start]:not(:disabled)') || el.querySelector('[data-back]');
       pressed.focus({preventScroll: true});
     },

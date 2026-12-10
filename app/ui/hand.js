@@ -95,9 +95,17 @@
 
     function setHover(i) {
       if (i === hover) return;
-      if (items[hover]) items[hover].slot.classList.remove('is-hover');
+      const prev = items[hover];
+      if (prev) {
+        // The card leaving hover stays above its neighbours (below the new one) until it has settled,
+        // so it shrinks back into the fan instead of dropping behind it mid-motion.
+        prev.slot.classList.remove('is-hover');
+        prev.slot.classList.add('is-settling');
+        clearTimeout(prev.settle);
+        prev.settle = later(() => prev.slot.classList.remove('is-settling'), 260);
+      }
       hover = i >= 0 && items[i] && interactive() ? i : -1;
-      if (hover >= 0) items[hover].slot.classList.add('is-hover');
+      if (hover >= 0) { items[hover].slot.classList.remove('is-settling'); items[hover].slot.classList.add('is-hover'); }
       root.dataset.hover = hover;
     }
 

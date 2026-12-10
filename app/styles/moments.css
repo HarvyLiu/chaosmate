@@ -243,7 +243,7 @@
   border-radius: inherit;
   background: var(--cream-0);
   box-shadow: inset 0 0 0 2px rgba(27, 36, 32, .08);
-  transition: transform var(--dur-hover) var(--ease-inplace);
+  transition: transform var(--dur-settle) var(--ease-glide);
 }
 .mo-gesture__icon { width: 46px; height: 46px; fill: none; stroke: var(--ink-0); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
 .mo-gesture__name { font: 900 1.45rem/1.1 var(--font-display); letter-spacing: var(--display-tracking); }
@@ -302,7 +302,7 @@
   .mo-promo__piece:hover .chessman { transform: scale(1.08); }
   .mo-promo__cancel:hover { background: var(--cream-2); }
 }
-.mo-promo__piece .chessman { transition: transform var(--dur-hover) var(--ease-inplace); }
+.mo-promo__piece .chessman { transition: transform var(--dur-settle) var(--ease-glide); }
 .mo-promo__cancel {
   display: grid; place-items: center;
   width: 100%; height: max(36px, calc(var(--sq) * .5));
@@ -376,4 +376,9 @@
   .mo-promo__piece:hover .chessman { transform: none; }
   .mo-gesture:hover .mo-gesture__face, .mo-gesture:active .mo-gesture__face { transform: none; }
   .mo-gesture:hover { outline: 2px solid rgba(244, 193, 79, .6); outline-offset: 2px; }
+}
+
+/* Hover rise uses the lift timing; leaving uses the settle timing above. */
+@media (hover: hover) and (pointer: fine) {
+  .mo-gesture:hover .mo-gesture__face, .mo-promo__piece:hover .chessman { transition: transform var(--dur-lift) var(--ease-lift); }
 }

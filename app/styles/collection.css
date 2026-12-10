@@ -82,14 +82,14 @@
 .cl-tile__hit:focus-visible { outline-offset: 4px; }
 .cl-tile__visual {
   position: relative; display: block; border-radius: var(--radius-card);
-  transition: transform var(--dur-hover) var(--ease-inplace), opacity var(--dur-hover) linear;
+  transition: transform var(--dur-settle) var(--ease-glide), opacity var(--dur-settle) var(--ease-glide);
 }
-.cl-tile__visual > .cm-card { transition: opacity var(--dur-hover) linear; }
+.cl-tile__visual > .cm-card { transition: opacity var(--dur-settle) var(--ease-glide); }
 /* Hover/selection glow drawn by a pseudo-element, faded by opacity. */
 .cl-tile__visual::after {
   content: ""; position: absolute; inset: -3px; border-radius: calc(var(--radius-card) + 3px); pointer-events: none;
   box-shadow: 0 0 0 2px var(--gold), 0 0 22px 4px rgba(244, 193, 79, .45);
-  opacity: 0; transition: opacity var(--dur-hover) linear;
+  opacity: 0; transition: opacity var(--dur-settle) var(--ease-glide);
 }
 .cl-tile.is-told .cl-tile__visual::after { opacity: 1; box-shadow: 0 0 0 3px var(--chaos), 0 0 20px 3px rgba(224, 90, 74, .5); }
 .cl-tile.is-pressing .cl-tile__visual { transform: scale(.97); }
@@ -139,7 +139,7 @@
 .cl-tile__i {
   display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
   background: var(--ink-0); box-shadow: 0 0 0 1.5px rgba(255, 250, 240, .55);
-  transition: transform var(--dur-hover) var(--ease-inplace), opacity var(--dur-hover) linear;
+  transition: transform var(--dur-settle) var(--ease-glide), opacity var(--dur-settle) var(--ease-glide);
 }
 .cl-tile__i svg { width: 14px; height: 14px; }
 .cl-tile.is-out .cl-tile__i { opacity: .85; }
@@ -382,4 +382,9 @@
   .cl-tile__hit:hover .cl-tile__visual { outline: 2px solid rgba(244, 193, 79, .7); outline-offset: 3px; }
   .cl-row:hover { transform: none; }
   .cl-tile.is-told .cl-tile__hit { outline: 3px solid var(--chaos); outline-offset: 4px; }
+}
+
+/* Hover rise uses the lift timing; leaving uses the settle timing above. */
+@media (hover: hover) and (pointer: fine) {
+  .cl-tile__hit:hover .cl-tile__visual, .cl-tile__hit:hover ~ .cl-tile__info .cl-tile__i { transition: transform var(--dur-lift) var(--ease-lift), opacity var(--dur-lift) var(--ease-lift); }
 }

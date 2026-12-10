@@ -57,7 +57,7 @@
   color: var(--cream-1);
   text-align: left;
   box-shadow: inset 0 0 0 1px var(--line), var(--elevation);
-  transition: transform var(--dur-hover) var(--ease-inplace);
+  transition: transform var(--dur-settle) var(--ease-glide);
 }
 .mode-tile.is-selected {
   background: linear-gradient(180deg, var(--felt-4), var(--felt-3));
@@ -105,13 +105,15 @@
   min-height: 60px; padding: 6px 10px;
   border-radius: 12px;
   text-align: center;
-  transition: transform var(--dur-press) var(--ease-inplace);
+  transition: transform var(--dur-press) var(--ease-inplace), background-color var(--dur-glide) var(--ease-glide);
 }
 .setup__seg > button:active { transform: translateY(1px); }
 .setup__seg-main { font-size: 1.02rem; font-weight: 700; color: var(--cream-0); white-space: nowrap; }
 .setup__seg-main b { margin-left: 2px; color: var(--gold); font-variant-numeric: tabular-nums; }
 .setup__seg-sub { font-size: .78rem; font-weight: 600; color: var(--cream-2); white-space: nowrap; }
 .setup__seg > button[aria-pressed="true"] { box-shadow: 0 3px 0 var(--cream-2); }
+.setup__seg.has-glide > button[aria-pressed="true"] { box-shadow: none; }
+.setup__seg > .glide-thumb { border-radius: 12px; box-shadow: 0 3px 0 var(--cream-2); }
 .setup__seg > button[aria-pressed="true"] .setup__seg-main { color: var(--ink-0); }
 .setup__seg > button[aria-pressed="true"] .setup__seg-main b { color: #8a5a12; }
 .setup__seg > button[aria-pressed="true"] .setup__seg-sub { color: var(--ink-1); }

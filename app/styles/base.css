@@ -98,6 +98,24 @@ a { color: var(--gold); }
 }
 .segmented > button[aria-pressed="true"], .segmented > button[aria-checked="true"] { background: var(--cream-1); color: var(--ink-0); }
 .segmented > button:hover:not([aria-pressed="true"]):not(:disabled) { background: rgba(255, 250, 240, .08); }
+.segmented > button, .segmented > button *, .chip, .chip * {
+  transition: background-color var(--dur-glide) var(--ease-glide), color var(--dur-glide) var(--ease-glide);
+}
+
+/* ---------- Gliding selection (CM.motion.glide) ----------
+   The pressed button turns transparent and a single thumb behind the buttons slides to it. */
+.has-glide { position: relative; isolation: isolate; }
+.has-glide > :not(.glide-thumb) { position: relative; z-index: 1; }
+.has-glide > [aria-pressed="true"], .has-glide > [aria-checked="true"] { background: transparent !important; }
+.glide-thumb {
+  position: absolute; left: 0; top: 0; z-index: 0;
+  border-radius: var(--radius-pill);
+  background: var(--cream-1);
+  pointer-events: none;
+  transition: transform var(--dur-glide) var(--ease-glide), width var(--dur-glide) var(--ease-glide),
+    height var(--dur-glide) var(--ease-glide), opacity var(--dur-fade) linear;
+}
+.glide-thumb.is-instant { transition: none; }
 
 /* ---------- Chip ---------- */
 .chip {

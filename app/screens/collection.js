@@ -174,6 +174,16 @@
     syncRows(list);
   }
 
+  // Filter changes from the chips glide: kept tiles slide to their new places, newly shown ones fade up.
+  function applyFilterSoftly() {
+    if (CM.motion.reduced()) { applyFilter(); return; }
+    const tiles = [...st.tiles.values()].map(t => t.tile), was = new Set(tiles.filter(el => !el.hidden));
+    CM.motion.flip([...was], applyFilter, {duration: 340, easing: 'cubic-bezier(0.65, 0, 0.35, 1)'});
+    tiles.filter(el => !el.hidden && !was.has(el)).forEach((el, i) => el.animate(
+      [{opacity: 0, transform: 'translateY(10px) scale(.96)'}, {opacity: 1, transform: 'none'}],
+      {duration: 320, delay: 60 + Math.min(i, 8) * 18, easing: 'cubic-bezier(0.33, 1, 0.68, 1)', fill: 'backwards'}));
+  }
+
   function applyFilter() {
     const E = st.el, words = st.query.trim().toLowerCase();
     let shown = 0, shownOut = 0;
@@ -373,7 +383,7 @@
       add(b.dataset.add);
     } else if ((b = T('[data-info]'))) inspect(b.dataset.info, b);
     else if ((b = T('[data-remove]'))) CM.decks.remove(st.seat, b.dataset.remove);
-    else if ((b = T('[data-filter]'))) { st.filter = Number(b.dataset.filter); applyFilter(); }
+    else if ((b = T('[data-filter]'))) { st.filter = Number(b.dataset.filter); applyFilterSoftly(); }
     else if ((b = T('[data-seat]'))) { if (b.dataset.seat !== st.seat) { st.seat = b.dataset.seat; for (const t of st.tiles.values()) t.told = ''; update(); } }
     else if (T('[data-back]')) CM.shell.go(st.back === 'setup' ? 'setup' : 'title');
     else if (T('[data-setup]')) CM.shell.go('setup');
@@ -421,6 +431,7 @@
       build(root);
       update();
       setSheet(false);
+      root.querySelectorAll('.cl-seats, .cl-chips').forEach(g => st.offs.push(CM.motion.glide(g)));
       const E = st.el, on = (el, type, fn, opt) => { el.addEventListener(type, fn, opt); st.offs.push(() => el.removeEventListener(type, fn, opt)); };
       on(E.shell, 'click', onClick);
       on(document, 'keydown', onKey);

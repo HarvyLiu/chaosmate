@@ -46,6 +46,7 @@
 .hand__slot.is-armed::before { height: var(--hand-ext-armed, 0px); }
 .hand__slot.is-hover::before, .hand__slot:focus-visible::before { height: var(--hand-ext-hover, 0px); }
 .hand__slot.is-hover, .hand__slot:focus-visible { z-index: 60 !important; }
+.hand__slot.is-settling { z-index: 59 !important; }
 .hand__slot.is-tucked { pointer-events: none; }
 .hand__slot.is-tucked .hand__lift { opacity: 0; }
 .hand.is-waiting .hand__anim { opacity: 0; }
@@ -64,8 +65,12 @@
   pointer-events: none;
   transform-origin: 50% 100%;
   transform: translate(var(--push), var(--ty)) rotate(var(--rot)) scale(var(--s));
-  transition: transform var(--dur-hover) var(--ease-inplace);
+  /* Settling back (and neighbours making room) eases in and out; rising uses the lift rule below. */
+  transition: transform var(--dur-settle) var(--ease-glide);
   will-change: transform;
+}
+.hand:not(.is-reflow) .hand__slot:is(.is-hover, :focus-visible, .is-armed) .hand__lift {
+  transition: transform var(--dur-lift) var(--ease-lift);
 }
 .hand.is-reflow .hand__lift { transition: none; }
 .hand__anim { position: relative; display: block; width: var(--card-w); }

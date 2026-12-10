@@ -82,10 +82,15 @@
   --dur-title: 500ms;
   --dur-fade: 150ms;      /* reduced-motion fades */
   --dur-ambient: 24s;
+  --dur-glide: 340ms;     /* a selection highlight travelling to a new choice */
+  --dur-lift: 280ms;      /* a card rising on hover; it settles back in --dur-settle */
+  --dur-settle: 240ms;
   /* Motion: easings */
   --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
   --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
   --ease-inplace: cubic-bezier(0.2, 0, 0, 1);
+  --ease-glide: cubic-bezier(0.65, 0, 0.35, 1);  /* ease-in-out: leaves gently, arrives gently */
+  --ease-lift: cubic-bezier(0.33, 1, 0.68, 1);   /* ease-out cubic: no snap at the start */
 }
 @media (prefers-reduced-motion: reduce) {
   :root {
@@ -95,5 +100,8 @@
     --dur-curtain: 150ms;
     --dur-screen: 150ms;
     --dur-title: 150ms;
+    --dur-glide: 0ms;
+    --dur-lift: 0ms;
+    --dur-settle: 0ms;
   }
 }

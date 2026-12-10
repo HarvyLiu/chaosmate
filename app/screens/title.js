@@ -34,6 +34,7 @@
           '<p class="title__tagline">Chess, with a <em>wild card</em>.</p>' +
         '</header>' +
         '<nav class="title__menu" aria-label="Main menu">' +
+          '<span class="title__marker" aria-hidden="true"></span>' +
           '<button type="button" class="btn btn--primary btn--large title__play" data-go="setup">Play</button>' +
           '<button type="button" class="btn btn--quiet title__item" data-go="collection">Collection</button>' +
           '<button type="button" class="btn btn--quiet title__item" data-howto>How to play</button>' +
@@ -55,6 +56,10 @@
     const brand = el.querySelector('.title__brand');
     brand.animate([{opacity: 0, transform: 'translateY(12px)'}, {opacity: 1, transform: 'none'}],
       {duration: 480, easing: ease, fill: 'backwards'});
+    // One sheen across the wordmark as the cards land: the screen's single orchestrated moment.
+    el.querySelector('.title__logo').animate(
+      [{backgroundPosition: '100% 0, 0 0'}, {backgroundPosition: '0% 0, 0 0'}],
+      {duration: 1100, delay: 520, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', pseudoElement: '::after'});
     el.querySelectorAll('.title__menu > button').forEach((b, i) => b.animate(
       [{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}],
       {duration: 320, delay: 140 + i * 40, easing: ease, fill: 'backwards'}));
@@ -90,6 +95,25 @@
       });
       el.querySelectorAll('.title-card').forEach(b => on(b, 'click', () => inspect(b.dataset.sample)));
 
+      // Gold marker glides to the hovered or focused menu item; it rests on the focused one.
+      const marker = el.querySelector('.title__marker');
+      let markerShown = false;
+      const mark = b => {
+        if (!b || !b.offsetHeight) return;
+        marker.classList.toggle('is-instant', !markerShown);
+        marker.style.transform = `translate(${b.offsetLeft - 22}px, ${Math.round(b.offsetTop + b.offsetHeight / 2)}px) rotate(45deg)`;
+        marker.classList.toggle('is-primary', b === menu[0]);
+        if (!markerShown) { void marker.offsetWidth; marker.classList.remove('is-instant'); marker.classList.add('is-on'); }
+        markerShown = true;
+      };
+      const rest = () => mark(menu.includes(document.activeElement) ? document.activeElement : menu[0]);
+      menu.forEach(b => {
+        on(b, 'pointerenter', () => mark(b));
+        on(b, 'focus', () => mark(b));
+      });
+      on(el.querySelector('.title__menu'), 'pointerleave', rest);
+      on(window, 'resize', () => { markerShown = false; rest(); });
+
       // Ambient loops (mist drift, card bob) pause while the tab is hidden.
       const sync = () => el.classList.toggle('is-paused', document.hidden);
       on(document, 'visibilitychange', sync);
@@ -98,6 +122,7 @@
       if (!entered && !CM.motion.reduced()) entrance(el);
       entered = true;
       menu[0].focus({preventScroll: true});
+      requestAnimationFrame(rest);
     },
     unmount() {
       cleanup.forEach(f => f());

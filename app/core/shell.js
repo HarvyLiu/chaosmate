@@ -43,6 +43,36 @@ CM.layers = CM.layers || {};
         running.push(animation.finished.catch(() => {}));
       }
       return Promise.all(running).then(() => {});
+    },
+    // Gliding selection: one .glide-thumb behind a group's buttons eases to whichever button is
+    // pressed (aria-pressed / aria-checked = "true"). Watches the attribute, so screens only keep
+    // setting aria-pressed. Resizes place it without motion. Returns a dispose function.
+    glide(group) {
+      const thumb = document.createElement('span');
+      thumb.className = 'glide-thumb';
+      thumb.setAttribute('aria-hidden', 'true');
+      group.prepend(thumb);
+      group.classList.add('has-glide');
+      let shown = false;
+      const place = animate => {
+        const on = [...group.children].find(b => b !== thumb && (b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true'));
+        if (!on || !on.offsetWidth) { thumb.style.opacity = '0'; shown = false; return; }
+        const instant = !animate || !shown || motion.reduced();
+        if (instant) thumb.classList.add('is-instant');
+        const s = thumb.style;
+        s.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
+        s.width = on.offsetWidth + 'px';
+        s.height = on.offsetHeight + 'px';
+        s.opacity = '1';
+        if (instant) { void thumb.offsetWidth; thumb.classList.remove('is-instant'); }
+        shown = true;
+      };
+      const mo = new MutationObserver(() => place(true));
+      mo.observe(group, {subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-checked']});
+      const ro = new ResizeObserver(() => place(false));
+      ro.observe(group);
+      place(false);
+      return () => { mo.disconnect(); ro.disconnect(); };
     }
   };
   CM.motion = motion;

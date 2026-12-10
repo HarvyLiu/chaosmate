@@ -73,7 +73,10 @@
   /* gradient face painted above the edge; hidden from assistive tech */
   content: attr(data-text) / "";
   position: absolute; inset: 0;
-  background: linear-gradient(180deg, #fffaf0 18%, #fbf1d9 46%, #e6cd93 78%, #d2ac62 100%);
+  /* layer 1: a light sheen, parked off the left edge until the entrance sweeps it across once */
+  background:
+    linear-gradient(100deg, transparent 40%, rgba(255, 255, 255, .9) 50%, transparent 60%) 100% 0 / 250% 100% no-repeat,
+    linear-gradient(180deg, #fffaf0 18%, #fbf1d9 46%, #e6cd93 78%, #d2ac62 100%);
   -webkit-background-clip: text; background-clip: text;
   color: transparent;
   text-shadow: none;
@@ -89,7 +92,22 @@
 .title__tagline em { color: var(--gold); }
 
 /* ---------- Menu ---------- */
-.title__menu { display: grid; gap: var(--space-3); width: min(300px, 100%); }
+.title__menu { position: relative; display: grid; gap: var(--space-3); width: min(300px, 100%); }
+/* Gold marker (the ornament's diamond) that glides to the hovered or focused item. */
+.title__marker {
+  position: absolute; left: 0; top: -6px;
+  width: 12px; height: 12px;
+  background: var(--gold);
+  box-shadow: 0 0 0 2px var(--ink-0), 0 0 14px rgba(244, 193, 79, .55);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform var(--dur-glide) var(--ease-glide), opacity var(--dur-screen) var(--ease-glide), background-color var(--dur-glide) var(--ease-glide);
+}
+.title__marker.is-on { opacity: 1; }
+.title__marker:not(.is-primary) { background: var(--cream-1); }
+.title__marker.is-instant { transition: none; }
+.title__item::after { transition: background-color var(--dur-glide) var(--ease-glide), transform var(--dur-hover) var(--ease-inplace); }
+.title__item:hover::after, .title__item:focus-visible::after { background: var(--felt-4); }
 .title__play { min-height: 68px; font-size: 1.85rem; letter-spacing: .01em; }
 .title__item { --btn-edge: 3px; min-height: 50px; font-size: 1.08rem; font-weight: 700; color: var(--cream-0); }
 .title__item::after { background: var(--felt-3); box-shadow: inset 0 1px 0 rgba(251, 241, 217, .14), inset 0 0 0 1px rgba(251, 241, 217, .1); }
@@ -108,7 +126,7 @@
   color: inherit;
 }
 .title-card:focus-visible { outline: none; }
-.title-card:hover, .title-card:focus-visible { z-index: 2; }
+.title-card:hover, .title-card:focus-visible { z-index: 10 !important; transition: none !important; }
 .title-card__deal, .title-card__bob, .title-card__lift { display: block; pointer-events: none; }
 .title-card__deal {
   position: absolute; left: 50%; bottom: 0;
@@ -121,8 +139,14 @@
   --tilt: 0deg; --drop: 0px;
   transform: translateY(var(--drop)) rotate(var(--tilt));
   transform-origin: 50% 100%;
-  transition: transform var(--dur-hover) var(--ease-inplace);
+  transition: transform var(--dur-settle) var(--ease-glide), translate var(--dur-glide) var(--ease-glide);
 }
+.title-card:hover .title-card__lift, .title-card:focus-visible .title-card__lift { transition: transform var(--dur-lift) var(--ease-lift); }
+/* Neighbours ease aside to make room for the lifted card. */
+.title-card:hover ~ .title-card .title-card__lift, .title-card:focus-visible ~ .title-card .title-card__lift { translate: 16px 0; }
+.title-card:has(~ .title-card:hover) .title-card__lift, .title-card:has(~ .title-card:focus-visible) .title-card__lift { translate: -16px 0; }
+/* The card leaving hover sinks through the stack while it settles instead of dropping behind at once. */
+.title-card { z-index: 1; transition: z-index var(--dur-settle) linear; }
 .title-card:nth-child(1) .title-card__lift { --tilt: -10deg; --drop: 6px; }
 .title-card:nth-child(3) .title-card__lift { --tilt: 10deg; --drop: 6px; }
 .title-card .cm-card { box-shadow: inset 0 0 0 max(1px, calc(var(--u) * 1.5)) var(--rarity), 0 3px 0 rgba(0, 0, 0, .35), 0 16px 30px rgba(0, 0, 0, .5); }
@@ -198,7 +222,7 @@
 @media (prefers-reduced-motion: reduce) {
   .title__mist span, .title-card__bob { animation: none !important; }
   .title-card__lift, .title-card:hover .title-card__lift, .title-card:focus-visible .title-card__lift {
-    transform: translateY(var(--drop)) rotate(var(--tilt)); transition: none;
+    transform: translateY(var(--drop)) rotate(var(--tilt)); transition: none; translate: none !important;
   }
   .title-card:hover .cm-card { outline: 2px solid rgba(244, 193, 79, .8); outline-offset: 3px; }
 }
