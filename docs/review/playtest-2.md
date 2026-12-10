@@ -90,6 +90,22 @@ Severity: **high** = wrong rules or an exploit; **medium** = blocks or costs a p
 - **Observation:** Ke2-e3-e4 right after playing the card won on ply 11 (game B and online M1).
 - **Caveat:** fair as written, but a balance point for the chaos engine.
 
+### 10. Low: the setup mode tiles don't glide; the highlight hides behind the tiles (added at the user's request)
+- **Repro:** Setup screen. Click Online, then click Pass & Play again. I captured it frame by frame by pausing the CSS transitions right after the click and stepping their `currentTime` to 0, 60, 120, 180, 260 and 340 ms. Frames are in `%TEMP%\opencode\playtest-2\modes\`. Viewports: 1440×900, 844×390 touch, 390×844 touch, and 1440×900 with reduced motion.
+- **What looks wrong (all three motion viewports, both directions):**
+  - At t=0 the new tile shows its gold check badge and turns transparent, while the old tile turns opaque again.
+  - The gold-framed thumb that carries the selected look is still under the old tile, and it slides **behind** the tiles.
+  - So for about 300 ms the old tile has no highlight but its gold-dark bottom edge peeks out. A gold sliver crawls through the 12 px gap between tiles. The new tile is hollow, with a badge but no frame, and its frame wipes in from one edge (`wide-online-t120.png`, `wide-online-t260.png`).
+  - In compact landscape the thumb also changes width (221 to 117 px) while hidden. In portrait it travels vertically, with the same effect.
+  - It reads as a flash of the old tile going blank, then a late wipe, not a glide. Reduced motion swaps instantly and looks right.
+- **Cause:** `CM.motion.glide` was made for segmented buttons, whose unselected buttons are transparent. Here it is attached to the mode tiles (`app/screens/setup.js:192`), which have an opaque fill of their own. Three rules combine:
+  - Every button in a glide group sits above the thumb (`app/styles/base.css:110`, tiles `z-index: 1`, thumb `0`).
+  - Only the pressed tile is made transparent (`base.css:111`).
+  - Unselected tiles keep `background: var(--tile-bg)` (`app/styles/setup.css:57`).
+  - So the thumb is only visible where the destination tile already is. The badge and `is-selected` switch instantly as well (`app/screens/setup.js:120-121`), with no transition on the badge or the tile's box-shadow.
+- **Leads ruled out:** the ResizeObserver path did not fire during the switch. The only entry was the observer's initial callback, and the group size stayed constant (634×135, 470×70, 358×196). There is no mid-glide jump to `place(false)`, and the thumb settles exactly on the target at every size.
+- **Minor, wide only:** the pointer's hover lift (`translateY(-1px)`, `setup.css:106`) leaves the selected tile 1 px above the thumb while hovered.
+
 ## Card coverage (27 cards)
 
 "Behaved" means the board after the move matched the card's text, by a checker independent of the engine (A = game A and so on).
