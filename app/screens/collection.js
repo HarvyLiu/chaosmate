@@ -2,7 +2,7 @@
 // Collection (writer E): Hearthstone-style deck builder. One screen, the deck panel is always present.
 // params {seat:'White'|'Black', back:'setup'|'title'}. Built once at mount; afterwards only classes,
 // attributes and text change. Deck rows are keyed by card id and added/removed with FLIP.
-// Grid tiles: stationary .cl-tile slot → .cl-tile__hit (add) → .cl-tile__visual (moves on hover/dip/shake).
+// Grid tiles: stationary .cl-tile slot -> .cl-tile__hit (add) -> .cl-tile__visual (moves on hover/dip/shake).
 (function () {
   const SEATS = ['White', 'Black'];
   const LONG_PRESS = 450;
@@ -114,16 +114,16 @@
   function captionFor(list, id) {
     const why = CM.decks.reason(list, id);
     if (why) return why;
-    return `Add · ${count(list, id) + 1}/${CM.decks.cap(id)} copies`;
+    return `Add \u00b7 ${count(list, id) + 1}/${CM.decks.cap(id)} copies`;
   }
   function update() {
     if (!st) return;
     const E = st.el, seat = st.seat, list = CM.decks.get(seat), size = CM.decks.size(), pool = CM.decks.pool();
     const S = CM.settings, quotas = CM.decks.quotas();
     for (const b of E.seats) b.setAttribute('aria-pressed', String(b.dataset.seat === seat));
-    E.summary.textContent = `${S.format} · ${S.preset} · ${size}-card decks`;
+    E.summary.textContent = `${S.format} \u00b7 ${S.preset} \u00b7 ${size}-card decks`;
     E.name.textContent = `${seat}'s deck`;
-    E.fmt.textContent = `${S.format} · ${S.preset}`;
+    E.fmt.textContent = `${S.format} \u00b7 ${S.preset}`;
     E.n.textContent = String(list.length);
     E.size.textContent = `/ ${size}`;
     E.bar.setAttribute('aria-valuemax', String(size));
@@ -141,7 +141,7 @@
     E.handle.setAttribute('aria-label', `${seat}'s deck, ${list.length} of ${size} cards. ${status}`);
     quotas.forEach((max, r) => {
       const used = list.filter(id => cards[id][0] === r).length, row = E.quotas[r];
-      row.num.textContent = max ? `${used}/${max}` : '—';
+      row.num.textContent = max ? `${used}/${max}` : '\u2014';
       row.fill.style.transform = `scaleX(${max ? Math.min(1, used / max) : 0})`;
       row.li.classList.toggle('is-full', max > 0 && used >= max);
       row.li.classList.toggle('is-off', max === 0);
@@ -236,7 +236,7 @@
       const row = st.rows.get(id), n = count(list, id);
       if (row.n !== n && !row.fresh) ticks.push(row.count);
       row.n = n;
-      row.count.textContent = n > 1 ? `×${n}` : '';
+      row.count.textContent = n > 1 ? `\u00d7${n}` : '';
       row.li.classList.toggle('is-pair', n > 1);
       row.btn.setAttribute('aria-label', `Remove one ${nameOf(id)}, ${n} in deck`);
       if (row.fresh) {
@@ -342,7 +342,7 @@
     const seat = st.seat, S = CM.settings;
     CM.shell.dialog({
       title: 'Reset to starter?',
-      body: `<p>${esc(seat)}'s ${esc(S.format)} · ${esc(S.preset)} deck goes back to the starter list. Your changes to it are lost.</p>`,
+      body: `<p>${esc(seat)}'s ${esc(S.format)} \u00b7 ${esc(S.preset)} deck goes back to the starter list. Your changes to it are lost.</p>`,
       actions: [{label: 'Keep my deck', kind: 'quiet', autofocus: true}, {label: 'Reset deck', kind: 'danger', onClick: () => CM.decks.reset(seat)}]
     });
   }

@@ -446,7 +446,7 @@
   function setContinue(D) {
     const ready = !!D.pending;
     D.next.disabled = !ready;
-    D.next.textContent = ready ? 'Continue' : 'Resolving�K';
+    D.next.textContent = ready ? 'Continue' : 'Resolving\u2026';
     if (ready && (!document.activeElement || document.activeElement === document.body || D.handle.element.contains(document.activeElement))) D.next.focus({preventScroll: true});
   }
   function settleDuel(kind, d, g) {
@@ -567,7 +567,7 @@
       crown.innerHTML = chessman(army(winner) === 'White' ? 'K' : 'k');
       body.append(crown);
     }
-    body.append(h('p', 'mo-over__how', cap(v.detail) + (v.army ? ` �P commanding the ${v.army} army` : '')));
+    body.append(h('p', 'mo-over__how', cap(v.detail) + (v.army ? ` \u00b7 commanding the ${v.army} army` : '')));
     const scores = h('div', 'mo-over__scores');
     for (const seat of ['White', 'Black']) {
       const tile = h('div', 'mo-score' + (seat === winner ? ' is-winner' : ''));
@@ -613,7 +613,7 @@
       fs.setAttribute('aria-pressed', String(CM.shell.fullscreen.active()));
       body.append(fs);
     }
-    const resign = button('btn btn--danger mo-menu__btn', 'Resign', () => {
+    const resign = button('btn btn--quiet mo-menu__btn mo-menu__btn--danger', 'Resign', () => {
       const seat = CM.session.activeSeat();
       confirm('Resign this game?', `${seat} concedes and ${enemy(seat)} wins.`, 'Resign', () => { CM.session.resign(); });
     });

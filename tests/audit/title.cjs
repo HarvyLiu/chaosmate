@@ -1,9 +1,9 @@
 'use strict';
 // Title + setup audit (writer A). Usage: node tests/audit/title.cjs
 // Checks: no horizontal overflow at five sizes; title layout stays on screen; card hover keeps the
-// hit slot fixed under 1 px pointer moves (spec §7.4) with rAF deltas < 50 ms (§7.5); inspect opens
+// hit slot fixed under 1 px pointer moves (spec 7.4) with rAF deltas < 50 ms (spec 7.5); inspect opens
 // and Escape closes with focus restored; menu keyboard; entrance once; ambient pause when hidden;
-// Play → setup → format → Start reaches the table; Start disabled when a deck is short; House Rules
+// Play -> setup -> format -> Start reaches the table; Start disabled when a deck is short; House Rules
 // worlds keep one on; reduced-motion run. Screenshots go to %TEMP%\opencode\v3\.
 const path = require('node:path'), os = require('node:os'), {pathToFileURL} = require('node:url');
 const cdp = require('./cdp.cjs');
@@ -60,6 +60,37 @@ function titleRules() {
   }
   return out;
 }
+// Minimal PNG reader (8-bit RGB/RGBA, non-interlaced, as Chrome writes) -> pixel at (x, y).
+function pngPixel(file, x, y) {
+  const buf = require('node:fs').readFileSync(file), zlib = require('node:zlib');
+  let p = 8, w = 0, type = 0; const idat = [];
+  while (p < buf.length) {
+    const len = buf.readUInt32BE(p), kind = buf.toString('ascii', p + 4, p + 8), data = buf.subarray(p + 8, p + 8 + len);
+    if (kind === 'IHDR') { w = data.readUInt32BE(0); type = data[9]; }
+    if (kind === 'IDAT') idat.push(data);
+    p += 12 + len;
+  }
+  const bpp = type === 6 ? 4 : 3, stride = w * bpp, raw = zlib.inflateSync(Buffer.concat(idat));
+  let prev = Buffer.alloc(stride), row;
+  for (let r = 0; r <= y; r++) {
+    const f = raw[r * (stride + 1)], src = raw.subarray(r * (stride + 1) + 1, (r + 1) * (stride + 1));
+    row = Buffer.alloc(stride);
+    for (let i = 0; i < stride; i++) {
+      const a = i >= bpp ? row[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
+      const pr = (() => { const q = a + b - c, pa = Math.abs(q - a), pb = Math.abs(q - b), pc = Math.abs(q - c); return pa <= pb && pa <= pc ? a : pb <= pc ? b : c; })();
+      row[i] = (src[i] + [0, a, b, (a + b) >> 1, pr][f]) & 255;
+    }
+    prev = row;
+  }
+  return [row[x * bpp], row[x * bpp + 1], row[x * bpp + 2]];
+}
+// Screen position of a point of kingdom.svg (1440x880, background-size cover) on the title.
+function artPoint(sx, sy) {
+  const bg = document.querySelector('.title__bg'), r = bg.getBoundingClientRect(), cs = getComputedStyle(bg);
+  const [px, py] = cs.backgroundPosition.split(' ').map(v => parseFloat(v) / 100);
+  const s = Math.max(r.width / 1440, r.height / 880);
+  return {x: Math.round(r.left + (r.width - 1440 * s) * px + sx * s), y: Math.round(r.top + (r.height - 880 * s) * py + sy * s)};
+}
 function setupRules() {
   const out = [], R = el => el.getBoundingClientRect();
   const inner = R(document.querySelector('.setup__inner'));
@@ -69,7 +100,7 @@ function setupRules() {
   for (const label of document.querySelectorAll('.setup__label')) {
     const next = label.nextElementSibling; if (!next) continue;
     const g = R(next).top - R(label).bottom;
-    if (Math.abs(g - 12) > 0.5) out.push(`label→control ${g.toFixed(1)} px (${label.textContent})`);
+    if (Math.abs(g - 12) > 0.5) out.push(`label\u2192control ${g.toFixed(1)} px (${label.textContent})`);
   }
   if (wide) {
     const secs = [...document.querySelectorAll('.setup__options > .setup__section')].map(R);
@@ -79,6 +110,11 @@ function setupRules() {
     const decks = R(document.querySelector('.setup__decks')), start = R(document.querySelector('[data-start]'));
     if (Math.abs(start.left - decks.left) > 0.5 || Math.abs(start.width - decks.width) > 0.5) out.push('Start does not span the deck column');
     if (start.top < decks.bottom || start.top - decks.bottom > 64) out.push(`Start not directly under the decks (${Math.round(start.top - decks.bottom)} px)`);
+  }
+  for (const sub of document.querySelectorAll('.mode-tile__sub')) {
+    if (getComputedStyle(sub).display === 'none') continue;
+    const lines = Math.round(sub.getBoundingClientRect().height / parseFloat(getComputedStyle(sub).lineHeight));
+    if (lines > 2) out.push(`"${sub.textContent}" wraps to ${lines} lines`);
   }
   const tile = document.querySelector('.mode-tile.is-selected'), badge = R(tile.querySelector('.mode-tile__badge--on')), t = R(tile);
   if (badge.left < t.left || badge.right > t.right || badge.top < t.top || badge.bottom > t.bottom) out.push('check badge outside its tile');
@@ -97,6 +133,14 @@ async function sizes() {
       const rules = await page.eval(titleRules);
       ok(rules.length === 0, `${tag}: title rules: ${rules.join('; ')}`);
       if (SHOT_SIZES.includes(tag)) await page.screenshot(path.join(shots, `title-${tag}.png`));
+      if (['1440x900', '1366x768', '390x844'].includes(tag)) {
+        // The moon keeps its warm colour: a lit point of the moon disc (art 990,208) stays near #f6d79a.
+        const pt = await page.eval(artPoint, 990, 208);
+        const [r, g, b] = pngPixel(path.join(shots, `title-${tag}.png`), pt.x, pt.y);
+        const d = Math.max(Math.abs(r - 0xf6), Math.abs(g - 0xd7), Math.abs(b - 0x9a));
+        notes.push(`moon ${tag} #${[r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')}`);
+        ok(d <= 24, `${tag}: moon colour #${[r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')} is ${d} off #f6d79a`);
+      }
       await page.eval('CM.shell.go("setup")');
       await settled(page, 'setup');
       await page.wait(300);
@@ -123,12 +167,12 @@ async function interactions() {
     ok(await page.eval('document.querySelector(".title__brand").getAnimations().length > 0'), 'entrance plays on first load');
     // Menu arrows
     await page.key('ArrowDown');
-    ok(await page.eval('document.activeElement.dataset.go === "collection"'), 'ArrowDown → Collection');
+    ok(await page.eval('document.activeElement.dataset.go === "collection"'), 'ArrowDown \u2192 Collection');
     await page.key('ArrowUp'); await page.key('ArrowUp');
-    ok(await page.eval('document.activeElement.hasAttribute("data-howto")'), 'ArrowUp wraps → How to play');
+    ok(await page.eval('document.activeElement.hasAttribute("data-howto")'), 'ArrowUp wraps \u2192 How to play');
     await page.wait(800);
 
-    // Hover stability on each sample card (§7.4) + frame pacing (§7.5)
+    // Hover stability on each sample card (spec 7.4) + frame pacing (spec 7.5)
     const slots = await page.eval(() => [...document.querySelectorAll('.title-card')].map(el => { const r = el.getBoundingClientRect(); return {x: r.left, y: r.top, w: r.width, h: r.height}; }));
     ok(slots.length === 3, 'three sample cards');
     let worst = 0;
@@ -196,15 +240,15 @@ async function interactions() {
     ok(await page.eval('document.querySelector(".title").classList.contains("is-paused") && getComputedStyle(document.querySelector(".title__mist span")).animationPlayState === "paused"'), 'ambient pauses when hidden');
     await page.eval(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => false}); document.dispatchEvent(new Event('visibilitychange')); });
     ok(await page.eval('!document.querySelector(".title").classList.contains("is-paused")'), 'ambient resumes when visible');
-    ok(parseFloat(await page.eval('getComputedStyle(document.querySelector(".title__mist span")).animationDuration')) >= 20, 'ambient drift ≥ 20 s');
+    ok(parseFloat(await page.eval('getComputedStyle(document.querySelector(".title__mist span")).animationDuration')) >= 20, 'ambient drift \u2265 20 s');
 
-    // Play → setup → change format → Start → table
+    // Play -> setup -> change format -> Start -> table
     await page.click('[data-go="setup"]');
     await settled(page, 'setup');
     const startNode = await page.eval('window.__start = document.querySelector("[data-start]"), true');
     ok(startNode, 'setup mounted');
     await page.click('[data-format="Rapid"]');
-    ok(await page.eval('CM.settings.format === "Rapid" && document.querySelector("[data-format=Rapid]").getAttribute("aria-pressed") === "true"'), 'format → Rapid');
+    ok(await page.eval('CM.settings.format === "Rapid" && document.querySelector("[data-format=Rapid]").getAttribute("aria-pressed") === "true"'), 'format \u2192 Rapid');
     ok(await page.eval('document.querySelector(".deck-slot[data-seat=White] [data-size]").textContent === "18"'), 'deck size follows format');
     // Short deck disables Start with a reason (DOM updated in place)
     await page.eval('CM.decks.remove("White", CM.decks.get("White")[0])');
@@ -219,7 +263,7 @@ async function interactions() {
     ok(await page.eval('CM.settings.worlds.length === 1 && CM.settings.worlds[0] === "hill"'), 'one Chaos world stays on');
     await page.click('[data-world="duel"]'); await page.click('[data-preset="Standard"]');
     ok(await page.eval('document.querySelector("[data-worlds]").hidden'), 'Standard hides worlds');
-    // Edit deck → collection for that seat
+    // Edit deck -> collection for that seat
     await page.click('[data-edit="Black"]');
     await settled(page, 'collection');
     await page.eval('CM.shell.go("setup")'); await settled(page, 'setup');

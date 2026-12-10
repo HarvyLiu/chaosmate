@@ -56,14 +56,19 @@ async function desktop() {
       const below = cardsEl.find(r => r.top > cardsEl[0].bottom);
       const info = document.querySelector('.cl-tile[data-id=boots] .cl-tile__info').getBoundingClientRect();
       const art = document.querySelector('.cl-tile[data-id=boots] .cm-card__art').getBoundingClientRect();
+      const band = document.querySelector('.cl-tile[data-id=boots] .cm-card__band').getBoundingClientRect();
+      const btn = document.querySelector('.cl-tile[data-id=boots] .cl-tile__info'), hitW = parseFloat(getComputedStyle(btn, '::before').width);
+      const cx = art.left + art.width / 2, cy = art.top + art.height / 2, hitAtCentre = document.elementFromPoint(cx, cy);
       const change = document.querySelector('[data-setup]');
       return {col: Math.round(cardsEl[1].left - cardsEl[0].right), row: Math.round(below.top - cardsEl[0].bottom),
         flags: document.querySelectorAll('.cl-tile__flag').length, infoW: Math.round(info.width),
-        infoInArt: info.left > art.left + art.width / 2 && info.right <= art.right && info.top >= art.top && info.bottom < art.top + art.height / 2,
+        infoInBand: info.left > band.left + band.width / 2 && info.right <= band.right + 1 && Math.abs((info.top + info.bottom) / 2 - (band.top + band.bottom) / 2) < 2,
+        hitW, artCentreFree: !btn.contains(hitAtCentre), noHidden: getComputedStyle(document.querySelector('.cl-tile .cm-card__no')).visibility === 'hidden',
         change: change.classList.contains('btn') && getComputedStyle(change).textDecorationLine === 'none'};
     });
     ok(anat.col === 32 && anat.row === 32, 'equal 32 px gaps both ways ' + JSON.stringify(anat));
-    ok(anat.flags === 0 && anat.infoW === 28 && anat.infoInArt, 'single count pill; 28 px info button on the art top-right ' + JSON.stringify(anat));
+    ok(anat.flags === 0 && anat.infoW === 20 && anat.infoInBand && anat.noHidden, 'single count pill; 20 px info button in the rarity band replaces the number ' + JSON.stringify(anat));
+    ok(anat.hitW === 44 && anat.artCentreFree, 'info hit area is 44 px and leaves the art centre to the card ' + JSON.stringify(anat));
     ok(anat.change, '"Change" is a quiet pill button');
 
     // Hover: hit slot keeps its box, caption appears, the visual lifts.
@@ -96,9 +101,9 @@ async function desktop() {
     await page.wait(120);
     await clickTile(page, 'boots');
     await page.wait(400);
-    ok(await page.eval('!document.querySelector(".cl-ghost")'), 'ghost removed after ≤ 350 ms');
+    ok(await page.eval('!document.querySelector(".cl-ghost")'), 'ghost removed after <= 350 ms');
     ok(await page.eval('CM.decks.get("White").filter(x => x === "boots").length') === 2, 'two copies added');
-    ok(await page.eval('document.querySelector(".cl-row-slot[data-id=boots] .cl-row__count").textContent') === '×2', 'row shows ×2');
+    ok(await page.eval('document.querySelector(".cl-row-slot[data-id=boots] .cl-row__count").textContent') === '\u00d72', 'row shows \u00d72');
     ok(await page.eval('document.querySelector(".cl-tile[data-id=boots]").classList.contains("is-in") && document.querySelector(".cl-tile[data-id=boots] .cl-tile__num").textContent === "2/2"'), 'tile counter 2/2 and In deck marker');
     await clickTile(page, 'boots');
     await page.wait(60);
@@ -162,7 +167,7 @@ async function desktop() {
         summary: document.querySelector('.cl-summary__text').textContent, off: document.querySelectorAll('.cl-quota__item.is-off').length};
     });
     ok(out.n === 11 && out.ranksOk && out.below && out.shown, 'Quiet Table: 11 cards in the "Not allowed" group ' + JSON.stringify(out));
-    ok(out.summary === 'Blitz · Quiet Table · 10-card decks' && out.off === 3, 'summary and quotas follow settings');
+    ok(out.summary === 'Blitz \u00b7 Quiet Table \u00b7 10-card decks' && out.off === 3, 'summary and quotas follow settings');
     await page.eval('document.querySelector("[data-group=out]").scrollIntoView({block: "start"})'); await page.wait(100);
     await page.screenshot(path.join(SHOTS, 'collection-quiet-1440x900.png'));
     await page.eval('CM.settings.set({preset: "Standard"})'); await page.wait(300);
@@ -175,7 +180,7 @@ async function desktop() {
     await page.waitFor(anyDialogOpen, 2000); await page.wait(380);
     await page.click('dialog[open] .btn--danger');
     await page.waitFor('!' + anyDialogOpen, 2000);
-    ok(await page.eval(deckLen('White')) === 10 && await page.eval('document.querySelector(".cl-status").textContent') === 'Ready', 'reset to starter → Ready');
+    ok(await page.eval(deckLen('White')) === 10 && await page.eval('document.querySelector(".cl-status").textContent') === 'Ready', 'reset to starter -> Ready');
     await page.click('.cl-row'); await page.wait(300);
     ok(await page.eval(deckLen('White')) === 9, 'one card removed before going back');
     await page.click('[data-back]');

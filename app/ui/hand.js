@@ -1,9 +1,9 @@
 'use strict';
-// CM.hand.mount(container) → {unmount()}: the active seat's hand as a Hearthstone-style fan.
-// CM.inspect(id, {actions:[{label, kind, onClick}], extra, onClose}) → dialog handle: a large card.
+// CM.hand.mount(container) -> {unmount()}: the active seat's hand as a Hearthstone-style fan.
+// CM.inspect(id, {actions:[{label, kind, onClick}], extra, onClose}) -> dialog handle: a large card.
 //
 // Structure (built once per card, never re-rendered while shown):
-//   .hand > .hand__scrim (spread backdrop) + .hand__more ("+N", compact) + .hand__fan > button.hand__slot ×n
+//   .hand > .hand__scrim (spread backdrop) + .hand__more ("+N", compact) + .hand__fan > button.hand__slot xn
 //   .hand__slot (stationary hit area; slots tile the fan) > .hand__lift (CSS pose: rest / armed / hover)
 //     > .hand__anim (WAAPI: rise, drop, fly) > .hand__flip (rotateY on reveal) > .hand__face (CM.card)
 // Layouts (root data-layout): 'fan' (wide, portrait: arc along the bottom), 'ladder' (compact landscape:
@@ -12,10 +12,10 @@
 // Pointer devices: hovering a slot lifts its visual; click / Enter / Space arms via CM.session.arm(i);
 // locked cards open CM.inspect with the reason. Touch: tap inspects (Select / Back); in compact landscape
 // the first tap spreads the hand; tapping outside or Escape collapses it.
-// Bus: start → reset; reveal → rebuild for detail.seat, rise in + flip detail.newest on the first
-// `cover {covered:false}` (at once when nothing covers); arm/select → classes; move with detail.card → the
-// card flies to CM.table.boardRect() centre, the others close the gap; handoff → every face becomes
-// CM.cardBack() synchronously, then the cards drop and are removed; duel with another seat choosing →
+// Bus: start -> reset; reveal -> rebuild for detail.seat, rise in + flip detail.newest on the first
+// `cover {covered:false}` (at once when nothing covers); arm/select -> classes; move with detail.card -> the
+// card flies to CM.table.boardRect() centre, the others close the gap; handoff -> every face becomes
+// CM.cardBack() synchronously, then the cards drop and are removed; duel with another seat choosing ->
 // faces become backs; duel/promote/over close the spread.
 (function () {
   const ENTER = 'cubic-bezier(0.05,0.7,0.1,1)', EXIT = 'cubic-bezier(0.3,0,0.8,0.15)', IN_PLACE = 'cubic-bezier(0.2,0,0,1)';
@@ -38,7 +38,10 @@
     const body = document.createElement('div');
     body.className = 'inspect';
     body.innerHTML = `<div class="inspect__card">${CM.card(id, {variant: 'full'})}</div>` +
-      (o.extra ? `<div class="inspect__info"><p class="inspect__extra">${CM.esc(o.extra)}</p></div>` : '');
+      `<div class="inspect__info"><p class="inspect__name">${CM.esc(cards[id][1])}</p>` +
+      `<p class="inspect__rarity rarity-${CM.rarity(cards[id][0])}"><span class="inspect__gem" aria-hidden="true"></span>${CM.esc(ranks[cards[id][0]])}</p>` +
+      `<p class="inspect__rule">${CM.esc(cards[id][2])}</p>` +
+      (o.extra ? `<p class="inspect__extra">${CM.esc(o.extra)}</p>` : '') + '</div>';
     const actions = o.actions && o.actions.length ? o.actions : [{label: 'Close', kind: 'primary'}];
     inspectBody = body;
     // The title names the dialog for assistive tech; it is visually hidden (the card shows the name).
@@ -132,15 +135,17 @@
       const s = it.slot.style;
       s.left = `${left}px`; s.top = `${top}px`; s.width = `${width}px`; s.height = `${height}px`; s.zIndex = String(z);
     }
-    function setPose(it, restTop, rot, tyHover, tyArmed) {
+    function setPose(it, restTop, rot, tyHover, tyArmed, dxHover) {
       const l = it.lift.style;
+      l.setProperty('--dx-hover', `${Math.round(dxHover || 0)}px`);
       l.setProperty('--rest-top', `${restTop}px`);
       l.setProperty('--rest-rot', `${rot.toFixed(2)}deg`);
       l.setProperty('--ty-hover', `${tyHover}px`);
       l.setProperty('--ty-armed', `${tyArmed}px`);
     }
-    // Hover scale: at least 1.5×, and enough for 13 px rule text (rule is 10.5/160 of the card width).
-    const hoverScale = cw => Math.max(1.5, 13 / (10.5 * cw / 160));
+    // Hover scale: at least 1.5x, and enough for 13 px rule text (rule is 10.5/160 of the card width).
+    // Viewports under 800 px tall lift to ~1.3x so the own clock stays visible.
+    const hoverScale = cw => Math.max(innerHeight < 800 ? 1.3 : 1.5, 13 / (10.5 * cw / 160));
     function vars(cw, ch, s, ext, push, armedExt) {
       root.style.setProperty('--hand-s-hover', String(+s.toFixed(3)));
       root.style.setProperty('--hand-ext-hover', `${Math.max(0, Math.round(ext))}px`);
@@ -171,14 +176,25 @@
       const peek = ch * PEEK, slotTop = Math.max(0, H - peek - 2), s = hoverScale(cw);
       vars(cw, ch, s, ch * s - peek + 10, cw * 0.25);
       geo = {cw, ch, layout: 'fan', shown: n};
+      // The lifted card never covers the own clock: overlapping cards slide left of it (right if no room).
+      const clock = document.querySelector('.bar--bottom .bar__clock');
+      const cr = clock ? clock.getBoundingClientRect() : null, rr = root.getBoundingClientRect();
       items.forEach((it, i) => {
         const k = i - (n - 1) / 2;
         const drop = Math.min(ch * 0.3, 6 * (cw / 150) * k * k);
-        const cardTop = H - peek + drop;
+        const cardTop = H - peek + drop, left = x0 + i * step;
+        let dx = 0;
+        if (cr && cr.width && cr.height) {
+          const cx = rr.left + left + cw / 2, half = cw * s / 2 + 8, bottom = rr.top + H - 4, top = bottom - ch * s;
+          if (top < cr.bottom && bottom > cr.top && cx - half < cr.right && cx + half > cr.left) {
+            dx = (cr.left - half) - cx;
+            if (cx + dx - half + 8 < 4) dx = (cr.right + half) - cx;
+          }
+        }
         it.slot.classList.remove('is-tucked');
         it.slot.tabIndex = 0;
-        setSlot(it, x0 + i * step, slotTop, i === n - 1 ? cw : step, H - slotTop, i + 1);
-        setPose(it, cardTop - slotTop, k * rotStep, (H - 4) - (cardTop + ch), -ch * 0.3);
+        setSlot(it, left, slotTop, i === n - 1 ? cw : step, H - slotTop, i + 1);
+        setPose(it, cardTop - slotTop, k * rotStep, (H - 4) - (cardTop + ch), -ch * 0.3, dx);
       });
       more.hidden = true;
     }
@@ -212,11 +228,11 @@
         more.style.top = `${y0 + (shown - 1) * dy - 14}px`;
       }
     }
-    // Spread: every card side by side (6 px gaps, no overlap), two rows past seven cards.
+    // Spread: every card side by side (6 px gaps, no overlap), at most five per row; rule text 12 px (CSS).
     function layoutSpread(n) {
       const W = innerWidth, H = innerHeight, gap = 6;
-      const rows = n > 7 ? 2 : 1, per = Math.ceil(n / rows);
-      const cw = Math.floor(Math.min(150, (W - 24 - gap * (per - 1)) / per, (H - 40 - 10 * (rows - 1)) / rows / RATIO));
+      const rows = Math.max(1, Math.ceil(n / 5)), per = Math.ceil(n / rows);
+      const cw = Math.floor(Math.min(150, (W - 24 - gap * (per - 1)) / per, (H - 20 - 10 * (rows - 1)) / rows / RATIO));
       const ch = cw * RATIO;
       root.classList.toggle('is-small', cw < 120);
       vars(cw, ch, 1.06, 0, 0, 0);

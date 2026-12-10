@@ -15,7 +15,7 @@
   -webkit-touch-callout: none;
 }
 .is-compact .hand { --hand-cw: 92px; }
-.is-portrait .hand { --hand-cw: 84px; }
+.is-portrait .hand { --hand-cw: 132px; }
 .hand.is-unsized { width: min(calc(100vw - 32px), 1040px); }
 
 .hand__fan { position: absolute; inset: 0; }
@@ -145,11 +145,11 @@
 /* Hover (pointer devices) and keyboard focus: the visual rises fully into view, straight and larger,
    with its neighbours pushed outward. The slot itself never moves. */
 @media (hover: hover) and (pointer: fine) {
-  .hand__slot.is-hover .hand__lift { --ty: var(--ty-hover, 0px); --rot: 0deg; --s: var(--hand-s-hover, 1.2); --push: 0px; }
+  .hand__slot.is-hover .hand__lift { --ty: var(--ty-hover, 0px); --rot: 0deg; --s: var(--hand-s-hover, 1.2); --push: var(--dx-hover, 0px); }
   .hand__slot.is-hover ~ .hand__slot .hand__lift { --push: var(--hand-push, 0px); }
   .hand__slot:has(~ .hand__slot.is-hover) .hand__lift { --push: calc(-1 * var(--hand-push, 0px)); }
 }
-.hand__slot:focus-visible .hand__lift { --ty: var(--ty-hover, 0px); --rot: 0deg; --s: var(--hand-s-hover, 1.2); --push: 0px; }
+.hand__slot:focus-visible .hand__lift { --ty: var(--ty-hover, 0px); --rot: 0deg; --s: var(--hand-s-hover, 1.2); --push: var(--dx-hover, 0px); }
 
 /* "+N" in the compact ladder: opens the spread with every card. */
 .hand__more {
@@ -181,6 +181,9 @@
   animation: hand-fade var(--dur-hover) var(--ease-enter) both;
 }
 .hand.is-spread .hand__fan { position: fixed; inset: 0; z-index: 40; }
+/* Spread cards are ~125-150 px: a shorter art band leaves room for 12 px rule text, never cut. */
+.hand.is-spread .hand__face .cm-card__art { aspect-ratio: 160 / 56; }
+.hand.is-spread .hand__face .cm-card__rule { font-size: 12px; line-height: 1.2; }
 @keyframes hand-fade { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---------- Played card in flight (lives on <body> so the hand box never clips it) ---------- */
@@ -206,7 +209,9 @@
 }
 
 /* ---------- Inspect dialog (CM.inspect) ----------
-   The card carries name and rarity; the dialog title stays only as the accessible name. */
+   Landscape: the card on the left, name, rarity, rule (16 px) and the buttons top-right (~300 px column).
+   Portrait: the card alone (it carries name and rarity), then any extra line and the buttons.
+   The dialog title is visually hidden; it stays as the accessible name. */
 .cm-dialog.cm-inspect {
   --inspect-w: min(260px, calc((100dvh - 96px) / 1.4));
   width: fit-content;
@@ -215,9 +220,9 @@
 }
 .cm-dialog.cm-inspect[open] {
   display: grid;
-  grid-template-columns: auto minmax(180px, 240px);
-  grid-template-rows: 1fr auto;
-  grid-template-areas: "card info" "card actions";
+  grid-template-columns: auto 276px;
+  grid-template-rows: auto auto 1fr;
+  grid-template-areas: "card info" "card actions" "card .";
   column-gap: var(--space-6);
 }
 .cm-inspect .cm-dialog__title {
@@ -227,9 +232,20 @@
 .cm-inspect .cm-dialog__body, .cm-inspect .inspect { display: contents; }
 .cm-inspect .inspect__card { grid-area: card; --card-w: var(--inspect-w); }
 .cm-inspect .inspect__card .cm-card { box-shadow: inset 0 0 0 max(1px, calc(var(--u) * 1.5)) var(--rarity), 0 4px 0 rgba(0, 0, 0, .35), 0 16px 32px rgba(0, 0, 0, .45); }
-.cm-inspect .inspect__info { grid-area: info; align-self: center; }
-.cm-inspect .cm-dialog__actions { grid-area: actions; flex-direction: column-reverse; align-items: stretch; margin-top: var(--space-4); }
+.cm-inspect .inspect__info { grid-area: info; display: grid; gap: var(--space-2); align-content: start; }
+.cm-inspect .cm-dialog__actions { grid-area: actions; flex-direction: row; justify-content: flex-start; margin-top: var(--space-5); }
+.inspect__name { font: var(--display-weight) 1.75rem/1.1 var(--font-display); letter-spacing: var(--display-tracking); color: var(--cream-0); }
+.inspect__rarity {
+  display: flex; align-items: center; gap: var(--space-2);
+  color: var(--cream-2);
+  font: 800 .78rem/1 var(--font-ui);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.inspect__gem { flex: none; width: 10px; height: 10px; transform: rotate(45deg); background: var(--rarity); box-shadow: 0 0 0 1.5px var(--cream-0); }
+.inspect__rule { margin-top: var(--space-2); font-size: 16px; line-height: 1.45; color: var(--cream-1); }
 .inspect__extra {
+  margin-top: var(--space-2);
   padding: var(--space-3) var(--space-4);
   border-radius: 10px;
   background: rgba(255, 250, 240, .07);
@@ -245,6 +261,7 @@
   justify-items: center;
   text-align: center;
 }
+.is-portrait .cm-inspect .inspect__name, .is-portrait .cm-inspect .inspect__rarity, .is-portrait .cm-inspect .inspect__rule { display: none; }
 .is-portrait .cm-inspect .inspect__card { --card-w: min(260px, calc(100vw - 96px), calc((100dvh - 240px) / 1.4)); }
-.is-portrait .cm-inspect .inspect__info { margin-top: var(--space-4); }
-.is-portrait .cm-inspect .cm-dialog__actions { flex-direction: row; justify-content: center; }
+.is-portrait .cm-inspect .inspect__info { margin-top: var(--space-2); }
+.is-portrait .cm-inspect .cm-dialog__actions { justify-content: center; }

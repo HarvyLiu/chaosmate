@@ -1,15 +1,15 @@
 'use strict';
-// CM.screens.table — the match table (writer B). Board centred between two player bars, side
+// CM.screens.table \u2014 the match table (writer B). Board centred between two player bars, side
 // columns (menu, format, objective, moves | opponent hand, last played card, own deck) and the
 // hand slot (CM.hand mounts into it).
 // The DOM is built once at mount. Afterwards only classes, attributes, inline grid placement and
 // text change. 64 square <button>s (data-sq = engine index) and persistent piece elements
-// (.pc, positioned by grid placement) live in two stacked 8×8 grids; a move slides the existing
+// (.pc, positioned by grid placement) live in two stacked 8\u00d78 grids; a move slides the existing
 // piece element (FLIP, 200 ms), captured pieces fade out (150 ms) and are removed.
 // Orientation = the active army at the bottom; it changes only under the handoff curtain.
 // After a bus 'move' the table calls CM.session.settle() at 260 ms (480 ms with a card), or at
 // once under reduced motion.
-// CM.table = {squareRect(sq), boardRect(), handHost()} — each returns null while unmounted.
+// CM.table = {squareRect(sq), boardRect(), handHost()} \u2014 each returns null while unmounted.
 (function () {
   const NAMES = {p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king'};
   const LETTER = {p: '', n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K'};
@@ -24,14 +24,14 @@
     return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
   };
   // Result wording comes from CM.moments.describe (shared with the game-over dialog); the fallback
-  // mirrors its shape so the table never shows raw "seat wins (… army)" strings.
+  // mirrors its shape so the table never shows raw "seat wins (\u2026 army)" strings.
   function describe(result) {
     if (CM.moments && typeof CM.moments.describe === 'function') {
       const r = CM.moments.describe(result);
       if (r && r.headline) return r;
     }
     const s = String(result || ''), w = s.match(/^(White|Black) seat wins/), army = (s.match(/\((White|Black) army\)/) || [])[1] || null;
-    const how = (s.match(/ · (.+)$/) || [])[1] || '';
+    const how = (s.match(/ \u00b7 (.+)$/) || [])[1] || '';
     const detail = {time: 'on time', resignation: 'by resignation', checkmate: 'by checkmate', stalemate: 'by stalemate'}[how] || (how ? `by ${how}` : '');
     return {headline: w ? `${w[1]} wins` : s.startsWith('Draw') ? 'Draw' : s, detail, army};
   }
@@ -47,11 +47,6 @@
       </button>
       <span class="tbl__format" data-format></span>
     </div>
-    <section class="tbl__obj" data-obj aria-label="Objective">
-      <span class="tbl__kicker" data-obj-kicker>Objective</span>
-      <strong class="tbl__obj-title" data-obj-title></strong>
-      <span class="tbl__obj-text" data-obj-text></span>
-    </section>
     <section class="tbl__moves" aria-label="Last moves">
       <h2 class="tbl__label">Moves</h2>
       <ol class="tbl__mlist" data-moves></ol>
@@ -64,20 +59,22 @@
   </div>
   <div class="bar bar--bottom" data-bar="bottom"></div>
   <div class="tbl__right">
-    <section class="tbl__opp tbl__tray" aria-label="Opponent's hand">
-      <div class="tbl__fan" data-fan></div>
-      <span class="tbl__tray-text"><span class="tbl__tray-name" data-opp-label></span><span class="tbl__count" data-opp-count></span></span>
+    <section class="tbl__obj" data-obj aria-label="Objective">
+      <span class="tbl__obj-mark" data-obj-mark aria-hidden="true"></span>
+      <span class="tbl__kicker" data-obj-kicker>Objective</span>
+      <strong class="tbl__obj-title" data-obj-title></strong>
+      <span class="tbl__obj-text" data-obj-text></span>
     </section>
     <section class="tbl__played" aria-label="Last played card">
       <h2 class="tbl__label">Last played</h2>
       <div class="tbl__played-slot" data-played><span class="tbl__played-face" data-played-face></span></div>
     </section>
-    <section class="tbl__deck tbl__tray" aria-label="Your deck">
-      <div class="tbl__pile" data-pile></div>
-      <span class="tbl__tray-text"><span class="tbl__tray-name">Your deck</span><span class="tbl__count" data-deck-count></span></span>
-    </section>
   </div>
   <div class="tbl__hand" data-hand-slot></div>
+  <div hidden data-stash>
+    <span class="bar__stack bar__stack--hand" data-stack="hand"><span class="tbl__fan" data-fan aria-hidden="true"></span><span class="bar__count"><b data-opp-n></b><span class="bar__count-word" data-opp-word></span></span></span>
+    <span class="bar__stack bar__stack--deck" data-stack="deck"><span class="tbl__pile" data-pile aria-hidden="true"></span><span class="bar__count"><b data-deck-n></b><span class="bar__count-word" data-deck-word></span></span></span>
+  </div>
   <p class="visually-hidden" role="status" data-status></p>
 </div>`;
 
@@ -96,8 +93,9 @@
       table: q('[data-table]'), board: q('[data-board]'), squaresBox: q('[data-squares]'), piecesBox: q('[data-pieces]'),
       top: q('[data-bar="top"]'), bottom: q('[data-bar="bottom"]'), format: q('[data-format]'),
       obj: q('[data-obj]'), objKicker: q('[data-obj-kicker]'), objTitle: q('[data-obj-title]'), objText: q('[data-obj-text]'),
-      moves: q('[data-moves]'), oppLabel: q('[data-opp-label]'), fan: q('[data-fan]'), oppCount: q('[data-opp-count]'),
-      pile: q('[data-pile]'), deckCount: q('[data-deck-count]'), played: q('[data-played]'), playedFace: q('[data-played-face]'),
+      moves: q('[data-moves]'), fan: q('[data-fan]'), pile: q('[data-pile]'), objMark: q('[data-obj-mark]'),
+      oppN: q('[data-opp-n]'), oppWord: q('[data-opp-word]'), deckN: q('[data-deck-n]'), deckWord: q('[data-deck-word]'),
+      handStack: q('[data-stack="hand"]'), deckStack: q('[data-stack="deck"]'), played: q('[data-played]'), playedFace: q('[data-played-face]'),
       hand: q('[data-hand-slot]'), status: q('[data-status]'), playedBox: q('.tbl__played')
     };
     const st = {
@@ -115,6 +113,10 @@
       st.bars[pos] = {bar, disc: bar.querySelector('[data-disc]'), name: bar.querySelector('[data-name]'), army: bar.querySelector('[data-army]'),
         pts: bar.querySelector('[data-pts]'), time: bar.querySelector('[data-time]'), seat: null};
     }
+    st.bars.top.bar.insertBefore(el.handStack, st.bars.top.pts);
+    st.bars.bottom.bar.insertBefore(el.deckStack, st.bars.bottom.pts);
+    q('[data-stash]').remove();
+    el.objMark.innerHTML = chessman('K');
     // ---------- build: moves (6 persistent rows) ----------
     const moveRows = [];
     for (let i = 0; i < 6; i++) {
@@ -313,15 +315,16 @@
     function counts() {
       const top = seatAt('top'), bottom = seatAt('bottom');
       const n = (M.hands[top] || []).length, shown = Math.min(n, FAN_MAX);
-      el.oppLabel.textContent = `${top}'s hand`;
       el.fan.style.setProperty('--n', shown);
       el.fan.classList.toggle('is-empty', n === 0);
       [...el.fan.children].forEach((c, i) => c.classList.toggle('is-out', i >= shown));
-      el.oppCount.textContent = n === 1 ? '1 card' : `${n} cards`;
+      el.oppN.textContent = String(n); el.oppWord.textContent = n === 1 ? ' card' : ' cards';
+      el.handStack.setAttribute('aria-label', `${top}'s hand: ${n} ${n === 1 ? 'card' : 'cards'}`);
       const d = (M.decks[bottom] || []).length;
       [...el.pile.children].forEach((c, i) => c.classList.toggle('is-out', i >= Math.min(d, 3)));
       el.pile.classList.toggle('is-empty', d === 0);
-      el.deckCount.textContent = d === 1 ? '1 card left' : `${d} cards left`;
+      el.deckN.textContent = String(d); el.deckWord.textContent = ' in deck';
+      el.deckStack.setAttribute('aria-label', `Your deck: ${d} ${d === 1 ? 'card' : 'cards'} left`);
     }
     function objective(animate) {
       let kicker = 'Objective', title = 'Checkmate', text = 'Checkmate the enemy king.';
@@ -347,7 +350,7 @@
     }
     function format() {
       const f = formats[M.format] || formats.Blitz;
-      el.format.textContent = `${M.format || 'Blitz'} · ${f[0] / 60} + ${f[1]}`;
+      el.format.textContent = `${M.format || 'Blitz'} \u00b7 ${f[0] / 60} + ${f[1]}`;
     }
     function movesList() {
       const rows = st.history.slice(-6);
@@ -366,8 +369,8 @@
       if (d.army === 'White') st.full++;
       const n = Math.max(1, st.full);
       const p = (d.piece || '').toLowerCase();
-      const text = `${LETTER[p] || ''}${square(d.from)}${d.captured && d.outcome !== 'defended' ? '×' : '–'}${square(d.to)}${d.promo ? '=' + d.promo.toUpperCase() : ''}`;
-      st.history.push({n: d.army === 'White' ? `${n}.` : `${n}…`, army: d.army, text, card: !!d.card});
+      const text = `${LETTER[p] || ''}${square(d.from)}${d.captured && d.outcome !== 'defended' ? '\u00d7' : '\u2013'}${square(d.to)}${d.promo ? '=' + d.promo.toUpperCase() : ''}`;
+      st.history.push({n: d.army === 'White' ? `${n}.` : `${n}\u2026`, army: d.army, text, card: !!d.card});
       movesList();
     }
     function showPlayed(animate) {

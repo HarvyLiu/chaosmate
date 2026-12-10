@@ -138,8 +138,7 @@
   background: radial-gradient(circle, rgba(224, 90, 74, .55), rgba(224, 90, 74, 0) 70%);
 }
 .mo-curtain__go { margin-top: var(--space-2); min-width: 280px; }
-/* The gold button sits on felt: a thin cream ring reads as focus without doubling the gold edge. */
-.mo-curtain__go:focus-visible, .mo-duel .btn:focus-visible, .mo-gesture:focus-visible { outline: 2px solid var(--cream-0); outline-offset: 4px; }
+/* Focus: base.css's single ring (3px gold, 3px offset), only on :focus-visible. */
 
 /* Phones in landscape: two columns so everything fits in ~390 px of height. */
 @media (max-height: 560px) and (orientation: landscape) {
@@ -280,7 +279,7 @@
 
 /* ------------------------------------------------------------ promotion strip */
 .mo-promo { position: fixed; inset: 0; }
-.mo-promo__scrim { position: absolute; inset: 0; background: rgba(5, 15, 11, .28); }
+.mo-promo__scrim { position: absolute; inset: 0; background: rgba(11, 32, 25, .55); }
 .mo-promo__strip {
   position: absolute;
   display: flex; flex-direction: column;
@@ -310,7 +309,6 @@
   border: 0; background: var(--cream-1);
 }
 .mo-promo__x { width: 22px; height: 22px; fill: none; stroke: var(--ink-1); stroke-width: 5; stroke-linecap: round; }
-.mo-promo.is-centred .mo-promo__scrim { background: rgba(5, 15, 11, .55); }
 
 /* ------------------------------------------------------------ game over, menu, how to play */
 .mo-over-dialog { width: min(440px, calc(100vw - 32px)); }
@@ -344,6 +342,9 @@
 .mo-menu__note { color: var(--cream-2); font-size: .9rem; margin-top: calc(var(--space-2) * -1); }
 .mo-menu__btn { width: 100%; }
 .mo-menu-dialog .cm-dialog__title, .mo-menu__note { text-align: center; }
+.mo-menu__btn--danger { color: #e05a4a; }
+/* Game over: a lighter felt veil so the final position stays readable (no grey cast). */
+.cm-dialog.mo-over-dialog::backdrop { background: rgba(11, 32, 25, .55); }
 .mo-confirm { color: var(--cream-1); }
 
 .mo-howto-dialog { width: min(760px, calc(100vw - 32px)); }

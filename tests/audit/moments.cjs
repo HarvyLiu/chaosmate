@@ -112,6 +112,8 @@ async function suite(page, tag, o) {
   ok(await page.eval('document.activeElement && document.activeElement.classList.contains("mo-curtain__go")'), 'reveal button focused');
   await page.key('Escape'); await page.wait(80); await page.key('Escape'); await page.wait(250);
   ok(await page.eval(curtainOpen + ' && CM.match.phase === "handoff"'), 'Escape does nothing');
+  const ring = await page.eval(() => { const b = document.querySelector('.mo-curtain__go'), cs = getComputedStyle(b); return {fv: b.matches(':focus-visible'), style: cs.outlineStyle, width: cs.outlineWidth, color: cs.outlineColor, offset: cs.outlineOffset, shadow: cs.boxShadow}; });
+  ok(ring.fv && ring.style === 'solid' && ring.width === '3px' && ring.color === 'rgb(244, 193, 79)' && ring.offset === '3px' && ring.shadow === 'none', 'reveal button: one 3px gold focus ring at 3px offset: ' + JSON.stringify(ring));
   await page.wait(500);
   ok(await page.eval('JSON.stringify(CM.match.clocks)') === atHandoff, 'clocks unchanged while the curtain is up');
   ok(await page.eval(b => CM.match.clocks.Black === b.Black, clocksBefore), 'Black clock untouched');
@@ -173,7 +175,7 @@ async function suite(page, tag, o) {
   await reveal(page);
 
   // ---- duel: both hands hold cards; the first pick never reaches the second chooser; no hand face is
-  // ever visible while the duel or the duel �� curtain swap is up; cover events in order.
+  // ever visible while the duel or the duel -> curtain swap is up; cover events in order.
   await duelSetup(page);
   await play(page, 35, 28);
   await page.waitFor(dialogOpen('mo-duel'), 2000);
@@ -212,7 +214,7 @@ async function suite(page, tag, o) {
   ok(await page.eval('/holds/.test(document.querySelector(".mo-result__line").textContent)'), 'duel result shown');
   const early = await page.eval('({phase: CM.match.phase, disabled: document.querySelector(".mo-view--result .btn--primary").disabled, text: document.querySelector(".mo-view--result .btn--primary").textContent})');
   if (early.phase === 'resolving') {
-    ok(early.disabled && early.text === 'Resolving�K', 'Continue disabled while the move settles: ' + JSON.stringify(early));
+    ok(early.disabled && early.text === 'Resolving\u2026', 'Continue disabled while the move settles: ' + JSON.stringify(early));
     await page.click('.mo-view--result .btn--primary');
     ok(await page.eval(dialogOpen('mo-duel')), 'duel layer stays up while resolving');
   } else notes.push('handoff arrived before the result was read (' + early.phase + ')');
@@ -252,6 +254,7 @@ async function suite(page, tag, o) {
     if (!notes.includes('CM.table missing')) notes.push('CM.table missing');
   }
   ok(promo.focus === 'q', 'queen focused first');
+  ok(await page.eval('getComputedStyle(document.querySelector(".mo-promo__scrim")).backgroundColor') === 'rgba(11, 32, 25, 0.55)', 'promotion scrim is the felt veil');
   await page.key('ArrowDown');
   ok(await page.eval('document.activeElement.dataset.piece') === 'n', 'arrow keys move between pieces');
   await shot('promotion');
@@ -270,6 +273,7 @@ async function suite(page, tag, o) {
   await page.waitFor(dialogOpen('mo-menu-dialog'), 2000);
   await page.wait(400);
   ok(await page.eval('document.activeElement.textContent === "Resume"'), 'menu focuses Resume');
+  ok(await page.eval('(() => { const b = [...document.querySelectorAll("#dialog button")].find(x => x.textContent === "Resign"); return b.classList.contains("btn--quiet") && !b.classList.contains("btn--danger") && getComputedStyle(b).color === "rgb(224, 90, 74)"; })()'), 'Resign is a quiet button with coral text');
   ok(await page.eval('(() => { const r = document.getElementById("dialog").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.getElementById("dialog").scrollHeight <= document.getElementById("dialog").clientHeight + 1; })()'), 'menu fits without scrolling');
   await shot('menu');
   await page.eval('[...document.querySelectorAll("#dialog button")].find(b => b.textContent === "Resign").click()');
@@ -282,6 +286,7 @@ async function suite(page, tag, o) {
   const over = await page.eval('document.getElementById("dialog").textContent');
   ok(/White wins/.test(over) && /By resignation/.test(over) && /Black/.test(over), 'game over headline: ' + over.slice(0, 80));
   ok(await page.eval('document.querySelectorAll("#dialog .mo-score").length === 2'), 'both scores shown');
+  ok(await page.eval('getComputedStyle(document.getElementById("dialog"), "::backdrop").backgroundColor') === 'rgba(11, 32, 25, 0.55)', 'game over uses the light felt backdrop');
   ok(await page.eval('(() => { const d = document.getElementById("dialog"), r = d.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && d.scrollHeight <= d.clientHeight + 1; })()'), 'game over fits without scrolling');
   ok(await page.eval('document.documentElement.scrollWidth <= innerWidth'), 'no horizontal overflow');
   await shot('over');

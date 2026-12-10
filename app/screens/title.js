@@ -46,7 +46,7 @@
         '</div>' +
       '</div>' +
       `<button type="button" class="btn btn--quiet btn--icon title__fs" data-fullscreen aria-label="Fullscreen" aria-pressed="false">${FS_ICON}</button>` +
-      '<p class="title__version">Local playtest · Online and solo coming</p>';
+      '<p class="title__version">Local playtest \u00b7 Online and solo coming</p>';
     return el;
   }
 

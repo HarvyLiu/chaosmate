@@ -28,17 +28,17 @@
 }
 
 /* ---------- Side columns ----------
-   Both 240 px, spanning exactly from the top bar's top to the bottom bar's bottom.
-   Left: menu row (level with the opponent bar), objective, move list filling the rest.
-   Right: opponent's hand tray (level with the opponent bar), last played card (only once a card
-   has been played), your deck tray (level with your bar). */
+   Both 240 px, spanning the opponent bar's top to your bar's bottom.
+   Left: menu row (level with the opponent bar) and the move list, sized to its content.
+   Right: the objective card as the visual anchor, then the last played card (once one is played),
+   centred on the board. The opponent's card backs and your deck live inside the bars. */
 .tbl__left, .tbl__right {
-  display: flex; flex-direction: column; gap: var(--space-3);
+  display: flex; flex-direction: column; gap: var(--space-4);
   width: min(var(--side), 100%);
   min-height: 0;
 }
 .tbl__left { grid-area: left; justify-self: end; }
-.tbl__right { grid-area: right; justify-self: start; }
+.tbl__right { grid-area: right; justify-self: start; justify-content: center; }
 .tbl__menu-row { display: flex; align-items: center; gap: var(--space-3); height: var(--bar-h); flex: none; }
 .tbl__format {
   display: inline-flex; align-items: center; min-height: 30px; padding: 0 var(--space-3);
@@ -52,42 +52,50 @@
   color: var(--cream-2); margin-bottom: var(--space-2);
 }
 
-/* Objective card: cream paper, coral edge when a world rule is in play. */
+/* Objective: a cream card with a medallion; coral when a world rule is in play. */
 .tbl__obj {
   position: relative; flex: none;
-  display: grid; gap: var(--space-1);
-  padding: var(--space-3) var(--space-4) var(--space-4);
+  display: grid; justify-items: center; gap: var(--space-2);
+  padding: var(--space-5) var(--space-5) var(--space-6);
   border-radius: var(--radius-panel);
-  background: var(--cream-1); color: var(--ink-0);
-  box-shadow: 0 4px 0 var(--felt-0), var(--shadow-soft);
+  background: var(--cream-1); color: var(--ink-0); text-align: center;
+  box-shadow: inset 0 0 0 1px rgba(27, 36, 32, .08), 0 5px 0 var(--felt-0), var(--shadow-soft);
 }
-.tbl__obj::before {
-  content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 4px;
-  border-radius: 0 4px 4px 0; background: var(--board-dark);
+.tbl__obj::before { /* inner rule, like a printed card frame */
+  content: ""; position: absolute; inset: 7px; border-radius: 9px;
+  box-shadow: inset 0 0 0 1.5px rgba(115, 149, 82, .45); pointer-events: none;
 }
-.tbl__obj.is-world::before { background: var(--chaos); }
-.tbl__obj.is-over::before { background: var(--gold-dark); }
+.tbl__obj.is-world::before { box-shadow: inset 0 0 0 1.5px rgba(224, 90, 74, .55); }
+.tbl__obj.is-over::before { box-shadow: inset 0 0 0 1.5px rgba(200, 144, 42, .7); }
 .tbl__obj::after { /* flash ring when the objective changes (opacity only) */
   content: ""; position: absolute; inset: -4px; border-radius: calc(var(--radius-panel) + 4px);
   box-shadow: 0 0 0 3px var(--gold), 0 0 24px rgba(244, 193, 79, .6);
   opacity: 0; pointer-events: none;
 }
-.tbl__kicker { font: 700 .7rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+.tbl__obj-mark {
+  display: grid; place-items: center; width: 56px; height: 56px; padding: 9px; margin-top: -2px;
+  border-radius: 50%; background: var(--board-dark);
+  box-shadow: 0 0 0 3px var(--cream-1), 0 0 0 4.5px rgba(115, 149, 82, .5);
+}
+.tbl__obj.is-world .tbl__obj-mark { background: var(--chaos); box-shadow: 0 0 0 3px var(--cream-1), 0 0 0 4.5px rgba(224, 90, 74, .5); }
+.tbl__obj.is-over .tbl__obj-mark { background: var(--gold-dark); box-shadow: 0 0 0 3px var(--cream-1), 0 0 0 4.5px rgba(200, 144, 42, .55); }
+.tbl__obj-mark .chessman { width: 100%; height: 100%; }
+.tbl__kicker { font: 700 .7rem/1 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2); }
 .tbl__obj.is-world .tbl__kicker { color: var(--chaos-dark); }
-.tbl__obj-title { font: 850 1.3rem/1.1 var(--font-display); letter-spacing: var(--display-tracking); }
-.tbl__obj-text { font-size: .9rem; line-height: 1.35; color: var(--ink-1); }
+.tbl__obj-title { font: 850 1.55rem/1.08 var(--font-display); letter-spacing: var(--display-tracking); }
+.tbl__obj-text { font-size: .92rem; line-height: 1.38; color: var(--ink-1); }
 .tbl__obj-text:empty { display: none; }
 
-/* Moves: six persistent rows in a panel that fills the rest of the column. */
+/* Moves: sized to its content (at most six rows). */
 .tbl__moves {
-  flex: 1 1 auto; min-height: 0; overflow: hidden;
+  flex: 0 1 auto; min-height: 0; overflow: hidden;
   padding: var(--space-3) var(--space-2) var(--space-2);
   border-radius: var(--radius-panel);
   background: rgba(11, 32, 25, .55);
   box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .09);
 }
 .tbl__moves .tbl__label { padding-left: var(--space-3); }
-.tbl__mlist { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: 32px; gap: 2px; align-content: start; }
+.tbl__mlist { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: 32px; gap: 2px; align-content: start; max-height: calc(6 * 32px + 5 * 2px); }
 .tbl__mlist[data-empty]::before { content: "No moves yet."; padding-left: var(--space-3); color: var(--cream-2); font-size: .9rem; line-height: 32px; }
 .mv {
   display: grid; grid-template-columns: 2.6em 10px 1fr auto; align-items: center; gap: var(--space-2);
@@ -103,48 +111,46 @@
 .mv__card { width: 9px; height: 9px; transform: rotate(45deg); background: var(--gold); box-shadow: 0 0 0 1.5px var(--felt-0); opacity: 0; }
 .mv.has-card .mv__card { opacity: 1; }
 
-/* Trays: bar-height panels in the right column. */
-.tbl__tray {
-  flex: none; display: flex; align-items: center; gap: var(--space-3);
-  height: var(--bar-h); padding: 0 var(--space-4) 0 var(--space-2);
-  border-radius: 12px;
-  background: rgba(11, 32, 25, .62);
-  box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .09);
+/* Hand / deck stacks inside the bars. */
+.bar__stack { flex: none; display: flex; align-items: center; gap: var(--space-2); }
+.bar__count { font: 600 .82rem/1 var(--font-ui); color: var(--cream-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bar__count b { color: var(--cream-0); font-weight: 750; }
+.tbl__fan { --card-w: 24px; position: relative; flex: none; width: 56px; height: 40px; }
+.tbl__fan::before { /* no cards: a faint card outline at 40 % */
+  content: ""; position: absolute; left: 16px; top: 3px; width: var(--card-w); aspect-ratio: 5 / 7;
+  border-radius: 4px; box-shadow: inset 0 0 0 1.5px rgba(255, 250, 240, .4); opacity: 0;
+  transition: opacity var(--dur-hover) linear;
 }
-.tbl__tray-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.tbl__tray-name { font: 850 1rem/1.1 var(--font-display); letter-spacing: var(--display-tracking); color: var(--cream-0); white-space: nowrap; }
-.tbl__count { font: 600 .8rem/1 var(--font-ui); color: var(--cream-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tbl__fan { --card-w: 26px; position: relative; flex: none; width: 84px; height: 44px; }
+.tbl__fan.is-empty::before { opacity: 1; }
 .tbl__fan-card {
-  position: absolute; left: 29px; top: 4px;
+  position: absolute; left: 16px; top: 3px;
   transform-origin: 50% 130%;
-  transform: translateX(calc((var(--i) - (var(--n, 1) - 1) / 2) * 7px)) rotate(calc((var(--i) - (var(--n, 1) - 1) / 2) * 7deg));
+  transform: translateX(calc((var(--i) - (var(--n, 1) - 1) / 2) * 5px)) rotate(calc((var(--i) - (var(--n, 1) - 1) / 2) * 8deg));
   transition: transform var(--dur-slide) var(--ease-inplace), opacity var(--dur-slide) var(--ease-inplace);
 }
-.tbl__fan-card .cm-card { box-shadow: 0 1px 0 rgba(0, 0, 0, .3); }
+.tbl__fan-card .cm-card, .tbl__pile-card .cm-card { box-shadow: 0 1px 0 rgba(0, 0, 0, .35); }
 .tbl__fan-card.is-out { opacity: 0; transform: translateY(8px); }
-.tbl__deck { margin-top: auto; }
-.tbl__pile { --card-w: 26px; position: relative; flex: none; width: 40px; height: 44px; }
-.tbl__pile::before { /* empty deck: a faint solid card shape */
-  content: ""; position: absolute; left: 4px; top: 4px; width: var(--card-w); aspect-ratio: 5 / 7;
-  border-radius: 5px; background: rgba(255, 250, 240, .08); opacity: 0;
+.tbl__pile { --card-w: 24px; position: relative; flex: none; width: 34px; height: 40px; }
+.tbl__pile::before { /* empty deck: the same faint outline */
+  content: ""; position: absolute; left: 3px; top: 5px; width: var(--card-w); aspect-ratio: 5 / 7;
+  border-radius: 4px; box-shadow: inset 0 0 0 1.5px rgba(255, 250, 240, .4); opacity: 0;
 }
 .tbl__pile.is-empty::before { opacity: 1; }
-.tbl__pile-card { position: absolute; left: 4px; top: 4px; transform: translate(calc(var(--i) * 3px), calc(var(--i) * -2px)); transition: opacity var(--dur-hover) linear; }
-.tbl__pile-card .cm-card { box-shadow: 0 1px 0 rgba(0, 0, 0, .3); }
+.tbl__pile-card { position: absolute; left: 3px; top: 5px; transform: translate(calc(var(--i) * 2.5px), calc(var(--i) * -2px)); transition: opacity var(--dur-hover) linear; }
 .tbl__pile-card.is-out { opacity: 0; }
 
 /* Last played: hidden until a card has been played. */
 .tbl__played {
-  flex: 1 1 auto; min-height: 0;
-  display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  flex: none; display: flex; flex-direction: column; align-items: center;
   opacity: 0; visibility: hidden;
   transition: opacity var(--dur-select) var(--ease-inplace), visibility 0s linear var(--dur-select);
 }
+.tbl__played:not(.is-shown) { position: absolute; }
 .tbl__played.is-shown { opacity: 1; visibility: visible; transition: opacity var(--dur-select) var(--ease-inplace); }
-.tbl__played-slot { --card-w: 140px; position: relative; width: var(--card-w); aspect-ratio: 5 / 7; border-radius: var(--radius-card); }
+.tbl__played-slot { --card-w: 132px; position: relative; width: var(--card-w); aspect-ratio: 5 / 7; border-radius: var(--radius-card); }
 .tbl__played-face { position: absolute; inset: 0; }
 .tbl__played-face .cm-card { pointer-events: none; }
+
 /* ---------- Player bars ---------- */
 .bar {
   display: flex; align-items: center; gap: var(--space-3);
@@ -195,7 +201,7 @@
 .bar.is-low.is-running .bar__time { animation: tbl-pulse 1s ease-in-out infinite; }
 @keyframes tbl-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 .bar.is-winner { box-shadow: inset 0 0 0 2px var(--gold); }
-.bar.is-winner .bar__name::after { content: " · Winner"; color: var(--gold); font-size: .85em; }
+.bar.is-winner .bar__name::after { content: " - Winner"; color: var(--gold); font-size: .85em; }
 
 /* ---------- Board ---------- */
 .board {
@@ -279,8 +285,8 @@
 .tbl__hand { grid-area: hand; position: relative; z-index: 6; min-width: 0; min-height: 0; }
 
 /* ---------- Compact landscape (phones) ----------
-   Left: menu, opponent bar, objective in the gap, own bar. Right: the hand slot, ≥ 12 px from
-   the board (column gap) and ≥ 8 px from the screen edge (padding). */
+   Left: menu, opponent bar, objective in the gap, own bar. Right: the hand slot, >= 12 px from
+   the board (column gap) and >= 8 px from the screen edge (padding). */
 .is-compact .tbl {
   --gap: 12px;
   --bar-h: 48px;
@@ -297,10 +303,11 @@
 }
 .is-compact .tbl__left { display: contents; }
 .is-compact .tbl__menu-row { grid-area: menu; height: auto; }
-.is-compact .tbl__obj { grid-area: obj; align-self: center; padding: var(--space-2) var(--space-3) var(--space-3); }
+.is-compact .tbl__obj { grid-area: obj; align-self: center; justify-items: start; text-align: left; gap: var(--space-1); padding: var(--space-3) var(--space-4) var(--space-4); }
 .is-compact .tbl__obj-title { font-size: 1.05rem; }
 .is-compact .tbl__obj-text { font-size: .8rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.is-compact .tbl__moves, .is-compact .tbl__right { display: none; }
+.is-compact .tbl__right { display: contents; }
+.is-compact .tbl__moves, .is-compact .tbl__played, .is-compact .bar__stack, .is-compact .tbl__obj-mark { display: none; }
 .is-compact .board { grid-row: 1 / -1; align-self: center; }
 .is-compact .bar { align-self: auto; gap: var(--space-2); padding: 0 4px 0 6px; border-radius: 10px; }
 .is-compact .bar__disc { width: 32px; height: 32px; padding: 4px; border-radius: 8px; }
@@ -309,46 +316,44 @@
 .is-compact .tbl__hand { grid-row: 1 / -1; align-self: stretch; }
 
 /* ---------- Portrait ----------
-   The top row and the bars + board are centred as one group above a 96 px hand strip. */
+   Menu + objective pill, bars and board top-aligned; the hand slot takes all the height below. */
 .is-portrait .tbl {
   --gap: 8px;
   --bar-h: 52px;
   --bar-gap: 6px;
-  --portrait-hand: 96px;
-  --board: min(calc(100vw - 16px), calc(100dvh - 72px - 2 * var(--bar-row) - var(--portrait-hand)), 640px);
+  --board: min(calc(100vw - 16px), calc(100dvh - 72px - 2 * var(--bar-row) - 140px), 640px);
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto var(--bar-row) var(--board) var(--bar-row) minmax(0, 1fr) var(--portrait-hand);
+  grid-template-rows: auto var(--bar-row) var(--board) var(--bar-row) minmax(0, 1fr);
   grid-template-areas:
-    ".      ."
     "menu   obj"
     "top    top"
     "board  board"
     "bottom bottom"
-    ".      ."
     "hand   hand";
   column-gap: var(--space-2);
   row-gap: 0;
   padding: max(8px, env(safe-area-inset-top)) 8px 0;
 }
-.is-portrait .tbl__left { display: contents; }
+.is-portrait .tbl__left, .is-portrait .tbl__right { display: contents; }
 .is-portrait .tbl__menu-row { grid-area: menu; height: auto; margin-bottom: var(--space-2); }
 .is-portrait .tbl__format { display: none; }
 .is-portrait .tbl__obj {
   grid-area: obj; align-self: center; display: flex; align-items: baseline; gap: var(--space-2);
   min-height: var(--hit-min); margin-bottom: var(--space-2); padding: 6px var(--space-4); border-radius: var(--radius-pill);
-  overflow: hidden;
+  overflow: hidden; text-align: left;
 }
-.is-portrait .tbl__obj::before { display: none; }
+.is-portrait .tbl__obj::before, .is-portrait .tbl__obj-mark, .is-portrait .tbl__kicker { display: none; }
 .is-portrait .tbl__obj::after { border-radius: var(--radius-pill); }
-.is-portrait .tbl__kicker { display: none; }
 .is-portrait .tbl__obj-title { flex: none; font-size: 1rem; }
 .is-portrait .tbl__obj-text { font-size: .8rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.is-portrait .tbl__moves, .is-portrait .tbl__right { display: none; }
+.is-portrait .tbl__moves, .is-portrait .tbl__played { display: none; }
 .is-portrait .board, .is-portrait .bar { justify-self: center; width: var(--board); }
-.is-portrait .bar__clock { min-width: 100px; height: 40px; font-size: 1.45rem; }
-/* The rotate hint shows at the top on the portrait table, clear of the hand. */
-html.is-portrait[data-screen="table"] #toast { top: max(12px, env(safe-area-inset-top)); bottom: auto; transform: translateY(-12px); }
-html.is-portrait[data-screen="table"] #toast.is-shown { transform: none; }
+.is-portrait .bar { gap: var(--space-2); }
+.is-portrait .bar__count-word { display: none; }
+.is-portrait .bar__clock { min-width: 96px; height: 40px; font-size: 1.45rem; }
+.is-portrait .tbl__hand { margin-top: var(--space-2); }
+/* The rotate hint sits in the free band between your bar and the hand, clear of both. */
+html.is-portrait[data-screen="table"] #toast { bottom: 136px; }
 /* ---------- Reduced motion: no slides, lifts or pulses ---------- */
 @media (prefers-reduced-motion: reduce) {
   .pc__g, .pc.is-hover .pc__g, .pc.is-drag .pc__g { transform: none !important; }

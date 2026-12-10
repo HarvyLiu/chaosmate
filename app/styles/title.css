@@ -1,4 +1,4 @@
-/* Title screen (writer A). Layers: kingdom art → drifting mist → scrim → menu, logo and card fan.
+/* Title screen (writer A). Layers: kingdom art -> drifting mist -> scrim -> menu, logo and card fan.
    Card fan: .title-card is the stationary hit slot; .title-card__deal (entrance), __bob (idle)
    and __lift (hover) are nested visuals with pointer-events off, so hover never moves the slot. */
 .title {
@@ -15,7 +15,7 @@
   background: #101e34 url("../../kingdom.svg") 74% 30% / cover no-repeat;
 }
 
-/* ---------- Ambient mist (≥ 20 s drift) ---------- */
+/* ---------- Ambient mist (>= 20 s drift) ---------- */
 .title__mist { position: absolute; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; }
 .title__mist span {
   position: absolute; left: -50%; top: 28%;
@@ -34,9 +34,10 @@
 .title__scrim {
   position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background:
-    linear-gradient(90deg, rgba(var(--scrim), .9) 0%, rgba(16, 41, 31, .76) 26%, rgba(23, 56, 43, .32) 50%, rgba(23, 56, 43, 0) 66%),
-    linear-gradient(0deg, rgba(var(--scrim), .64) 0%, rgba(var(--scrim), 0) 34%),
-    linear-gradient(rgba(23, 56, 43, .26), rgba(23, 56, 43, .26));
+    /* menu side: felt-dark for contrast, gone before the moon (~65% across) */
+    linear-gradient(90deg, rgba(var(--scrim), .88) 0%, rgba(16, 41, 31, .7) 24%, rgba(23, 56, 43, .25) 42%, rgba(23, 56, 43, 0) 54%),
+    /* felt grading only on the lower part of the art: starts at 45% of the height, ~25% strong */
+    linear-gradient(180deg, rgba(23, 56, 43, 0) 45%, rgba(23, 56, 43, .25) 72%, rgba(var(--scrim), .5) 100%);
 }
 
 /* ---------- Layout (wide) ---------- */
@@ -148,8 +149,8 @@
 /* ---------- Compact landscape (phones): no sample cards; logo and Play get the room ---------- */
 .is-compact .title__scrim {
   background:
-    linear-gradient(90deg, rgba(var(--scrim), .9) 0%, rgba(16, 41, 31, .74) 38%, rgba(23, 56, 43, .24) 60%, rgba(23, 56, 43, 0) 70%),
-    linear-gradient(rgba(23, 56, 43, .26), rgba(23, 56, 43, .26));
+    linear-gradient(90deg, rgba(var(--scrim), .9) 0%, rgba(16, 41, 31, .74) 38%, rgba(23, 56, 43, .24) 52%, rgba(23, 56, 43, 0) 62%),
+    linear-gradient(180deg, rgba(23, 56, 43, 0) 45%, rgba(23, 56, 43, .25) 75%, rgba(var(--scrim), .45) 100%);
 }
 .is-compact .title__layout {
   grid-template-columns: minmax(0, 380px) 1fr;
@@ -171,9 +172,9 @@
 .is-portrait .title__bg { background-position: 74% 50%; }
 .is-portrait .title__scrim {
   background:
-    linear-gradient(180deg, rgba(var(--scrim), .62) 0%, rgba(var(--scrim), 0) 26%),
-    linear-gradient(0deg, rgba(var(--scrim), .94) 0%, rgba(16, 41, 31, .76) 30%, rgba(23, 56, 43, 0) 58%),
-    linear-gradient(rgba(23, 56, 43, .26), rgba(23, 56, 43, .26));
+    linear-gradient(180deg, rgba(var(--scrim), .5) 0%, rgba(var(--scrim), 0) 16%),
+    /* the menu sits low in portrait, so the felt grading carries its contrast; it starts below the moon */
+    linear-gradient(180deg, rgba(23, 56, 43, 0) 45%, rgba(16, 41, 31, .25) 55%, rgba(16, 41, 31, .76) 72%, rgba(var(--scrim), .94) 100%);
 }
 .is-portrait .title__layout {
   --card-w: min(29vw, 132px);
@@ -186,7 +187,7 @@
 .is-portrait .title__brand { align-self: start; justify-items: center; text-align: center; }
 .is-portrait .title__logo { font-size: min(15.5vw, 80px); }
 .is-portrait .title__ornament { margin-left: 0; }
-.is-portrait .title__tagline { margin-left: 0; font-size: min(5vw, 22px); }
+.is-portrait .title__tagline { margin-left: 0; font-size: min(5vw, 22px); padding: 2px 14px 4px; border-radius: var(--radius-pill); background: rgba(11, 32, 25, .62); } /* sits over the moon here */
 .is-portrait .title__fan { justify-self: center; margin: 0; }
 .is-portrait .title__menu { justify-self: center; width: min(340px, 100%); }
 .is-portrait .title__play { min-height: 64px; }

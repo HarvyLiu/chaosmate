@@ -1,7 +1,7 @@
 /* Match setup (writer A). Felt table, gold section labels, tile/segmented choices, deck slots
    and a large Start. A max-1128 px block centred in the viewport. Wide: options left, decks
    right with Start directly under them. Portrait: one column with a sticky full-width Start.
-   Spacing: label → control 12 px, between sections 40 px (16 px on landscape phones). */
+   Spacing: label -> control 12 px, between sections 40 px (16 px on landscape phones). */
 .setup {
   --tile-bg: var(--felt-2);
   --line: rgba(251, 241, 217, .12);
@@ -180,13 +180,14 @@
 .is-compact .mode-tile__icon--pair svg { width: 24px; height: 24px; }
 .is-compact .mode-tile__icon--pair svg + svg { margin-top: 6px; margin-left: -8px; }
 .is-compact .mode-tile__name { font-size: .98rem; }
-.is-compact .mode-tile__sub { font-size: .72rem; }
 .is-compact .mode-tile__badge { top: 5px; right: 5px; }
 .is-compact .mode-tile__badge--on { width: 20px; height: 20px; }
 .is-compact .mode-tile__badge--on svg { width: 12px; height: 12px; }
 .is-compact .mode-tile.is-selected .mode-tile__text { padding-right: 18px; }
 .is-compact .mode-tile__badge--soon { height: 18px; padding: 0 6px; font-size: .58rem; }
-.is-compact .setup__modes { grid-template-columns: 1.5fr 1fr 1fr; gap: var(--space-2); }
+.is-compact .setup__modes { grid-template-columns: 1.9fr 1fr 1fr; gap: var(--space-2); }
+/* "2 players - one device" fits on one line here; never more than two */
+.is-compact .mode-tile__sub { font-size: .7rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .is-compact .mode-tile.is-locked { grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 4px; }
 .is-compact .mode-tile.is-locked .mode-tile__icon, .is-compact .mode-tile.is-locked .mode-tile__sub { display: none; }
 .is-compact .mode-tile.is-locked .mode-tile__badge--soon { position: static; }

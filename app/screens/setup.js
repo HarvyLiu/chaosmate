@@ -33,7 +33,7 @@
             '<div class="setup__modes">' +
               `<button type="button" class="mode-tile is-selected" aria-pressed="true" data-mode="pass">` +
                 `<span class="mode-tile__icon mode-tile__icon--pair">${piece('K')}${piece('k')}</span>` +
-                '<span class="mode-tile__text"><span class="mode-tile__name">Pass &amp; Play</span><span class="mode-tile__sub">2 players · one device</span></span>' +
+                '<span class="mode-tile__text"><span class="mode-tile__name">Pass &amp; Play</span><span class="mode-tile__sub">2 players \u00b7 one device</span></span>' +
                 `<span class="mode-tile__badge mode-tile__badge--on">${CHECK}</span></button>` +
               `<button type="button" class="mode-tile is-locked" disabled data-mode="online" aria-label="Online, coming soon">` +
                 `<span class="mode-tile__icon">${GLOBE}</span>` +
@@ -41,7 +41,7 @@
                 `<span class="mode-tile__badge mode-tile__badge--soon">${LOCK}Soon</span></button>` +
               `<button type="button" class="mode-tile is-locked" disabled data-mode="solo" aria-label="Solo, coming soon">` +
                 `<span class="mode-tile__icon">${piece('N')}</span>` +
-                '<span class="mode-tile__text"><span class="mode-tile__name">Solo</span><span class="mode-tile__sub">1 player · practice</span></span>' +
+                '<span class="mode-tile__text"><span class="mode-tile__name">Solo</span><span class="mode-tile__sub">1 player \u00b7 practice</span></span>' +
                 `<span class="mode-tile__badge mode-tile__badge--soon">${LOCK}Soon</span></button>` +
             '</div>' +
           '</section>' +
@@ -106,7 +106,7 @@
       slot.classList.toggle('is-short', missing > 0);
       slot.querySelector('[data-count]').textContent = n;
       slot.querySelector('[data-size]').textContent = size;
-      slot.querySelector('[data-status]').textContent = missing > 0 ? `Incomplete — ${cardsWord(missing)} short` : 'Ready';
+      slot.querySelector('[data-status]').textContent = missing > 0 ? `Incomplete \u2014 ${cardsWord(missing)} short` : 'Ready';
       if (missing > 0) short.push(seat);
     }
     const start = el.querySelector('[data-start]');

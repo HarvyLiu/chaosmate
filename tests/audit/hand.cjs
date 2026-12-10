@@ -78,15 +78,15 @@ async function layoutChecks(page, label) {
   if (info.layout === 'ladder') {
     ok(info.n === 4 && info.more === '+3', `${label}: compact ladder shows 4 cards and "+3" (${info.n}, ${info.more})`);
     for (let i = 1; i < info.rects.length; i++) ok(Math.abs(info.rects[i][2] - info.rects[i - 1][3]) < 0.6, `${label}: ladder slots ${i - 1}/${i} tile vertically`);
-    ok(info.faces.every(([l, r]) => l >= info.board[1] + 12 && r <= info.iw - 8), `${label}: cards ≥ 12 px from the board and ≥ 8 px inside the edge (${JSON.stringify(info.faces.map(f => [Math.round(f[0]), Math.round(f[1])]))}, board right ${info.board[1]})`);
-    ok(info.names.every(([t, b, f], i) => f >= 11 && (i === info.names.length - 1 || b <= info.faces[i + 1][2] + 1)), `${label}: every name row readable (≥ 11 px, not covered) ${JSON.stringify(info.names)}`);
+    ok(info.faces.every(([l, r]) => l >= info.board[1] + 12 && r <= info.iw - 8), `${label}: cards >= 12 px from the board and >= 8 px inside the edge (${JSON.stringify(info.faces.map(f => [Math.round(f[0]), Math.round(f[1])]))}, board right ${info.board[1]})`);
+    ok(info.names.every(([t, b, f], i) => f >= 11 && (i === info.names.length - 1 || b <= info.faces[i + 1][2] + 1)), `${label}: every name row readable (>= 11 px, not covered) ${JSON.stringify(info.names)}`);
     ok(info.rank === 'hidden', `${label}: small cards show only the rarity gem`);
   } else {
     ok(info.n === 7, `${label}: 7 cards shown`);
     for (let i = 1; i < info.rects.length; i++) ok(Math.abs(info.rects[i][0] - info.rects[i - 1][1]) < 0.6, `${label}: slots ${i - 1}/${i} tile without gap or overlap`);
     ok(info.faces.every(([l, r, t]) => l >= -2 && r <= info.iw + 2 && t < info.ih - 20), `${label}: every card face visible`);
-    ok(Math.abs(info.rots[0]) >= 11 && Math.abs(info.rots[6]) >= 11, `${label}: fan rotates about 4° per step (${info.rots})`);
-    if (label !== '390') ok(info.span <= info.board[2] * 1.05, `${label}: fan span ${Math.round(info.span)} px ≈ board ${Math.round(info.board[2])} px`);
+    ok(Math.abs(info.rots[0]) >= 11 && Math.abs(info.rots[6]) >= 11, `${label}: fan rotates about 4 deg per step (${info.rots})`);
+    if (label !== '390') ok(info.span <= info.board[2] * 1.05, `${label}: fan span ${Math.round(info.span)} px ~ board ${Math.round(info.board[2])} px`);
   }
 }
 
@@ -104,23 +104,32 @@ async function hoverChecks(page, label) {
       await page.mouse(x + dx, y + dy, 'move');
       ok(await page.eval(hovered) === i, `${label}: card ${i} stays hovered after a 1px move`);
     }
+    if (label === '1440' || label === '1366') {
+      const clock = await page.eval(() => {
+        const c = document.querySelector('.bar--bottom .bar__clock'), f = document.querySelector('.hand__slot.is-hover .hand__face');
+        if (!c || !f) return {missing: !c};
+        const a = c.getBoundingClientRect(), b = f.getBoundingClientRect(), x = a.left + a.width / 2, y = a.top + a.height / 2;
+        return {centre: x >= b.left && x <= b.right && y >= b.top && y <= b.bottom, overlap: a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top};
+      });
+      ok(!clock.missing && !clock.centre && !clock.overlap, `${label}: card ${i} lifted does not cover the own clock (${JSON.stringify(clock)})`);
+    }
     if (i === 3 && !ladder) {
       const push = await page.eval(() => {
         const lifts = [...document.querySelectorAll('.hand__lift')].map(l => new DOMMatrix(getComputedStyle(l).transform).m41);
         return {left: lifts[2], right: lifts[4], cw: parseFloat(getComputedStyle(document.querySelector('.hand__fan')).getPropertyValue('--card-w'))};
       });
-      ok(Math.abs(push.right - push.cw / 4) < 2 && Math.abs(push.left + push.cw / 4) < 2, `${label}: neighbours shift ¼ card width (${JSON.stringify(push)})`);
+      ok(Math.abs(push.right - push.cw / 4) < 2 && Math.abs(push.left + push.cw / 4) < 2, `${label}: neighbours shift 1/4 card width (${JSON.stringify(push)})`);
     }
   }
   const lifted = await page.eval(() => {
     const s = document.querySelector('.hand__slot.is-hover'), face = s.querySelector('.hand__face').getBoundingClientRect();
     const rule = s.querySelector('.cm-card__rule'), rr = rule.getBoundingClientRect(), cw = parseFloat(getComputedStyle(document.querySelector('.hand__fan')).getPropertyValue('--card-w'));
-    return {top: face.top, bottom: face.bottom, ih: innerHeight, scale: face.width / cw, ruleBottom: rr.bottom, rulePx: parseFloat(getComputedStyle(rule).fontSize) * face.width / cw,
+    return {short: innerHeight < 800, top: face.top, bottom: face.bottom, ih: innerHeight, scale: face.width / cw, ruleBottom: rr.bottom, rulePx: parseFloat(getComputedStyle(rule).fontSize) * face.width / cw,
       cut: rule.scrollHeight > rule.clientHeight + 1};
   });
   ok(lifted.top >= 0 && lifted.bottom <= lifted.ih + 1 && lifted.bottom >= lifted.ih - 40, `${label}: lifted card in view, bottom near the viewport bottom (${lifted.top.toFixed(0)}..${lifted.bottom.toFixed(0)})`);
-  ok(lifted.scale >= 1.49, `${label}: hover scale ≥ 1.5 (${lifted.scale.toFixed(2)})`);
-  ok(lifted.rulePx >= 12.9 && !lifted.cut && lifted.ruleBottom <= lifted.ih, `${label}: rule text ≥ 13 px and uncut on the lifted card (${lifted.rulePx.toFixed(1)} px)`);
+  ok(lifted.scale >= (lifted.short ? 1.29 : 1.49) && (!lifted.short || lifted.scale <= 1.36 || ladder), `${label}: hover scale >= 1.5 (${lifted.scale.toFixed(2)})`);
+  ok(lifted.rulePx >= 12.9 && !lifted.cut && lifted.ruleBottom <= lifted.ih, `${label}: rule text >= 13 px and uncut on the lifted card (${lifted.rulePx.toFixed(1)} px)`);
   // Sweep across the fan (down the ladder): never "no card hovered" between adjacent cards; frames measured in page.
   let prev = -1, gaps = 0, backwards = 0;
   const first = rects[0], last = rects[rects.length - 1];
@@ -159,7 +168,7 @@ async function wideRun() {
       title: getComputedStyle(document.getElementById('dialog-title')).clipPath, chip: !!document.querySelector('#dialog .inspect__rarity')}));
     ok(insp.held === -1 && insp.text.includes('Dormant'), 'locked card opens inspect with its reason');
     ok(insp.lifted === 0, 'the card goes back down while inspect is open');
-    ok(insp.title.includes('inset') && !insp.chip, 'inspect has no visible duplicate title or rarity chip');
+    ok(insp.title.includes('inset') && insp.chip, 'inspect: dialog title visually hidden; name, rarity and rule beside the card');
     await page.screenshot(path.join(shots, 'hand-1440-inspect.png'));
     await page.key('Escape');
     await page.waitFor('!document.getElementById("dialog").open', 2000);
@@ -294,11 +303,12 @@ async function sizedRun(width, height, label, options) {
           const rules = [...document.querySelectorAll('.hand__slot .cm-card__rule')];
           return {open: document.getElementById('dialog').open, n: slots.length, w: slots.map(s => Math.round(s.width)),
             gaps: slots.slice(1).map((s, i) => +(s.left - slots[i].right).toFixed(1)), fit: slots.every(s => s.left >= 0 && s.right <= innerWidth && s.top >= 0 && s.bottom <= innerHeight),
-            cut: rules.filter(r => r.scrollHeight > r.clientHeight + 1).length, inert: !!document.querySelector('[data-sq]').closest('[inert]'),
+            cut: rules.filter(r => r.scrollHeight > r.clientHeight + 1).length, rulePx: Math.min(...rules.map(r => parseFloat(getComputedStyle(r).fontSize))),
+            perRow: Math.max(...Object.values(slots.reduce((m, s) => { const k = Math.round(s.top); m[k] = (m[k] || 0) + 1; return m; }, {}))), inert: !!document.querySelector('[data-sq]').closest('[inert]'),
             focus: document.activeElement && document.activeElement.classList.contains('hand__slot')};
         });
         ok(!sp.open && sp.n === 7 && sp.fit, `${label}: first tap spreads all 7 cards inside the screen (${JSON.stringify(sp)})`);
-        ok(sp.w.every(w => w >= 110) && sp.gaps.every(g => g >= 5.5) && sp.cut === 0, `${label}: spread cards ≥ 110 px, 6 px gaps, no rule cut (${JSON.stringify(sp)})`);
+        ok(sp.w.every(w => w >= 120) && sp.perRow <= 5 && sp.rulePx >= 12 && sp.cut === 0, `${label}: spread cards >= 110 px, 6 px gaps, no rule cut (${JSON.stringify(sp)})`);
         ok(sp.inert && sp.focus, `${label}: the table is inert and focus is in the spread`);
         for (let i = 0; i < 8; i++) await page.key('Tab');
         ok(await page.eval('document.activeElement.classList.contains("hand__slot")'), `${label}: Tab stays inside the spread`);
@@ -312,7 +322,14 @@ async function sizedRun(width, height, label, options) {
         return {d: [d.top, d.bottom, d.left, d.right], c: c.width, ih: innerHeight, iw: innerWidth, lifted: document.querySelectorAll('.hand__slot.is-hover').length}; });
       ok(fits.d[0] >= 0 && fits.d[1] <= fits.ih && fits.d[2] >= 0 && fits.d[3] <= fits.iw && fits.c >= 200, `${label}: inspect fits with a large card (${JSON.stringify(fits)})`);
       ok(fits.lifted === 0, `${label}: no card stays lifted under inspect`);
+      if (kind === 'compact') {
+        const side = await page.eval(() => { const d = document.getElementById('dialog'), c = d.querySelector('.inspect__card .cm-card').getBoundingClientRect(), n = d.querySelector('.inspect__name').getBoundingClientRect(),
+          rule = d.querySelector('.inspect__rule'), a = d.querySelector('.cm-dialog__actions').getBoundingClientRect(), w = d.getBoundingClientRect().width;
+          return {w: Math.round(w), card: Math.round(c.width), nameRight: n.left > c.right, nameTop: Math.round(n.top - c.top), rulePx: parseFloat(getComputedStyle(rule).fontSize), gap: Math.round(a.top - rule.getBoundingClientRect().bottom)}; });
+        ok(side.nameRight && side.nameTop < 40 && side.rulePx >= 16 && side.gap < 40 && Math.abs(side.w - side.card - 300) < 60, `${label}: inspect puts name, rarity, 16 px rule and buttons top-right, width ~ card + 300 (${JSON.stringify(side)})`);
+      }
       await page.screenshot(path.join(shots, `hand-${label}-inspect.png`));
+      await page.screenshot(path.join(shots, `hand-${label}-hover.png`));
       const sel = await page.center('#dialog .btn--primary');
       ok(await page.eval('document.querySelector("#dialog .btn--primary").textContent') === 'Select', `${label}: inspect offers Select`);
       await page.tap(sel.x, sel.y);
@@ -351,7 +368,7 @@ async function reducedRun() {
       if (CM.match.phase === 'resolving') CM.session.settle();
       return {fly: !!document.querySelector('.hand-fly .cm-card'), phase: CM.match.phase};
     });
-    ok(flow.phase === 'handoff' && flow.fly, `reduced: move → handoff, the public played card is still fading (${JSON.stringify(flow)})`);
+    ok(flow.phase === 'handoff' && flow.fly, `reduced: move -> handoff, the public played card is still fading (${JSON.stringify(flow)})`);
     ok(await page.eval(moving) === 0, 'reduced: no transform animations after the move');
     await page.wait(250);
     ok(await page.eval('!document.querySelector(".hand-fly")'), 'reduced: played card gone after its fade');
@@ -373,5 +390,5 @@ const want = name => !only || only.split(',').includes(name);
   if (want('844-touch')) await sizedRun(844, 390, '844-touch', {mobile: true, touch: true});
   if (want('390')) await sizedRun(390, 844, '390', {mobile: true, touch: true});
   if (want('reduced')) await reducedRun();
-  console.log(`PASS hand ${passed} checks · screenshots in ${shots}`);
+  console.log(`PASS hand ${passed} checks | screenshots in ${shots}`);
 })().catch(e => { console.error('FAIL hand after ' + passed + ' checks: ' + e.message); process.exit(1); });

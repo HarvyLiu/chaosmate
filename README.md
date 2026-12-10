@@ -16,7 +16,10 @@ Visit http://127.0.0.1:8000/. Ctrl+C stops the server.
 node --test tests/engine.cjs          # engine rules (19 tests)
 node tests/audit/smoke.cjs            # UI smoke (e4 e5 through the UI) + tests/flow.html, headless Chrome
 node tests/audit/smoke.cjs --reduced  # same with prefers-reduced-motion
+node tests/audit/title.cjs            # also: table, hand, moments, collection (layout, hover, privacy, motion)
 ```
+
+Screen audits write screenshots to `%TEMP%\opencode\v3\`. Their frame checks measure main-thread work per frame (`page.jank`); raw rAF gaps in headless Chrome are logged only, because headless GPU presentation can stall on its own.
 
 `tests/flow.html` also runs on its own: open it in a browser (file or served) and read `PASS n checks` / `FAIL …`.
 Headless one-liner:

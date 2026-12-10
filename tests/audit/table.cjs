@@ -1,7 +1,7 @@
 'use strict';
 // Table audit (writer B). Layout at five sizes, board centring, clock visibility, side-column
 // alignment, node churn during select / move / capture, hover on movable vs non-movable pieces,
-// keyboard move e2→e4, Escape (deselect, cancel drag), drag move, rAF pacing during a move,
+// keyboard move e2\u2192e4, Escape (deselect, cancel drag), drag move, rAF pacing during a move,
 // orientation flip only while the moments layer reports `cover {covered:true}` (or, if it never
 // does, on reveal while the curtain is still open), reduced motion. Fails on any page error.
 // Screenshots: %TEMP%\opencode\v3\table-*.png. Usage: node tests/audit/table.cjs
@@ -76,7 +76,8 @@ async function layout(w, h, mobile, shot) {
         return {inView: inView(b), onTop: !!hit && (c.contains(hit) || hit === c)};
       });
       const top = R('.bar--top'), bottom = R('.bar--bottom'), left = R('.tbl__left'), right = R('.tbl__right');
-      const opp = R('.tbl__opp'), deck = R('.tbl__deck'), hand = R('[data-hand-slot]');
+      const hand = R('[data-hand-slot]'), moves = R('.tbl__moves'), obj = R('.tbl__obj');
+      const inBar = (s, b) => { const e = document.querySelector(s); return !!e && !!e.closest(b) && getComputedStyle(e).display !== 'none'; };
       const dashed = [...document.querySelectorAll('.tbl, .tbl *')].some(e => getComputedStyle(e).borderStyle.includes('dashed') ||
         getComputedStyle(e, '::before').borderStyle.includes('dashed') || getComputedStyle(e, '::after').borderStyle.includes('dashed'));
       return {
@@ -87,17 +88,18 @@ async function layout(w, h, mobile, shot) {
         playedShown: getComputedStyle(document.querySelector('.tbl__played')).visibility === 'visible',
         cols: left && right && getComputedStyle(document.querySelector('.tbl__left')).display !== 'contents' ? {
           lw: left.width, rw: right.width, lt: left.top, rt: right.top, lb: left.bottom, rb: right.bottom,
-          barTop: top.top, barBottom: bottom.bottom, oppTop: opp.top, oppH: opp.height, topH: top.height, deckBottom: deck.bottom
+          barTop: top.top, barBottom: bottom.bottom, movesH: moves.height, objMid: obj.top + obj.height / 2, boardMid: r.top + r.height / 2,
+          handInTop: inBar('[data-stack="hand"]', '.bar--top'), deckInBottom: inBar('[data-stack="deck"]', '.bar--bottom')
         } : null,
         hand: hand && {gapBoard: hand.left - r.right, gapEdge: innerWidth - hand.right, h: hand.height, top: hand.top},
         bottomBar: bottom && bottom.bottom
       };
     });
-    const tag = `${w}×${h}`;
+    const tag = `${w}\u00d7${h}`;
     ok(m.squares === 64, `${tag}: 64 squares`);
     ok(m.sw <= w, `${tag}: no horizontal overflow (${m.sw})`);
     ok(m.sh <= h, `${tag}: no vertical scroll (${m.sh})`);
-    ok(Math.abs(m.board.w - m.board.h) < 1 && m.board.w >= 280, `${tag}: board square (${m.board.w}×${m.board.h})`);
+    ok(Math.abs(m.board.w - m.board.h) < 1 && m.board.w >= 280, `${tag}: board square (${m.board.w}\u00d7${m.board.h})`);
     ok(m.board.inView, `${tag}: board fully visible`);
     if (m.kind !== 'portrait') ok(Math.abs(m.board.cx - m.cx) <= 8, `${tag}: board centred (${(m.board.cx - m.cx).toFixed(1)} px)`);
     ok(m.clocks.length === 2 && m.clocks.every(c => c.inView), `${tag}: both clocks in view`);
@@ -110,11 +112,12 @@ async function layout(w, h, mobile, shot) {
       ok(Math.abs(c.lw - 240) < 1 && Math.abs(c.rw - 240) < 1, `${tag}: both side columns 240 px (${c.lw}/${c.rw})`);
       ok(Math.abs(c.lt - c.barTop) < 1.5 && Math.abs(c.rt - c.barTop) < 1.5, `${tag}: columns top-aligned with the opponent bar`);
       ok(Math.abs(c.lb - c.barBottom) < 1.5 && Math.abs(c.rb - c.barBottom) < 1.5, `${tag}: columns bottom-aligned with your bar`);
-      ok(Math.abs(c.oppTop - c.barTop) < 1.5 && Math.abs(c.oppH - c.topH) < 1.5, `${tag}: opponent tray level with the opponent bar`);
-      ok(Math.abs(c.deckBottom - c.barBottom) < 1.5, `${tag}: deck tray level with your bar`);
+      ok(c.handInTop && c.deckInBottom, `${tag}: opponent card backs in the opponent bar, deck pile in your bar`);
+      ok(c.movesH < 110, `${tag}: Moves panel sized to its content (${c.movesH} px)`);
+      ok(Math.abs(c.objMid - c.boardMid) < 4, `${tag}: objective card centred on the board`);
     }
     if (m.kind === 'compact') ok(m.hand.gapBoard >= 12 && m.hand.gapEdge >= 8, `${tag}: hand slot 12 px from the board, 8 px from the edge (${m.hand.gapBoard}/${m.hand.gapEdge})`);
-    if (m.kind === 'portrait') ok(Math.abs(m.hand.h - 96) < 1 && m.hand.top >= m.bottomBar - 0.5, `${tag}: 96 px hand strip below your bar (${m.hand.h})`);
+    if (m.kind === 'portrait') ok(m.hand.h >= 110 && m.hand.top >= m.bottomBar - 0.5, `${tag}: hand slot below your bar is >= 110 px (${m.hand.h})`);
     if (shot) await page.screenshot(path.join(shots, `table-${w}x${h}.png`));
     clean(page, tag);
     console.log(`ok ${tag} (${m.kind}) board ${Math.round(m.board.w)} px`);
@@ -170,7 +173,7 @@ async function interaction() {
     await boardFree(page);
     await page.wait(500);
     await page.screenshot(path.join(shots, 'table-black-1440x900.png'));
-    // 1…d5 then 2.exd5: one piece removed.
+    // 1\u2026d5 then 2.exd5: one piece removed.
     await move(page, 11, 27); await passTurn(page);
     await page.mutations.start(['.sq', '.pc']);
     await move(page, 36, 27);
@@ -195,7 +198,7 @@ async function interaction() {
     await page.wait(200);
     ok(await page.eval('!document.querySelector(".pc.is-drag") && CM.match.phase === "play" && CM.match.s.b[12] === "p" && !document.querySelector(".pc[style*=translate]")'), 'Escape cancels the drag');
 
-    // Keyboard: rematch, then a1 → e2 by arrows, Enter, Up Up, Enter.
+    // Keyboard: rematch, then a1 \u2192 e2 by arrows, Enter, Up Up, Enter.
     await page.eval(() => CM.session.start());
     await page.wait(200);
     ok(await page.eval('document.querySelectorAll(".pc").length === 32 && !document.querySelector("[data-board]").classList.contains("is-flipped")'), 'rematch resets the board');
@@ -208,9 +211,9 @@ async function interaction() {
     ok(await page.eval('CM.match.selected === 52'), 'Enter selects e2');
     ok((await page.eval('document.querySelector("[data-sq=\'36\']").getAttribute("aria-label")')) === 'e4, empty, legal destination', 'aria-label on a target square');
     await page.key('ArrowUp'); await page.key('ArrowUp'); await page.key('Enter');
-    ok(await page.eval('CM.match.s.b[36] === "P"'), 'keyboard move e2→e4');
+    ok(await page.eval('CM.match.s.b[36] === "P"'), 'keyboard move e2\u2192e4');
     await passTurn(page);
-    // Drag: 1…e5 by dragging the pawn.
+    // Drag: 1\u2026e5 by dragging the pawn.
     const a = await page.center('[data-sq="12"]'), b = await page.center('[data-sq="28"]');
     await page.mouse(a.x, a.y, 'move'); await page.mouse(a.x, a.y, 'down');
     for (let i = 1; i <= 6; i++) {
@@ -219,7 +222,7 @@ async function interaction() {
     }
     await page.mouse(b.x, b.y, 'up');
     await page.wait(50);
-    ok(await page.eval('CM.match.s.b[28] === "p"'), 'drag move e7→e5');
+    ok(await page.eval('CM.match.s.b[28] === "p"'), 'drag move e7\u2192e5');
     ok(await page.eval('typeof CM.table.boardRect().width === "number" && CM.table.squareRect(28).width > 0 && CM.table.handHost() instanceof Element'), 'CM.table hooks');
     await flipsCovered(page, 'whole run');
     clean(page, 'interaction');
