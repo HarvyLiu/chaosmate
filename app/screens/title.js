@@ -1,6 +1,7 @@
 'use strict';
-// Title screen (writer A). Full-bleed kingdom.svg, carved wordmark, menu column and a fan of
-// three sample cards. DOM is built once per mount; afterwards only classes change.
+// Title screen. The table itself: game felt, a dimmed corner of the board with a rook, a knight and
+// the card-target diamond, a flat wordmark whose "Chaos" letters sit knocked askew, the menu column
+// and a fan of three sample cards lying on the board. DOM is built once per mount; afterwards only classes change.
 // Hover stability: each card's <button> is a stationary hit slot; only the inner visual
 // (.title-card__lift) moves, and it ignores the pointer.
 // Entrance plays once per page load. Ambient loops pause when the tab is hidden and are off
@@ -17,6 +18,25 @@
     '<path d="M100 8 l6-3 v6z M140 8 l-6-3 v6z" fill="#c8902a"/>' +
     '<path d="M120 1 l7 7 -7 7 -7-7z" fill="#e05a4a" stroke="#1b2420" stroke-width="1.5"/><path d="M120 5 l3 3 -3 3 -3-3z" fill="#fbf1d9"/></svg>';
 
+  // Board corner: 5 x 4 squares, purely decorative (no coordinates, no hover).
+  const BOARD_PIECES = {'1,3': 'R', '1,1': 'n'};
+  const BOARD_TARGET = '0,2';
+  const CHAOS_TILT = [-7, 5, -4, 8, -6];
+  const CHAOS_DROP = [-0.03, 0.04, -0.05, 0.02, -0.02]; // em
+  function board() {
+    let sq = '';
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) {
+      const k = r + ',' + c, piece = BOARD_PIECES[k];
+      sq += `<span class="title__sq ${(r + c) % 2 ? 'is-dark' : 'is-light'}">` +
+        (piece ? `<span class="title__piece">${chessman(piece)}</span>` : '') +
+        (k === BOARD_TARGET ? '<span class="title__target"></span>' : '') + '</span>';
+    }
+    return `<div class="title__board" aria-hidden="true">${sq}</div>`;
+  }
+  const WORDMARK = '<span class="visually-hidden">Chaosmate</span><span class="title__word" aria-hidden="true">' +
+    '<span class="title__chaos">' + [...'Chaos'].map((ch, i) =>
+      `<span style="--t:${CHAOS_TILT[i]}deg;--y:${CHAOS_DROP[i]}em">${ch}</span>`).join('') + '</span>mate</span>';
+
   // Provided by the hand component (CM.inspect) and the moments layer (CM.moments.howToPlay).
   const inspect = id => CM.inspect(id);
   const howToPlay = () => CM.moments.howToPlay();
@@ -25,13 +45,13 @@
     el.className = 'title';
     el.innerHTML =
       '<div class="title__bg" aria-hidden="true"></div>' +
-      '<div class="title__mist" aria-hidden="true"><span></span></div>' +
+      board() +
       '<div class="title__scrim" aria-hidden="true"></div>' +
       '<div class="title__layout">' +
         '<header class="title__brand">' +
-          '<h1 class="title__logo" data-text="Chaosmate">Chaosmate</h1>' +
+          `<h1 class="title__logo">${WORDMARK}</h1>` +
           ORNAMENT +
-          '<p class="title__tagline">Chess, with a <em>wild card</em>.</p>' +
+          '<p class="title__tagline">Chess, with a wild card.</p>' +
         '</header>' +
         '<nav class="title__menu" aria-label="Main menu">' +
           '<span class="title__marker" aria-hidden="true"></span>' +
@@ -56,10 +76,12 @@
     const brand = el.querySelector('.title__brand');
     brand.animate([{opacity: 0, transform: 'translateY(12px)'}, {opacity: 1, transform: 'none'}],
       {duration: 480, easing: ease, fill: 'backwards'});
-    // One sheen across the wordmark as the cards land: the screen's single orchestrated moment.
-    el.querySelector('.title__logo').animate(
-      [{backgroundPosition: '100% 0, 0 0'}, {backgroundPosition: '0% 0, 0 0'}],
-      {duration: 1100, delay: 520, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', pseudoElement: '::after'});
+    // The screen's one orchestrated moment: "Chaos" lands twice as askew and settles as the fan lands.
+    el.querySelectorAll('.title__chaos > span').forEach((l, i) => l.animate(
+      [{transform: `translateY(${(CHAOS_DROP[i] * 2 - 0.12).toFixed(3)}em) rotate(${CHAOS_TILT[i] * 2}deg)`},
+       {transform: `translateY(${CHAOS_DROP[i]}em) rotate(${CHAOS_TILT[i]}deg)`}],
+      {duration: 400, delay: 300 + i * 30, easing: ease, fill: 'backwards'}));
+    el.querySelector('.title__board').animate([{opacity: 0}, {opacity: 1}], {duration: 600, easing: ease, fill: 'backwards'});
     el.querySelectorAll('.title__menu > button').forEach((b, i) => b.animate(
       [{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}],
       {duration: 320, delay: 140 + i * 40, easing: ease, fill: 'backwards'}));
@@ -114,7 +136,7 @@
       on(el.querySelector('.title__menu'), 'pointerleave', rest);
       on(window, 'resize', () => { markerShown = false; rest(); });
 
-      // Ambient loops (mist drift, card bob) pause while the tab is hidden.
+      // Ambient loop (card bob) pause while the tab is hidden.
       const sync = () => el.classList.toggle('is-paused', document.hidden);
       on(document, 'visibilitychange', sync);
       sync();

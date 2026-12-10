@@ -60,37 +60,6 @@ function titleRules() {
   }
   return out;
 }
-// Minimal PNG reader (8-bit RGB/RGBA, non-interlaced, as Chrome writes) -> pixel at (x, y).
-function pngPixel(file, x, y) {
-  const buf = require('node:fs').readFileSync(file), zlib = require('node:zlib');
-  let p = 8, w = 0, type = 0; const idat = [];
-  while (p < buf.length) {
-    const len = buf.readUInt32BE(p), kind = buf.toString('ascii', p + 4, p + 8), data = buf.subarray(p + 8, p + 8 + len);
-    if (kind === 'IHDR') { w = data.readUInt32BE(0); type = data[9]; }
-    if (kind === 'IDAT') idat.push(data);
-    p += 12 + len;
-  }
-  const bpp = type === 6 ? 4 : 3, stride = w * bpp, raw = zlib.inflateSync(Buffer.concat(idat));
-  let prev = Buffer.alloc(stride), row;
-  for (let r = 0; r <= y; r++) {
-    const f = raw[r * (stride + 1)], src = raw.subarray(r * (stride + 1) + 1, (r + 1) * (stride + 1));
-    row = Buffer.alloc(stride);
-    for (let i = 0; i < stride; i++) {
-      const a = i >= bpp ? row[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
-      const pr = (() => { const q = a + b - c, pa = Math.abs(q - a), pb = Math.abs(q - b), pc = Math.abs(q - c); return pa <= pb && pa <= pc ? a : pb <= pc ? b : c; })();
-      row[i] = (src[i] + [0, a, b, (a + b) >> 1, pr][f]) & 255;
-    }
-    prev = row;
-  }
-  return [row[x * bpp], row[x * bpp + 1], row[x * bpp + 2]];
-}
-// Screen position of a point of kingdom.svg (1440x880, background-size cover) on the title.
-function artPoint(sx, sy) {
-  const bg = document.querySelector('.title__bg'), r = bg.getBoundingClientRect(), cs = getComputedStyle(bg);
-  const [px, py] = cs.backgroundPosition.split(' ').map(v => parseFloat(v) / 100);
-  const s = Math.max(r.width / 1440, r.height / 880);
-  return {x: Math.round(r.left + (r.width - 1440 * s) * px + sx * s), y: Math.round(r.top + (r.height - 880 * s) * py + sy * s)};
-}
 function setupRules() {
   const out = [], R = el => el.getBoundingClientRect();
   const inner = R(document.querySelector('.setup__inner'));
@@ -133,14 +102,8 @@ async function sizes() {
       const rules = await page.eval(titleRules);
       ok(rules.length === 0, `${tag}: title rules: ${rules.join('; ')}`);
       if (SHOT_SIZES.includes(tag)) await page.screenshot(path.join(shots, `title-${tag}.png`));
-      if (['1440x900', '1366x768', '390x844'].includes(tag)) {
-        // The moon keeps its warm colour: a lit point of the moon disc (art 990,208) stays near #f6d79a.
-        const pt = await page.eval(artPoint, 990, 208);
-        const [r, g, b] = pngPixel(path.join(shots, `title-${tag}.png`), pt.x, pt.y);
-        const d = Math.max(Math.abs(r - 0xf6), Math.abs(g - 0xd7), Math.abs(b - 0x9a));
-        notes.push(`moon ${tag} #${[r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')}`);
-        ok(d <= 24, `${tag}: moon colour #${[r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')} is ${d} off #f6d79a`);
-      }
+      // The board corner is decoration only: hidden from assistive tech and never hit by the pointer.
+      ok(await page.eval('(b => b && b.getAttribute("aria-hidden") === "true" && getComputedStyle(b).pointerEvents === "none")(document.querySelector(".title__board"))'), `${tag}: board corner is decorative`);
       await page.eval('CM.shell.go("setup")');
       await settled(page, 'setup');
       await page.wait(300);
@@ -237,10 +200,9 @@ async function interactions() {
 
     // Ambient pauses when hidden
     await page.eval(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}); document.dispatchEvent(new Event('visibilitychange')); });
-    ok(await page.eval('document.querySelector(".title").classList.contains("is-paused") && getComputedStyle(document.querySelector(".title__mist span")).animationPlayState === "paused"'), 'ambient pauses when hidden');
+    ok(await page.eval('document.querySelector(".title").classList.contains("is-paused") && getComputedStyle(document.querySelector(".title-card__bob")).animationPlayState === "paused"'), 'ambient pauses when hidden');
     await page.eval(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => false}); document.dispatchEvent(new Event('visibilitychange')); });
     ok(await page.eval('!document.querySelector(".title").classList.contains("is-paused")'), 'ambient resumes when visible');
-    ok(parseFloat(await page.eval('getComputedStyle(document.querySelector(".title__mist span")).animationDuration')) >= 20, 'ambient drift \u2265 20 s');
 
     // Play -> setup -> change format -> Start -> table
     await page.click('[data-go="setup"]');

@@ -239,10 +239,11 @@
   text-shadow: 0 1px 0 #000, 0 0 6px rgba(0, 0, 0, .9);
 }
 .cl-row__art {
-  position: absolute; z-index: -1; top: 0; bottom: 0; right: 0; width: 58%;
-  overflow: hidden; opacity: .75;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 60%);
-  mask-image: linear-gradient(90deg, transparent, #000 60%);
+  /* the plates are bright, so the strip stays right of the name and fades in late */
+  position: absolute; z-index: -1; top: 0; bottom: 0; right: 0; width: 42%;
+  overflow: hidden; opacity: .6;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 75%);
+  mask-image: linear-gradient(90deg, transparent, #000 75%);
 }
 .cl-row__art svg { position: absolute; top: 50%; right: 0; width: 100%; height: auto; transform: translateY(-50%); }
 .cl-row__count {

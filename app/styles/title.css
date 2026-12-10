@@ -1,43 +1,63 @@
-/* Title screen (writer A). Layers: kingdom art -> drifting mist -> scrim -> menu, logo and card fan.
+/* Title screen. Layers: felt and lattice -> board corner -> left felt fade -> menu, logo and card fan.
    Card fan: .title-card is the stationary hit slot; .title-card__deal (entrance), __bob (idle)
    and __lift (hover) are nested visuals with pointer-events off, so hover never moves the slot. */
 .title {
-  --scrim: 11, 32, 25; /* felt-0: the night is graded toward the felt of every other screen */
+  --scrim: 11, 32, 25; /* felt-0 */
   position: relative;
   height: 100dvh;
   min-height: 320px;
   overflow: hidden;
   isolation: isolate;
-  background: #101e34;
+  background: var(--felt-1);
 }
 .title__bg {
   position: absolute; inset: 0; z-index: -3;
-  background: #101e34 url("../../kingdom.svg") 74% 30% / cover no-repeat;
-}
-
-/* ---------- Ambient mist (>= 20 s drift) ---------- */
-.title__mist { position: absolute; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; }
-.title__mist span {
-  position: absolute; left: -50%; top: 28%;
-  width: 200%; height: 80%;
   background:
-    radial-gradient(ellipse 18% 22% at 22% 58%, rgba(251, 241, 217, .13), transparent 70%),
-    radial-gradient(ellipse 22% 16% at 46% 72%, rgba(244, 193, 79, .10), transparent 70%),
-    radial-gradient(ellipse 16% 20% at 68% 48%, rgba(251, 241, 217, .10), transparent 70%),
-    radial-gradient(ellipse 24% 18% at 88% 70%, rgba(233, 184, 152, .10), transparent 70%);
-  animation: title-drift 38s ease-in-out infinite alternate;
-  will-change: transform;
+    repeating-linear-gradient(45deg, transparent 0 34px, rgba(244, 193, 79, .035) 34px 35px),
+    repeating-linear-gradient(-45deg, transparent 0 34px, rgba(244, 193, 79, .035) 34px 35px),
+    radial-gradient(ellipse at 62% 45%, var(--felt-3), var(--felt-2) 45%, var(--felt-0));
 }
-@keyframes title-drift { from { transform: translateX(0); } to { transform: translateX(22%); } }
 
-/* ---------- Scrim behind the menu ---------- */
+/* ---------- Board corner (decorative, dimmed so the menu wins) ---------- */
+.title__board {
+  --sq: clamp(96px, min(13vw, 21vh), 190px);
+  position: absolute; z-index: -2;
+  right: calc(var(--sq) * -0.9); top: 50%;
+  display: grid; grid-template-columns: repeat(5, var(--sq)); grid-auto-rows: var(--sq);
+  border-radius: 6px;
+  overflow: visible;
+  transform: translateY(-46%) rotate(-8deg);
+  box-shadow: 0 8px 0 var(--felt-0), 0 30px 60px rgba(0, 0, 0, .35);
+  pointer-events: none;
+}
+.title__sq { position: relative; background: #b3b9a2; }
+.title__sq.is-dark { background: #597844; }
+.title__sq:first-child { border-top-left-radius: 6px; }
+.title__sq:nth-child(5) { border-top-right-radius: 6px; }
+.title__sq:nth-child(16) { border-bottom-left-radius: 6px; }
+.title__sq:last-child { border-bottom-right-radius: 6px; }
+.title__piece {
+  position: absolute; left: -20%; bottom: 4%; z-index: 1;
+  width: 140%; height: 131%; /* the chessman box is 64 x 60 */
+  filter: drop-shadow(0 6px 0 rgba(11, 32, 25, .35));
+}
+.title__piece .chessman.ivory { --body: #fffaf0; --edge: #1b2420; }
+.title__piece .chessman.ink { --body: #1b2420; --edge: #0b2019; }
+.title__target {
+  position: absolute; left: 50%; top: 50%;
+  width: 28%; aspect-ratio: 1;
+  background: var(--gold);
+  border: 3px solid var(--ink-0);
+  border-radius: 3px;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+/* ---------- Felt fade behind the menu ---------- */
 .title__scrim {
   position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background:
-    /* menu side: felt-dark for contrast, gone before the moon (~65% across) */
-    linear-gradient(90deg, rgba(var(--scrim), .88) 0%, rgba(16, 41, 31, .7) 24%, rgba(23, 56, 43, .25) 42%, rgba(23, 56, 43, 0) 54%),
-    /* felt grading only on the lower part of the art: starts at 45% of the height, ~25% strong */
-    linear-gradient(180deg, rgba(23, 56, 43, 0) 45%, rgba(23, 56, 43, .25) 72%, rgba(var(--scrim), .5) 100%);
+    linear-gradient(90deg, rgba(var(--scrim), .7) 0%, rgba(16, 41, 31, .45) 26%, rgba(23, 56, 43, 0) 48%),
+    linear-gradient(180deg, rgba(23, 56, 43, 0) 60%, rgba(var(--scrim), .4) 100%);
 }
 
 /* ---------- Layout (wide) ---------- */
@@ -60,36 +80,20 @@
 .title__logo {
   position: relative;
   font: 900 clamp(56px, 7.2vw, 116px)/.92 var(--font-display);
-  letter-spacing: -0.04em;
-  color: #e9d6a8;
-  /* carved: a stacked gold-to-ink edge under the face, then a soft drop */
-  text-shadow:
-    0 1px 0 #d9b169, 0 2px 0 #c8902a, 0 3px 0 #a87422, 0 4px 0 #7f5419,
-    0 5px 0 #553610, 0 6px 0 #2b1c09,
-    0 10px 8px rgba(0, 0, 0, .45), 0 18px 36px rgba(0, 0, 0, .55);
+  letter-spacing: -0.03em;
+  color: var(--cream-0);
+  text-shadow: 0 6px 0 var(--felt-0);
   white-space: nowrap;
 }
-.title__logo::after {
-  /* gradient face painted above the edge; hidden from assistive tech */
-  content: attr(data-text) / "";
-  position: absolute; inset: 0;
-  /* layer 1: a light sheen, parked off the left edge until the entrance sweeps it across once */
-  background:
-    linear-gradient(100deg, transparent 40%, rgba(255, 255, 255, .9) 50%, transparent 60%) 100% 0 / 250% 100% no-repeat,
-    linear-gradient(180deg, #fffaf0 18%, #fbf1d9 46%, #e6cd93 78%, #d2ac62 100%);
-  -webkit-background-clip: text; background-clip: text;
-  color: transparent;
-  text-shadow: none;
-  -webkit-text-stroke: 1px rgba(43, 28, 9, .35);
-}
+.title__word { display: inline-block; }
+.title__chaos > span { display: inline-block; transform: translateY(var(--y)) rotate(var(--t)); transform-origin: 50% 85%; }
 .title__ornament { width: clamp(170px, 15vw, 240px); height: auto; margin: clamp(10px, 1.6vh, 16px) 0 clamp(6px, 1vh, 10px) 4px; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .5)); }
 .title__tagline {
   margin-left: 4px;
   font: italic 600 clamp(18px, 1.7vw, 26px)/1.2 var(--font-display);
   color: var(--cream-1);
-  text-shadow: 0 2px 6px rgba(0, 0, 0, .7);
+  text-shadow: 0 2px 0 var(--felt-0);
 }
-.title__tagline em { color: var(--gold); }
 
 /* ---------- Menu ---------- */
 .title__menu { position: relative; display: grid; gap: var(--space-3); width: min(300px, 100%); }
@@ -170,9 +174,9 @@
 /* ---------- Compact landscape (phones): no sample cards; logo and Play get the room ---------- */
 .is-compact .title__scrim {
   background:
-    linear-gradient(90deg, rgba(var(--scrim), .9) 0%, rgba(16, 41, 31, .74) 38%, rgba(23, 56, 43, .24) 52%, rgba(23, 56, 43, 0) 62%),
-    linear-gradient(180deg, rgba(23, 56, 43, 0) 45%, rgba(23, 56, 43, .25) 75%, rgba(var(--scrim), .45) 100%);
+    linear-gradient(90deg, rgba(var(--scrim), .8) 0%, rgba(16, 41, 31, .55) 40%, rgba(23, 56, 43, 0) 60%);
 }
+.is-compact .title__board { --sq: clamp(64px, 24vh, 110px); right: calc(var(--sq) * -1.4); }
 .is-compact .title__layout {
   grid-template-columns: minmax(0, 380px) 1fr;
   grid-template-rows: 1fr auto auto 1fr;
@@ -190,12 +194,10 @@
 .is-compact .title__item { min-height: 46px; font-size: 1rem; padding: 0 var(--space-3); }
 
 /* ---------- Portrait: logo on top, cards, then the menu ---------- */
-.is-portrait .title__bg { background-position: 74% 50%; }
+.is-portrait .title__board { --sq: min(26vw, 120px); top: 44%; right: calc(var(--sq) * -1.3); }
 .is-portrait .title__scrim {
   background:
-    linear-gradient(180deg, rgba(var(--scrim), .5) 0%, rgba(var(--scrim), 0) 16%),
-    /* the menu sits low in portrait, so the felt grading carries its contrast; it starts below the moon */
-    linear-gradient(180deg, rgba(23, 56, 43, 0) 45%, rgba(16, 41, 31, .25) 55%, rgba(16, 41, 31, .76) 72%, rgba(var(--scrim), .94) 100%);
+    linear-gradient(180deg, rgba(23, 56, 43, 0) 55%, rgba(16, 41, 31, .6) 72%, rgba(var(--scrim), .9) 100%);
 }
 .is-portrait .title__layout {
   --card-w: min(29vw, 132px);
@@ -208,16 +210,16 @@
 .is-portrait .title__brand { align-self: start; justify-items: center; text-align: center; }
 .is-portrait .title__logo { font-size: min(15.5vw, 80px); }
 .is-portrait .title__ornament { margin-left: 0; }
-.is-portrait .title__tagline { margin-left: 0; font-size: min(5vw, 22px); padding: 2px 14px 4px; border-radius: var(--radius-pill); background: rgba(11, 32, 25, .62); } /* sits over the moon here */
+.is-portrait .title__tagline { margin-left: 0; font-size: min(5vw, 22px); }
 .is-portrait .title__fan { justify-self: center; margin: 0; }
 .is-portrait .title__menu { justify-self: center; width: min(340px, 100%); }
 .is-portrait .title__play { min-height: 64px; }
 .is-portrait .title__version { left: 0; right: 0; width: fit-content; margin-inline: auto; }
 
 /* ---------- Paused (tab hidden) and reduced motion ---------- */
-.title.is-paused .title__mist span, .title.is-paused .title-card__bob { animation-play-state: paused; }
+.title.is-paused .title-card__bob { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
-  .title__mist span, .title-card__bob { animation: none !important; }
+  .title-card__bob { animation: none !important; }
   .title-card__lift, .title-card:hover .title-card__lift, .title-card:focus-visible .title-card__lift {
     transform: translateY(var(--drop)) rotate(var(--tilt)); transition: none; translate: none !important;
   }

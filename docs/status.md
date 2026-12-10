@@ -1,4 +1,4 @@
-# Status — UI v3 redesign (milestone complete, awaiting playtest)
+# Status — UI v3 redesign (complete; playtest 1 done; motion and art passes done)
 
 Repo: https://github.com/HarvyLiu/chaosmate (public), branch `main`. Old UI preserved on branch `backup/ui-v2`. Vercel: CLI 68.9.0 installed, not linked or deployed (user: finish the game first).
 
@@ -9,7 +9,7 @@ Repo: https://github.com/HarvyLiu/chaosmate (public), branch `main`. Old UI pres
 - **Spec:** `docs/design/ui-v3.md`; research `docs/research/ui-v3.md`; briefs `tasks/v3/`.
 
 ## Checks (run from repo root; all pass at last run)
-`node --test tests/engine.cjs` (19) · `node tests/audit/smoke.cjs` and `--reduced` (16, includes `tests/flow.html` 227) · `node tests/audit/{title,table,hand,moments,collection}.cjs` (155 / 120 / 302 / 304 / 79).
+`node --test tests/engine.cjs` (19) · `node tests/audit/smoke.cjs` and `--reduced` (16, includes `tests/flow.html` 227) · `node tests/audit/{title,table,hand,moments,collection}.cjs` (156 / 120 / 302 / 304 / 79). Card plate contact sheet: `node tests/audit/plates.cjs [ids|all] [--draft dir] [--out png]` (a picture, not a check).
 
 ## Lessons from this milestone (read before the next one)
 - **Frame checks:** headless Chrome on this machine stalls ~350–420 ms in DXGI Present (GPU process) on some frames; a visible window shows 4–21 ms for the same flow. Audits therefore assert main-thread work per Long Animation Frame (`page.jank`, worst < 50 ms) and only log rAF gaps. Don't chase rAF gaps from headless runs.
@@ -43,8 +43,15 @@ What the motion polish changed (same look, new timing):
 - Tokens `--dur-glide` 340 ms + `--ease-glide` (ease-in-out) for anything travelling between choices; `--dur-lift` 280 ms + `--ease-lift` (ease-out) for hover rises, `--dur-settle` 240 ms back. All 0 under reduced motion.
 - `CM.motion.glide(group)` (shell.js): one sliding thumb behind any group of `aria-pressed` buttons; used by setup time control and table rules, collection seat switch and rarity chips.
 - Hand: the card leaving hover keeps a raised layer (`is-settling`) until it has settled, so it no longer pops behind its neighbours. Title fan: a hovered card keeps its tilt and stacking order (user, after the pass), rises 18 px and its neighbours ease 12 px aside.
-- Title: gold diamond marker glides between menu items; a single sheen sweeps the wordmark on entrance; secondary buttons brighten on hover.
+- Title: gold diamond marker glides between menu items; secondary buttons brighten on hover.
 - Setup: rule description and the Chaos worlds row fade in instead of snapping. Collection: filtering slides kept cards and fades new ones in.
+
+## Art pass (2026-12-10, after playtest 1)
+User: the title and some card art looked out of style with the table. Review in `docs/review/` (title and card reviews, mockups), direction in `docs/design/art-direction.md`. User chose title Direction A and a redraw of all 27 cards.
+- **Title (Direction A):** the table itself. Felt plus the setup lattice, a dimmed 5 x 4 board corner tilted -8 degrees bleeding off the right edge, with the real `chessman()` white rook and black knight and the gold card-target diamond; the fan lies on the board. Flat cream wordmark (game serif, one hard 6 px felt edge); the "Chaos" letters sit at fixed tilts and land twice as askew on entrance (the screen's one moment, replacing the sheen). Tagline has no gold word. `kingdom.svg`, the mist and the night scrim are gone; the title audit's moon and mist checks became a board-is-decorative check and a card-bob pause check.
+- **Cards:** all 27 plates redrawn by four sonnet writers to `docs/review/plate-brief.md`, then fixed after review. Storybook subjects kept (boots, watch, frog legs, cloche...), but drawn with the game's own chessman geometry, on a felt checker instead of a starry night, in the table palette, with the subject large and its head in the top half; move cards end in a dashed path and the gold target diamond. Plate order (card numbers) unchanged.
+- Decision (mine): kept the illustrative style instead of the art direction's 6-shape diagram rule, because the mockups showed that rule made plates sparse. Drafting format kept for future cards: inner-SVG fragments checked with `plates.cjs --draft`, then pasted into `card-art.js`.
+- Lesson: SVG children are not clipped by their own viewBox for `getBoundingClientRect`, so art that spills past 160 x 104 fails the collection overflow audit. Keep every shape inside the plate.
 
 ## Open / next
 - Portrait (390×844) still has empty space between the bottom bar and the hand; landscape is the recommended phone layout.
