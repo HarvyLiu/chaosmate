@@ -15,7 +15,7 @@
   ],
   "vars": {
     // Comma-separated; "host:*" allows any port. Add the Vercel origin(s) at deploy time.
-    "ALLOWED_ORIGINS": "http://localhost:*,http://127.0.0.1:*",
+    "ALLOWED_ORIGINS": "https://chaosmate.vercel.app,http://localhost:*,http://127.0.0.1:*",
     // "1" lets pages opened from file:// (Origin: null) connect. Dev and tests only.
     "ALLOW_FILE_ORIGIN": "0"
   }
