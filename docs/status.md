@@ -109,8 +109,35 @@ User: fix findings 2-5, 8 and 10; Cold Feet first, then (user) "cold feet could 
 - Deploy order: the static site (push to main, Vercel) must go before `cd server && npx wrangler deploy`; an old client shows "Cannot reach the server" for `friend_left`. Deployed after the push (user's yes): wrangler deploy, version ae320f73-b676-4efb-9215-a779029b59fb; production game checked: the staying player reads "Your friend left the room."
 - Follow-up (pre-existing, not fixed): in compact landscape (844x390) the selected Online tile's check badge overlaps the word "Online".
 
+## M3 chaos engine: stage 0 plan (2026-12-11)
+Design: `docs/design/chaos-engine.md` (decisions D1-D9, stages, rules). Order stays: chaos engine, then Solo, then the tutorial.
+- **User decisions:**
+  - Scope: move-plus-effect cards, Pandemonium, fighter-style Trial by Combat, piece statuses.
+  - No mana this milestone.
+  - Cold Feet becomes Rare and Broken Compass becomes Mythic (home-rank promotion kept). The wider rarity table waits for Playtest 3 data.
+  - Treaty ends any active loan, and Banners can't be played during a loan.
+  - No duel if losing it would expose your king.
+  - Claim the Throne wins only if the king still holds a centre square, not in check, at the start of your next turn.
+  - VFX in CSS/WAAPI with synthesized WebAudio sound and a sound toggle.
+- **Stages, each in a fresh session:**
+  1. Foundations: the rule fixes, the rarity change with draft trimming, and an engine refactor (move sources, effects channel, used pile, duel rules into game.js, engine version check).
+  2. Cards A: Second Post, Lost and Found, Drummer Boy, Pickpocket, Understudy, Rope Bridge, Royal Holiday, Pandemonium.
+  3. FX, mockup first.
+  4. Fighter.
+  5. Statuses; Mines last.
+  6. Playtest 3, recording which card decided each game.
+
+  Stages 1, 2, 4 and 5 change `game.js`, so each needs engine tests first, the server tests, and a server deploy with the user's yes.
+- **Decisions I made:**
+  - Pandemonium is a fourth Chaos world, and Objective/Chaos is a label, not a new rank, so quotas and drafts are untouched.
+  - Merging pieces is parked.
+  - The fighter comes before statuses, because statuses are the riskiest change to check detection.
+  - The duel rules move into game.js so client and server share them.
+  - Saved drafts that break a new quota are trimmed, not replaced by the starter.
+  - An engine hash in `hello` prevents client/server rule skew between a Vercel push and a wrangler deploy.
+
 ## Open / next
 - Portrait (390×844) still has empty space between the bottom bar and the hand; landscape is the recommended phone layout.
 - Not tested: real iOS/Android devices, Safari, Firefox, screen readers.
-- Next: Solo and tutorial. Redeploy the server with `cd server && npx wrangler deploy` after server changes (logged in as the user). Vercel already deploys the static site from `main`. Chaos ideas under discussion: `docs/ideas/chaos.md` (another session).
+- Next: M3 chaos engine stage 1 (foundations), in a fresh session, from `docs/design/chaos-engine.md` section 3. Then Solo and tutorial. Redeploy the server with `cd server && npx wrangler deploy` after server changes (logged in as the user). Vercel already deploys the static site from `main`. Chaos ideas under discussion: `docs/ideas/chaos.md` (another session).
 - Token review due (milestone 3+): not yet done; no token totals available in this session.
