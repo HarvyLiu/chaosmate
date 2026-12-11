@@ -8,11 +8,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../src/match.js';
-import {makeDecks, start} from '../src/gen/engine.js';
+import {makeDecks, start, placements} from '../src/gen/engine.js';
 import {json, mulberry32, scripted, die, deckFor, startedRoom, loadSession, eventsOf, errorsIn, moveList, drain,
   promoting, controller, SETTINGS, T0} from './helpers/harness.mjs';
 
-const GAME_EVENTS = new Set(['move', 'world', 'draw', 'duel', 'over']);
+const GAME_EVENTS = new Set(['move', 'effect', 'world', 'draw', 'duel', 'over']);
 
 function pair({settings = SETTINGS, decks, rng, chunk = R.CHUNK}) {
   const sess = loadSession({settings, decks});
@@ -46,7 +46,8 @@ function inject(p, fn) {
   compare(p, 'inject');
 }
 
-function step(p, a) {
+function step(p, a0) {
+  let a = a0;
   const {S} = p.sess, SM = p.sess.match;
   const label = `ply ${++p.plies} ${JSON.stringify(a)}`;
   const mark = p.sess.events.length;
@@ -58,6 +59,8 @@ function step(p, a) {
     assert.equal(SM.selected, a.from, label + ' select');
     S.select(a.to);
     if (SM.phase === 'promote') assert.equal(S.promote(a.promo || 'q'), true, label + ' promote');
+    // Drummer Boy: the place phase, then the same square rides in the server's move message.
+    if (SM.phase === 'place') { a = {...a, place: a.place != null ? a.place : SM.placing.squares[0]}; assert.equal(S.place(a.place), true, label + ' place'); }
   }
   if (SM.phase === 'resolving') S.settle();
   if (SM.phase === 'handoff') S.reveal();
@@ -67,7 +70,7 @@ function step(p, a) {
   const seat = a.pick != null ? m.fight.chooser : controller(m.s, m.s.turn);
   const msg = a.pick != null ? {t: 'duel', v: p.room.v, pick: a.pick}
     : {t: 'move', v: p.room.v, from: a.from, to: a.to, card: a.card || null,
-      promo: promoting(m.s, a.from, a.to) ? a.promo || 'q' : null};
+      promo: promoting(m.s, a.from, a.to) ? a.promo || 'q' : null, place: a.place == null ? null : a.place};
   p.now += 10;
   const r = R.intent(p.room, {seat, msg, now: p.now, random: p.random, chunk: p.chunk});
   assert.deepStrictEqual(errorsIn(r.out), [], label + ' rejected');
@@ -270,4 +273,36 @@ test('seeded random games agree ply by ply', () => {
   // Pending end checks are not required here: since D6 (stage 1) random games rarely mate a defender who
   // holds 2+ playable cards. The full-hand tests above assert a pending check and its parity.
   assert.ok(seen.duel > 0 && seen.world > 0 && seen.awakened > 0 && seen.dormant > 0, JSON.stringify(seen));
+});
+
+// ---- M3 stage 2: Cards A ----
+const CARDS_A = {format: 'Rapid', preset: 'Standard', worlds: ['duel', 'race', 'hill', 'chaos']};
+const DECK_A = ['post', 'post', 'boots', 'boots', 'watch', 'tiptoe', 'found', 'found', 'understudy', 'understudy', 'bridge',
+  'drummer', 'drummer', 'pickpocket', 'pickpocket', 'holiday', 'holiday', 'chaos'];
+
+test('Cards A: the test deck is a valid Rapid Standard deck', () => assert.ok(makeDecks(CARDS_A).valid(DECK_A) && DECK_A.length === 18));
+
+test('Cards A: seeded games with every stage 2 card agree ply by ply (effects, placements, laws)', () => {
+  const seen = {effect: {}, place: 0, laws: 0, plies: 0};
+  for (let seed = 1; seed <= 10; seed++) {
+    const p = pair({settings: CARDS_A, decks: {White: DECK_A, Black: DECK_A.slice().reverse()}, rng: () => mulberry32(seed + 300)});
+    const choose = mulberry32(seed + 1301);
+    while (p.room.state === 'playing' && p.plies < 140) {
+      const m = p.room.m;
+      if (m.phase === 'duel') { step(p, pk(Math.floor(choose() * 3))); continue; }
+      const seat = controller(m.s, m.s.turn);
+      // Prefer card moves, so the stage 2 cards are played often.
+      const all = moveList(m.s, m.hands[seat], id => p.sess.CM.session.playable(id)), carded = all.filter(x => x.card);
+      const moves = carded.length && choose() < 0.7 ? carded : all;
+      const a = moves[Math.floor(choose() * moves.length)];
+      const pl = a.card === 'drummer' ? placements(m.s, a.from, a.to, promoting(m.s, a.from, a.to) ? 'q' : undefined) : [];
+      const events = step(p, {...a, promo: 'q', place: pl.length ? pl[Math.floor(choose() * pl.length)] : undefined});
+      for (const e of events) if (e.name === 'effect') seen.effect[e.detail.kind] = (seen.effect[e.detail.kind] || 0) + 1;
+      if (p.room.m.s.laws && p.room.m.s.laws.length) seen.laws++;
+    }
+    seen.plies += p.plies;
+  }
+  console.log('cards A coverage', JSON.stringify(seen));
+  for (const k of ['draw', 'return', 'discard', 'place']) assert.ok(seen.effect[k] > 0, k + ' never happened: ' + JSON.stringify(seen));
+  assert.ok(seen.laws > 0, 'no law was ever in force');
 });

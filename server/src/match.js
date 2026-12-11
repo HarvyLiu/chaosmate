@@ -84,7 +84,7 @@
 // An intent that arrives after the running flag fell is answered only by the `update [over]`.
 
 import {cards, formats, enemy, start as newGame, legal, resolveMove, controller, ending, draw,
-  side, makeDecks, duelOpens, duelRound, STAMINA, applyEffects, locked} from './gen/engine.js';
+  side, makeDecks, duelOpens, duelRound, STAMINA, applyEffects, cardReady, placements} from './gen/engine.js';
 import {view, redact, lobby as lobbyOf, startsIn, clockLeft} from './view.js';
 
 export const P = 1;
@@ -98,8 +98,13 @@ export const SEATS = Object.freeze(['White', 'Black']);
 // (0.36), CHUNK 3 = 3 vs 11 ms (0.27, two runs). See docs/status.md "R1".
 export const CHUNK = 3;
 const DEFER_MAX = 8; // intents kept per seat while an end check is pending; more are refused at once
+// Under Pandemonium every scan is dearer (laws are move sources for both sides): the commit runs only the
+// no-card scan and each alarm chunk holds at most LAW_CHUNK cards (M3 stage 2 CPU check, docs/status.md).
+// Alarm chunks skip the no-card scan: the commit already found it empty.
+export const LAW_CHUNK = 1;
 // A usable chunk size: a positive integer (fractions round down) or Infinity; anything else is CHUNK.
 const chunkOf = c => c === Infinity ? c : Math.max(1, Math.floor(c)) || CHUNK;
+const chunkIn = (s, chunk) => s && s.mode === 'chaos' ? Math.min(chunk, LAW_CHUNK) : chunk;
 const MATE = /\u00b7 (checkmate|stalemate)$/;
 const MATERIAL = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0};
 const MESSAGES = {
@@ -114,9 +119,10 @@ const MESSAGES = {
 
 const clone = x => JSON.parse(JSON.stringify(x));
 const blankSeat = () => ({hash: null, creator: false, connected: false, ready: false, deck: null, graceUntil: null, helloBy: null});
-const playable = (id, s) => !!cards[id] && (cards[id][0] !== 5 || (!!s && !!s.awake && !s.mode)) && !(s && locked(s, id));
 // Public used-card pile per seat (design 3.5). Rooms stored before stage 1 have none.
 const usedOf = m => m.used || (m.used = {White: [], Black: []});
+// session.js playable(): engine cardReady with the seat's used pile (Lost and Found needs one card).
+const playable = (id, m, seat) => cardReady(m.s, id, usedOf(m)[seat]);
 const material = (pos, army) => pos.b.reduce((sum, p) => sum + (side(p) === army ? MATERIAL[p.toLowerCase()] : 0), 0);
 const activeSeat = m => controller(m.s, m.s.turn);
 
@@ -340,10 +346,9 @@ function due(input, now) {
 
 export function alarm(input, {now, random, chunk: size = CHUNK}) {
   if (!input || !input.pending) return due(input, now);
-  const chunk = chunkOf(size);
-  const room = clone(input), p = room.pending;
-  const verdict = ending(room.m.s, p.cards.slice(0, chunk));
-  p.cards = p.cards.slice(chunk);
+  const room = clone(input), p = room.pending, chunk = chunkOf(size), n = chunkIn(room.m.s, chunk);
+  const verdict = ending(room.m.s, p.cards.slice(0, n), false);
+  p.cards = p.cards.slice(n);
   let r = {room, out: []};
   if (!verdict) r = resolve(room, true, now, random, chunk);
   else if (!p.cards.length) r = resolve(room, false, now, random, chunk);
@@ -439,11 +444,14 @@ function moveError(room, seat, msg) {
   const m = room.m, s = m.s;
   if (m.phase !== 'play' || seat !== activeSeat(m)) return 'not_your_turn';
   const {from, to} = msg, card = msg.card == null ? null : msg.card, promo = msg.promo == null ? null : msg.promo;
+  const at = msg.place == null ? null : msg.place;
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from > 63 || to < 0 || to > 63) return 'bad_request';
-  if (card !== null && (!m.hands[seat].includes(card) || !playable(card, s))) return 'illegal';
+  if (card !== null && (!m.hands[seat].includes(card) || !playable(card, m, seat))) return 'illegal';
   if (!legal(s, from, card || undefined).includes(to)) return 'illegal';
   const promoting = s.b[from].toLowerCase() === 'p' && (to < 8 || to > 55);
   if (promoting ? !['q', 'r', 'b', 'n'].includes(promo) : promo !== null) return 'illegal';
+  // Drummer Boy: the placement rides in the move and must be one of engine placements().
+  if (card === 'drummer' ? !placements(s, from, to, promo || undefined).includes(at) : at !== null) return 'illegal';
   return null;
 }
 
@@ -452,20 +460,21 @@ function move(room, seat, msg, now, random, chunk) {
   if (err) return fail(room, seat, err, now);
   const m = room.m, s = m.s;
   const {from, to} = msg, card = msg.card == null ? null : msg.card, promo = msg.promo == null ? null : msg.promo;
+  const at = msg.place == null ? null : msg.place;
   room.v++;
   // session.js attempt(): a capture opens a duel when duelOpens (D6); the attacker's clock keeps running.
-  if (duelOpens(s, from, to, card || undefined)) {
+  if (duelOpens(s, from, to, card || undefined, at == null ? undefined : at)) {
     const army = s.turn;
     m.phase = 'duel';
     m.fight = {
-      from, to, promo, card, army, attacker: seat,
+      from, to, promo, place: at, card, army, attacker: seat,
       defender: controller(s, enemy(army)), chooser: seat, round: 1,
       h: [STAMINA[s.b[from].toLowerCase()], STAMINA[(s.b[to] || 'p').toLowerCase()]],
       choices: [], last: null
     };
     return {room, out: updates(room, [{name: 'duel', detail: duelDetail(m.fight, 'choose')}], now)};
   }
-  return {room, out: commit(room, from, to, promo, card, undefined, now, random, [], chunk)};
+  return {room, out: commit(room, from, to, promo, card, undefined, now, random, [], chunk, at)};
 }
 
 function duelDetail(f, stage, extra) {
@@ -493,7 +502,7 @@ function pick(room, seat, msg, now, random, chunk) {
     const outcome = round.outcome;
     const event = {name: 'duel', detail: duelDetail(f, 'done', {outcome, seat: null})};
     m.fight = null;
-    return {room, out: commit(room, f.from, f.to, f.promo, f.card, outcome, now, random, [event], chunk)};
+    return {room, out: commit(room, f.from, f.to, f.promo, f.card, outcome, now, random, [event], chunk, f.place == null ? null : f.place)};
   }
   f.round++; f.chooser = f.attacker;
   m.running = f.chooser; m.since = now;
@@ -501,18 +510,18 @@ function pick(room, seat, msg, now, random, chunk) {
 }
 
 // session.js commit() + settle(): `card` is the played card id or null. room.v is already bumped.
-function commit(room, from, to, promo, card, outcome, now, random, lead = [], chunk = CHUNK) {
+function commit(room, from, to, promo, card, outcome, now, random, lead = [], chunk = CHUNK, at = null) {
   const m = room.m;
   const s0 = m.s, army = s0.turn, seat = activeSeat(m), piece = s0.b[from];
   // Compare only the opponent of the successful combatant, before any ownership change.
   const lostArmy = outcome === 'defended' ? army : enemy(army);
   const scorer = controller(s0, enemy(lostArmy)), before = material(s0, lostArmy);
-  const s = resolveMove(s0, from, to, promo || undefined, card || undefined, outcome);
+  const s = resolveMove(s0, from, to, promo || undefined, card || undefined, outcome, at == null ? undefined : at);
   m.s = s;
   const gain = Math.max(0, before - material(s, lostArmy));
   m.scores[scorer] += gain;
   if (card) { m.hands[seat].splice(m.hands[seat].indexOf(card), 1); usedOf(m)[seat].push(card); }
-  applyEffects(m, seat, s.lastMove.effects, random);
+  const effects = applyEffects(m, seat, s.lastMove.effects, random);
   m.clocks[seat] += formats[m.format][1] * 1000 + s.lastMove.clockBonusMs;
   const wasAwake = !!s.awake, dealt = m.decks[seat].length > 0;
   const rollText = draw(s, m.decks[seat], m.hands[seat], random);
@@ -521,9 +530,10 @@ function commit(room, from, to, promo, card, outcome, now, random, lead = [], ch
   const awakened = !wasAwake && !!s.awake;
   const next = activeSeat(m);
   // End check, chunked (see "End check" above): the first CHUNK distinct playable cards now.
-  const hand = [...new Set(m.hands[next].filter(id => playable(id, s)))];
-  const verdict = ending(s, hand.slice(0, chunk));
-  const left = MATE.test(verdict) ? hand.slice(chunk) : [];
+  const hand = [...new Set(m.hands[next].filter(id => playable(id, m, next)))];
+  const n = s.mode === 'chaos' ? 0 : chunk;
+  const verdict = ending(s, hand.slice(0, n));
+  const left = MATE.test(verdict) ? hand.slice(n) : [];
   // Name the winning seat; a Treaty on the mating ply credits the seat that moved.
   const named = verdict.replace(/^(White|Black) wins/, (_, w) => `${w === army ? seat : enemy(seat)} seat wins (${w} army)`);
   m.result = left.length ? '' : named;
@@ -533,9 +543,9 @@ function commit(room, from, to, promo, card, outcome, now, random, lead = [], ch
   const roll = rollText ? Number(rollText.match(/\d/)[0]) : null;
   m.lastMove = {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
     promo: promoted ? (promo || 'q') : null, army, seat, scorer: gain ? scorer : null,
-    world, dealt, roll, rollText, awakened, bonusMs: s.lastMove.clockBonusMs};
+    world, dealt, roll, rollText, awakened, bonusMs: s.lastMove.clockBonusMs, effects};
   const events = [...lead, {name: 'move', detail: {from, to, piece, captured: s.lastMove.captured, gain, card,
-    outcome: outcome || null, promo: m.lastMove.promo, army, seat}}];
+    outcome: outcome || null, promo: m.lastMove.promo, army, seat}}, ...effects.map(detail => ({name: 'effect', detail}))];
   if (world) events.push({name: 'world', detail: {id: world}});
   if (dealt) events.push({name: 'draw', detail: {seat, id: drawn, roll, text: rollText, awakened}});
   if (m.result) {
@@ -588,6 +598,17 @@ export function debugClocks(input, {clocks, now}) {
   if (m) {
     m.clocks = {White: clocks.White, Black: clocks.Black};
     if (m.running) m.since = now;
+  }
+  return {room, out: []};
+}
+
+// Loads a board and Pandemonium laws into a live match (CPU measurement of the worst case under laws).
+// board = {b: 64 piece letters or '', turn, laws}; the seat to move then plays on from there.
+export function debugBoard(input, {board, now}) {
+  const room = clone(input), m = room.m;
+  if (m && m.phase === 'play') {
+    m.s = {...m.s, b: board.b.slice(), turn: board.turn, rights: '', ep: -1, mode: 'chaos', laws: board.laws.slice(), awake: true, loanMask: 0, swapped: false};
+    m.running = controller(m.s, m.s.turn); m.since = now;
   }
   return {room, out: []};
 }

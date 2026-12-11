@@ -39,7 +39,7 @@
   // Online (CM.match.seat set) only the seat on move gets highlights and drags.
   const myTurn = () => !CM.match.seat || CM.session.activeSeat() === CM.match.seat;
   const mmss = ms => { const v = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
-  const running = () => CM.match.phase === 'play' || CM.match.phase === 'promote';
+  const running = () => CM.match.phase === 'play' || CM.match.phase === 'promote' || CM.match.phase === 'place';
 
   const TEMPLATE = `
 <div class="tbl" data-table>
@@ -67,6 +67,12 @@
       <span class="tbl__kicker" data-obj-kicker>Objective</span>
       <strong class="tbl__obj-title" data-obj-title></strong>
       <span class="tbl__obj-text" data-obj-text></span>
+      <button type="button" class="tbl__laws-pill" data-laws-pill hidden><span class="tbl__laws-gems" data-laws-gems aria-hidden="true"></span><span data-laws-pill-n></span></button>
+    </section>
+    <section class="tbl__laws" data-laws hidden aria-labelledby="tbl-laws-label">
+      <div class="tbl__laws-head"><h2 class="tbl__label" id="tbl-laws-label">Laws</h2><span class="tbl__laws-n" data-laws-n></span></div>
+      <ol class="tbl__llist" data-llist></ol>
+      <p class="tbl__laws-empty" data-laws-empty>No laws yet. The next move card played becomes one.</p>
     </section>
     <section class="tbl__played" aria-label="Last played card">
       <h2 class="tbl__label">Last played</h2>
@@ -74,6 +80,10 @@
     </section>
   </div>
   <div class="tbl__hand" data-hand-slot></div>
+  <div class="tbl__ask" data-ask hidden role="group" aria-labelledby="tbl-ask-title">
+    <div class="tbl__ask-text"><strong id="tbl-ask-title">Drummer Boy</strong><span>Place a pawn on your second rank.</span></div>
+    <button type="button" class="tbl__ask-back" data-ask-back>Back</button>
+  </div>
   <div hidden data-stash>
     <span class="bar__stack bar__stack--hand" data-stack="hand"><span class="tbl__fan" data-fan aria-hidden="true"></span><span class="bar__count"><b data-opp-n></b><span class="bar__count-word" data-opp-word></span></span></span>
     <span class="bar__stack bar__stack--deck" data-stack="deck"><span class="tbl__pile" data-pile aria-hidden="true"></span><span class="bar__count"><b data-deck-n></b><span class="bar__count-word" data-deck-word></span></span></span>
@@ -99,12 +109,16 @@
       moves: q('[data-moves]'), fan: q('[data-fan]'), pile: q('[data-pile]'), objMark: q('[data-obj-mark]'),
       oppN: q('[data-opp-n]'), oppWord: q('[data-opp-word]'), deckN: q('[data-deck-n]'), deckWord: q('[data-deck-word]'),
       handStack: q('[data-stack="hand"]'), deckStack: q('[data-stack="deck"]'), played: q('[data-played]'), playedFace: q('[data-played-face]'),
-      hand: q('[data-hand-slot]'), status: q('[data-status]'), playedBox: q('.tbl__played')
+      hand: q('[data-hand-slot]'), status: q('[data-status]'), playedBox: q('.tbl__played'),
+      laws: q('[data-laws]'), lawsN: q('[data-laws-n]'), llist: q('[data-llist]'), lawsEmpty: q('[data-laws-empty]'),
+      lawsPill: q('[data-laws-pill]'), lawsGems: q('[data-laws-gems]'), lawsPillN: q('[data-laws-pill-n]'),
+      ask: q('[data-ask]'), askBack: q('[data-ask-back]')
     };
     const st = {
       squares: [], pieces: new Array(64).fill(null), view: {army: 'White', seat: 'White'},
       timers: new Set(), offs: [], history: [], full: 0, objKey: '', playedId: null,
-      roving: 56, hover: -1, drag: null, swallow: false, hand: null, bars: {}
+      roving: 56, hover: -1, drag: null, swallow: false, hand: null, bars: {},
+      lawKey: null, lawBy: {}, preview: null, ghost: null
     };
     const later = (fn, ms) => { const t = setTimeout(() => { st.timers.delete(t); fn(); }, ms); st.timers.add(t); return t; };
     const clearTimers = () => { st.timers.forEach(clearTimeout); st.timers.clear(); };
@@ -251,7 +265,10 @@
     function paint() {
       const s = M.s;
       if (!s) return;
-      const sel = M.selected, {all, cardOnly} = CM.session.targets(), lm = M.lastMove;
+      // Drummer Boy's place phase: the move's squares stay lit and the empty second-rank squares get the card diamond.
+      const placing = M.phase === 'place' && M.placing ? M.placing : null;
+      const sel = placing ? -1 : M.selected, lm = placing ? {from: placing.from, to: placing.to} : M.lastMove;
+      const {all, cardOnly} = placing ? {all: [], cardOnly: placing.squares} : CM.session.targets();
       const kingAt = s.b.indexOf(s.turn === 'White' ? 'K' : 'k');
       const check = kingAt >= 0 && threat(s, kingAt, s.turn);
       st.squares.forEach((b, i) => {
@@ -266,11 +283,12 @@
         t.toggle('is-movable', movable);
         t.toggle('is-target', target);
         const label = `${square(i)}, ${p ? `${side(p)} ${NAMES[p.toLowerCase()]}` : 'empty'}` +
-          (i === sel ? ', selected' : '') + (target ? (cardOnly.includes(i) ? ', card move destination' : ', legal destination') : '');
+          (i === sel ? ', selected' : '') + (placing && cardOnly.includes(i) ? ', place the pawn here' : target ? (cardOnly.includes(i) ? ', card move destination' : ', legal destination') : '');
         if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
       });
       st.pieces.forEach((node, i) => { if (node) node.classList.toggle('is-sel', i === sel); });
-      el.table.classList.toggle('is-play', M.phase === 'play');
+      el.table.classList.toggle('is-play', M.phase === 'play' || M.phase === 'place');
+      if (placing) cardOnly.forEach(i => st.squares[i].classList.add('is-target'));
       el.table.classList.toggle('is-over', M.phase === 'over');
       el.table.classList.toggle('is-waiting', !!M.seat && M.phase === 'resolving');
       hoverAt(st.hover);
@@ -424,8 +442,10 @@
       const i = sqOf(e.target);
       if (i < 0) return;
       setRoving(i, false);
+      if (M.phase === 'place') { if (M.placing && M.placing.squares.includes(i)) CM.session.place(i); return; }
       CM.session.select(i);
     });
+    el.askBack.addEventListener('click', () => CM.session.place(null));
     function setRoving(i, focus) {
       if (st.roving !== i) { st.squares[st.roving].tabIndex = -1; st.roving = i; st.squares[i].tabIndex = 0; }
       if (focus) st.squares[i].focus({preventScroll: true});
@@ -436,6 +456,7 @@
       const dlg = document.getElementById('dialog');
       if (dlg && dlg.open) return;
       if (st.drag) { e.preventDefault(); cancelDrag(); return; }
+      if (M.phase === 'place') { e.preventDefault(); CM.session.place(null); return; }
       if (M.phase === 'play' && M.selected >= 0) { e.preventDefault(); CM.session.select(M.selected); }
     }
     document.addEventListener('keydown', onEscape);
@@ -457,6 +478,7 @@
     });
     el.board.addEventListener('pointermove', e => {
       if (e.pointerType === 'mouse' && !st.drag) { const i = sqOf(e.target); if (i !== st.hover) hoverAt(i); }
+      if (M.phase === 'place') { const i = sqOf(e.target); ghostAt(M.placing && M.placing.squares.includes(i) ? i : -1); }
       const d = st.drag;
       if (!d || e.pointerId !== d.id) return;
       const dx = e.clientX - d.x, dy = e.clientY - d.y;
@@ -504,7 +526,105 @@
     el.board.addEventListener('pointerup', e => endDrag(e, false));
     el.board.addEventListener('pointercancel', e => endDrag(e, true));
     el.board.addEventListener('lostpointercapture', e => { if (st.drag && e.pointerId === st.drag.id) cancelDrag(); });
-    el.board.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !st.drag) hoverAt(-1); });
+    el.board.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !st.drag) hoverAt(-1); ghostAt(-1); });
+
+    // ---------- Drummer Boy placement (M3 stage 2) ----------
+    // A faint pawn on the hovered square, the moving piece shown on its destination, and the prompt.
+    function ghostAt(i) {
+      if (i < 0 || M.phase !== 'place') { if (st.ghost) st.ghost.hidden = true; return; }
+      if (!st.ghost) {
+        st.ghost = document.createElement('span');
+        st.ghost.className = 'pc is-ghost';
+        st.ghost.setAttribute('aria-hidden', 'true');
+        el.piecesBox.append(st.ghost);
+      }
+      const p = M.s.turn === 'White' ? 'P' : 'p';
+      if (st.ghost.dataset.p !== p) { st.ghost.dataset.p = p; st.ghost.innerHTML = `<span class="pc__g">${chessman(p)}</span>`; }
+      place(st.ghost, i);
+      st.ghost.hidden = false;
+    }
+    function startPreview(d) {
+      endPreview(true);
+      const node = st.pieces[d.from], cap = st.pieces[d.to];
+      if (!node) return;
+      place(node, d.to);
+      if (cap) cap.classList.add('is-previewed');
+      st.preview = {from: d.from, node, cap};
+    }
+    // back: return the piece to its square (Back, a refused online move, a duel); otherwise the move commits.
+    function endPreview(back) {
+      const P = st.preview;
+      ghostAt(-1);
+      if (!P) return;
+      st.preview = null;
+      if (P.cap) P.cap.classList.remove('is-previewed');
+      if (back && st.pieces[P.from] === P.node) place(P.node, P.from);
+    }
+    function ask(show) {
+      if (el.ask.hidden === !show) return;
+      el.ask.hidden = !show;
+      if (show && !reduced()) el.ask.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 200, easing: CM.motion.ease.enter});
+    }
+
+    // ---------- Pandemonium laws (M3 stage 2) ----------
+    // Wide: a panel under the objective, newest first, 6 rows at most ("+N more" opens the sheet).
+    // Compact and portrait: a pill in the objective that opens the sheet.
+    function laws(animate) {
+      const L = M.s && M.s.mode === 'chaos' ? M.s.laws || [] : null;
+      el.laws.hidden = !L; el.lawsPill.hidden = !L;
+      if (!L) { st.lawKey = null; return; }
+      const key = L.join(',');
+      if (key === st.lawKey) return;
+      const grew = st.lawKey !== null && L.length > st.lawKey.split(',').filter(Boolean).length;
+      st.lawKey = key;
+      el.lawsN.textContent = String(L.length);
+      el.lawsEmpty.hidden = L.length > 0;
+      const newest = L.slice().reverse(), shown = newest.length > 6 ? newest.slice(0, 5) : newest;
+      el.llist.replaceChildren(...shown.map((id, k) => {
+        const li = document.createElement('li');
+        li.className = 'tbl__law' + (k === 0 ? ' is-latest' : '');
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'tbl__law-btn';
+        const by = st.lawBy[id];
+        b.innerHTML = `<i class="tbl__law-gem" data-rank="${cards[id][0]}" aria-hidden="true"></i><span class="tbl__law-name">${CM.esc(cards[id][1])}</span>` +
+          (by ? `<i class="tbl__law-dot" data-army="${by}" aria-hidden="true"></i>` : '');
+        b.setAttribute('aria-label', `${cards[id][1]}, law${by ? ', from the ' + by + ' army' : ''}. Show the card.`);
+        b.addEventListener('click', () => { if (typeof CM.inspect === 'function') CM.inspect(id); });
+        li.append(b);
+        return li;
+      }));
+      if (newest.length > shown.length) {
+        const li = document.createElement('li'), b = document.createElement('button');
+        li.className = 'tbl__law'; b.type = 'button'; b.className = 'tbl__law-btn tbl__law-more';
+        b.textContent = `+${newest.length - shown.length} more`;
+        b.addEventListener('click', openLaws);
+        li.append(b); el.llist.append(li);
+      }
+      el.lawsGems.innerHTML = newest.slice(0, 4).map(id => `<i data-rank="${cards[id][0]}"></i>`).join('');
+      el.lawsPillN.textContent = `${L.length} ${L.length === 1 ? 'law' : 'laws'}`;
+      el.lawsPill.setAttribute('aria-label', `${L.length} ${L.length === 1 ? 'law' : 'laws'} in force. Show them.`);
+      if (animate && grew) {
+        const row = el.llist.firstChild, target = el.laws.offsetParent ? row : el.lawsPill;
+        if (target) target.animate(reduced() ? [{opacity: .4}, {opacity: 1}] : [{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}],
+          {duration: reduced() ? 150 : 320, easing: CM.motion.ease.enter});
+      }
+    }
+    function openLaws() {
+      const L = (M.s && M.s.laws || []).slice().reverse();
+      const body = document.createElement('div');
+      body.className = 'tbl-lawsheet';
+      const p = document.createElement('p');
+      p.textContent = L.length ? 'Both armies may use every law, on every move.' : 'No laws yet. The next move card played becomes one.';
+      const ul = document.createElement('ul');
+      for (const id of L) {
+        const li = document.createElement('li');
+        li.innerHTML = `<i class="tbl__law-gem" data-rank="${cards[id][0]}" aria-hidden="true"></i><span><b>${CM.esc(cards[id][1])}</b><span>${CM.esc(cards[id][2])}</span></span>`;
+        ul.append(li);
+      }
+      body.append(p, ul);
+      CM.shell.dialog({title: 'Laws in force', body, dismissible: true, className: 'tbl-lawsheet-dialog', actions: [{label: 'Close', kind: 'primary'}]});
+    }
+    el.lawsPill.addEventListener('click', openLaws);
 
     // The menu button also carries data-resign: Resign lives in the pause menu it opens.
     q('[data-menu]').addEventListener('click', () => {
@@ -521,16 +641,18 @@
       cancelDrag();
       clearTimers();
       st.covered = false;
-      st.history = []; st.full = 0; st.playedId = null; st.objKey = '';
+      st.history = []; st.full = 0; st.playedId = null; st.objKey = ''; st.lawKey = null; st.lawBy = {};
+      endPreview(false); ask(false);
       hidePlayed(true); showPlayed(false);
       st.pieces.forEach(node => { if (node) node.remove(); });
       st.pieces = new Array(64).fill(null);
       adoptView(); reconcile(null, false);
-      format(); objective(false); movesList(); paint(); status();
+      format(); objective(false); laws(false); movesList(); paint(); status();
     }
     const on = (name, fn) => st.offs.push(CM.bus.on(name, fn));
     on('start', reset);
-    on('select', () => { paint(); });
+    on('select', () => { if (M.phase !== 'place') { endPreview(true); ask(false); } paint(); });
+    on('place', d => { startPreview(d); ask(true); paint(); });
     on('arm', () => { paint(); });
     on('promote', () => { paint(); bars(); });
     on('clock', d => {
@@ -538,7 +660,10 @@
       if (pos) clock(pos); else { clock('top'); clock('bottom'); }
     });
     on('move', d => {
+      endPreview(false); ask(false);
+      if (d.card && M.s && M.s.mode === 'chaos' && (M.s.laws || []).includes(d.card) && !st.lawBy[d.card]) st.lawBy[d.card] = d.army;
       reconcile(d, true);
+      laws(true);
       record(d);
       if (st.playedId || d.card) hidePlayed(false);
       if (d.card) st.playedId = d.card;
@@ -547,8 +672,15 @@
       later(() => CM.session.settle(), reduced() ? 150 : d.card ? 480 : 260);
     });
     on('world', () => objective(true));
+    // Online there is no curtain: say what the other seat's card did (a stolen card is named to its owner).
+    on('effect', e => {
+      if (!M.seat || !e || !CM.moments || typeof CM.moments.effectText !== 'function') return;
+      const mover = M.lastMove && M.lastMove.seat;
+      if (e.kind === 'discard' && e.seat === M.seat && e.id) CM.shell.toast(`Pickpocket: you lost ${cards[e.id][1]}.`);
+      else if (mover && mover !== M.seat) { const t = CM.moments.effectText(e); if (t) CM.shell.toast(`${mover}: ${t}.`); }
+    });
     on('draw', counts);
-    on('duel', () => { paint(); bars(); });
+    on('duel', () => { endPreview(true); ask(false); paint(); bars(); });
     on('handoff', () => {
       hidePlayed(true);
       paint(); bars(); status();
@@ -561,7 +693,7 @@
       if (st.covered && M.phase === 'handoff') { adoptView(); paint(); }
     });
     on('reveal', () => {
-      adoptView(); reconcile(null, false); paint(); objective(true); status();
+      adoptView(); reconcile(null, false); paint(); objective(true); laws(false); status();
       showPlayed(true);
     });
     // Online: the opponent's reconnect countdown rides in the opponent bar's second line.
@@ -582,6 +714,7 @@
     });
     st.graceTimer = setInterval(() => { if (st.grace) graceTick(); }, 1000);
     on('over', () => {
+      endPreview(false); ask(false);
       paint(); bars(); objective(true); status();
       showPlayed(true);
     });
@@ -594,7 +727,7 @@
     st.hand = CM.hand && CM.hand.mount ? CM.hand.mount(el.hand) : null;
     if (M.s) {
       adoptView(); reconcile(null, false);
-      format(); objective(false); movesList(); paint(); status();
+      format(); objective(false); laws(false); movesList(); paint(); status();
       if (M.phase === 'play' || M.phase === 'over') { if (M.lastMove && M.lastMove.card) { st.playedId = M.lastMove.card; showPlayed(false); } }
     }
     st.cleanup = () => { clearTimers(); clearInterval(st.graceTimer); };

@@ -28,15 +28,30 @@ const cards={
  swap:[4,'Treaty of Two Crowns','After this move, permanently reverse both controllers. Checkmate still wins.'],
  duel:[5,'Trial by Combat','How to win: checkmate. Non-king captures open a secret duel unless losing would expose your king.'],
  race:[5,'Crown Run','How to win: reach the opposite back rank with your king, or checkmate.'],
- hill:[5,'Claim the Throne','How to win: start your turn with your king on a center square, not in check, or checkmate.']};
+ hill:[5,'Claim the Throne','How to win: start your turn with your king on a center square, not in check, or checkmate.'],
+ post:[0,'Second Post','Make a normal move, then draw a card.'],
+ found:[1,'Lost and Found','Make a normal move, then shuffle one of your used cards back into your deck.'],
+ drummer:[2,'Drummer Boy','Make a normal move, then place a pawn on an empty square of your second rank.'],
+ pickpocket:[2,'Pickpocket','Make a normal move; your opponent discards a random card.'],
+ understudy:[1,'Understudy','Swap two of your adjacent non-king pieces. A pawn never swaps onto an end rank.'],
+ bridge:[1,'Rope Bridge','A rook may pass through one friendly piece.'],
+ holiday:[3,'Royal Holiday','Your king may jump as a knight, not into check.'],
+ chaos:[5,'Pandemonium','How to win: checkmate. Every move card played from now on becomes a law for both sides.']};
+// Pandemonium: cards that only generate moves become laws; effect cards, control cards and worlds never do.
+const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket'].includes(k)));
 const formats={Bullet:[60,0,6],Blitz:[180,2,10],Rapid:[600,5,18]};
 const side=p=>p&& (p===p.toUpperCase()?'White':'Black'), enemy=s=>s==='White'?'Black':'White';
 const xy=(x,y)=>x>=0&&x<8&&y>=0&&y<8?8*y+x:-1, square=i=>'abcdefgh'[i%8]+(8-(i>>3));
 function start(){return {b:('rnbqkbnrpppppppp' + '.'.repeat(32)+'PPPPPPPPRNBQKBNR').split('').map(p=>p==='.'?'':p),turn:'White',rights:'KQkq',ep:-1,mode:null,awake:false};}
-// Move sources: the card played plus every active law (s.laws, Pandemonium; empty until stage 2).
+const isPawn=p=>!!p&&p.toLowerCase()==='p', endRank=i=>i<8||i>55;
+// Move sources: the card played plus every active law (s.laws, Pandemonium).
 // threat() calls this with card null, so a law that adds a capture can give check.
+// One Set per laws array (laws are never mutated: resolveMove makes a new array), so move generation under
+// Pandemonium does not rebuild it on every call (CPU, design R1).
+const lawSets=new WeakMap(),NO_LAWS=new Set();
+const lawSet=laws=>{if(!laws||!laws.length)return NO_LAWS;let set=lawSets.get(laws);if(!set)lawSets.set(laws,set=new Set(laws));return set;};
 function targets(s,i,card,attack=false){const b=s.b,p=b[i];if(!p)return [];const t=p.toLowerCase(),c=side(p),d=c==='White'?-1:1,x=i%8,y=i>>3,out=[];
- const src=new Set([card,...(s.laws||[])]),has=k=>src.has(k);
+ const L=lawSet(s.laws),has=k=>k===card||L.has(k);
  const dest=(a,h)=>xy(x+a,y+h),add=(j,quiet=false)=>{if(j>=0&&(!b[j]||(!quiet&&side(b[j])!==c)))out.push(j);};
  const ort=[[1,0],[-1,0],[0,1],[0,-1]],diag=[[1,1],[-1,1],[1,-1],[-1,-1]],all=[...ort,...diag];
  if(t==='p'){
@@ -47,7 +62,7 @@ function targets(s,i,card,attack=false){const b=s.b,p=b[i];if(!p)return [];const
    if(has('lance'))for(const a of [-1,1]){const j=dest(2*a,2*d);if(j>=0&&b[j]&&!b[dest(a,d)])add(j);}
    if(has('compass'))for(const [a,h] of all)add(dest(a,h));}
  }
- if(t==='n'||t==='b'&&has('mask')||t==='r'&&has('tower')||t==='q'&&has('orbit'))for(const a of [-2,-1,1,2])for(const h of [-2,-1,1,2])if(Math.abs(a)+Math.abs(h)===3)add(dest(a,h));
+ if(t==='n'||t==='b'&&has('mask')||t==='r'&&has('tower')||t==='q'&&has('orbit')||t==='k'&&has('holiday'))for(const a of [-2,-1,1,2])for(const h of [-2,-1,1,2])if(Math.abs(a)+Math.abs(h)===3)add(dest(a,h));
  if(has('relay')&&t==='n')add(dest(0,d),true);
  if(has('slip')&&t==='b')for(const a of [-1,1])add(dest(a,0),true);
  if(has('vault')&&t==='r')for(const [a,h] of ort)if(b[dest(a,h)])add(dest(2*a,2*h),true);
@@ -60,21 +75,29 @@ function targets(s,i,card,attack=false){const b=s.b,p=b[i];if(!p)return [];const
  if(t==='n'&&has('feint'))add(dest(0,-d),true);
  if(t==='r'&&has('tiptoe'))for(const [a,h] of diag)add(dest(a,h),true);
  if('brqk'.includes(t))for(const [a,h] of t==='r'?ort:t==='b'?diag:all){for(let n=1;n<=(t==='k'?1:7);n++){const j=dest(n*a,n*h);if(j<0)break;add(j);if(b[j])break;}}
+ // Rope Bridge: a rook's slide continues past one friendly piece (squares beyond it only).
+ if(has('bridge')&&t==='r')for(const [a,h] of ort){let over=false;for(let n=1;n<=7;n++){const j=dest(n*a,n*h);if(j<0)break;
+  if(b[j]){if(!over&&side(b[j])===c){over=true;continue;}if(over)add(j);break;}if(over)add(j);}}
+ // Understudy: swap with an adjacent friendly non-king; a pawn never lands on an end rank. Not an attack.
+ if(has('understudy')&&!attack&&t!=='k')for(const [a,h] of all){const j=dest(a,h);
+  if(j>=0&&b[j]&&side(b[j])===c&&b[j].toLowerCase()!=='k'&&!(t==='p'&&endRank(j))&&!(isPawn(b[j])&&endRank(i)))out.push(j);}
  if(t==='k'&&!attack&&i===(c==='White'?60:4)&&!threat(s,i,c))for(const a of [-1,1]){const key=c==='White'?(a===1?'K':'Q'):(a===1?'k':'q');if(s.rights.includes(key)&&!b[i+a]&&!b[i+2*a]&&(a===1||!b[i-3])&&!threat(s,i+a,c))out.push(i+2*a);}
  if(has('tunnel')&&t!=='k'&&(x===0||x===7))add(xy(7-x,y),true);
  return [...new Set(out)];}
 function threat(s,j,c){return s.b.some((p,i)=>side(p)===enemy(c)&&targets(s,i,null,true).includes(j));}
 function advance(s,i,j,prom='q'){const b=s.b.slice(),p=b[i],k=p.toLowerCase(),w=side(p)==='White';let rights=s.rights;
+ if(b[j]&&side(b[j])===side(p)){b[i]=b[j];b[j]=p; // Understudy swap
+  for(const [pos,key] of [[0,'q'],[7,'k'],[56,'Q'],[63,'K']])if(i===pos||j===pos)rights=rights.replace(key,'');return {...s,b,rights,ep:-1,turn:enemy(s.turn)};}
  if(k==='p'&&j===s.ep&&!b[j]&&Math.abs(i%8-j%8)===1)b[j+(w?8:-8)]='';
  if(k==='k'){rights=rights.replace(w?/[KQ]/g:/[kq]/g,'');if(Math.abs(i-j)===2){const r=j>i?i+3:i-4;b[(i+j)/2]=b[r];b[r]='';}}
  for(const [pos,key] of [[0,'q'],[7,'k'],[56,'Q'],[63,'K']])if(i===pos||j===pos)rights=rights.replace(key,'');
  b[j]=k==='p'&&(j<8||j>55)?(w?prom.toUpperCase():prom):p;b[i]='';
  return {...s,b,rights,ep:k==='p'&&Math.abs(i-j)===16&&!b[(i+j)/2]?(i+j)/2:-1,turn:enemy(s.turn)};}
-function contested(s,i,j){return s.mode==='duel'&&s.b[i].toLowerCase()!=='k'&&(s.b[j]||s.b[i].toLowerCase()==='p'&&j===s.ep&&Math.abs(i%8-j%8)===1);}
+function contested(s,i,j){return s.mode==='duel'&&s.b[i].toLowerCase()!=='k'&&side(s.b[j])!==side(s.b[i])&&(s.b[j]||s.b[i].toLowerCase()==='p'&&j===s.ep&&Math.abs(i%8-j%8)===1);}
 // D6: a capture opens a Trial by Combat duel only if losing it (outcome 'defended') would leave the
 // mover's king safe; otherwise the capture resolves at once as won. `card` 'duel' puts the world in force.
-function duelOpens(s,i,j,card){if(!contested(card==='duel'&&!s.mode?{...s,mode:'duel'}:s,i,j))return false;
- const n=resolveMove(s,i,j,undefined,card,'defended');return !threat(n,n.b.indexOf(s.turn==='White'?'K':'k'),s.turn);}
+function duelOpens(s,i,j,card,place){if(!contested(card==='duel'&&!s.mode?{...s,mode:'duel'}:s,i,j))return false;
+ const n=resolveMove(s,i,j,undefined,card,'defended',place);return !threat(n,n.b.indexOf(s.turn==='White'?'K':'k'),s.turn);}
 // Duel stamina by piece; fight.h is [attacker, defender].
 const STAMINA={p:2,n:3,b:3,r:4,q:5};
 // One round: a is the attacker's pick, b the defender's (0 Strike, 1 Guard, 2 Feint). Guard beats Strike,
@@ -88,34 +111,62 @@ function controller(s,army){return Boolean(s.swapped)!==Boolean(s.loanMask&1)?en
 // Commit only destinations supplied by legal. lastMove describes seat-owned HUD effects;
 // the caller spends/draws the mover's cards and applies clock and material credit once.
 // lastMove.effects lists seat-owned effects ({kind, ...}) for applyEffects; board effects apply here.
-function resolveMove(s,i,j,p,card,outcome){
+// place: Drummer Boy's square (from placements()); the pawn is the moving army's and may give check.
+function resolveMove(s,i,j,p,card,outcome,place){
  const defended=outcome==='defended', n=defended?repel(s,i):advance(s,i,j,p);
- const mover=controller(s,s.turn),captured=defended?s.b[i]:s.b[j]||
+ const mover=controller(s,s.turn),captured=defended?s.b[i]:(side(s.b[j])===enemy(side(s.b[i]))?s.b[j]:'')||
   (s.b[i].toLowerCase()==='p'&&s.ep===j&&Math.abs(i%8-j%8)===1?s.b[j+(s.turn==='White'?8:-8)]:'');
  if(card==='phoenix'&&!defended&&captured&&s.b[i].toLowerCase()==='n'&&i>=8&&i<56)n.b[i]=s.turn==='White'?'P':'p';
  if(cards[card]?.[0]===5)n.mode=card;
+ if(card==='chaos')n.laws=[];else if(s.mode==='chaos'&&LAWFUL.has(card)&&!(s.laws||[]).includes(card))n.laws=[...(s.laws||[]),card];
+ const placed=card==='drummer'&&Number.isInteger(place)&&!n.b[place];if(placed)n.b[place]=s.turn==='White'?'P':'p';
+ const effects=card==='post'?[{kind:'draw'}]:card==='found'?[{kind:'return'}]:card==='pickpocket'?[{kind:'discard'}]:placed?[{kind:'place',at:place}]:[];
  n.loanMask=card==='swap'?0:(s.loanMask>>>1)^(card==='borrow'?3:0);
  n.swapped=Boolean(s.swapped)!==(card==='swap');
- n.lastMove={mover,captured,credit:captured?(defended?enemy(mover):mover):null,clockBonusMs:card==='watch'?5000:0,effects:[]};
+ n.lastMove={mover,captured,credit:captured?(defended?enemy(mover):mover):null,clockBonusMs:card==='watch'?5000:0,effects};
  return n;
 }
 // Why a control card cannot be played now ('' when it can). D5: Banners waits while a loan runs ('loan').
 // Banners and Treaty wait when the mover also made the previous ply ('twice'), so no seat moves 3 plies in a row.
 function locked(s,card){if(card!=='borrow'&&card!=='swap')return '';if(card==='borrow'&&s.loanMask)return 'loan';
  return s.lastMove&&s.lastMove.mover===controller(s,s.turn)?'twice':'';}
+// Drummer Boy: the moving army's second-rank squares that are empty after the move and leave its king safe.
+// A friendly pawn never exposes its own king, so when the plain move is safe every empty square is.
+function placements(s,i,j,p,outcome){const n=resolveMove(s,i,j,p,undefined,outcome),key=s.turn==='White'?'K':'k',lo=s.turn==='White'?48:8,out=[];
+ for(let q=lo;q<lo+8;q++)if(!n.b[q])out.push(q);if(!out.length||!threat(n,n.b.indexOf(key),s.turn))return out;
+ return out.filter(q=>{const b=n.b.slice();b[q]=s.turn==='White'?'P':'p';return !threat({...n,b},b.indexOf(key),s.turn);});}
+// Whether a card in hand can be played now: Chaos cards need an awake table and no world in force, Banners and
+// Treaty follow locked(), and Lost and Found needs a used card to return (used = the seat's used pile).
+function cardReady(s,id,used=[]){return !!cards[id]&&(cards[id][0]!==5||(!!s&&!!s.awake&&!s.mode))&&!(s&&locked(s,id))&&(id!=='found'||used.length>0);}
 // A move is legal when its won outcome leaves the mover's king safe (a duel that could expose it never opens: duelOpens).
 function legal(s,i,card){if(side(s.b[i])!==s.turn||locked(s,card))return [];const key=s.turn==='White'?'K':'k';return targets(s,i,card).filter(j=>{
   if(s.b[j].toLowerCase()==='k')return false;
+  if(card==='drummer')return placements(s,i,j).length>0;
   const n=resolveMove(s,i,j,undefined,card);return !threat(n,n.b.indexOf(key),s.turn);
  });}
+// CPU (design R1): a card whose moves the no-card scan already covers adds nothing to "is there a legal move":
+// a law already in force, or a card that only makes a normal move (its effect, world or loan never changes
+// which moves are legal). Pandemonium is never skipped: playing it clears the laws.
+const PLAIN=new Set(['watch','post','found','pickpocket','borrow','swap','duel','race','hill']);
+const adds=(s,card)=>!PLAIN.has(card)&&!(s.laws||[]).includes(card);
 // Order: 1. Claim the Throne for the side to move (its king held a centre square through the other side's ply
 // and is not in check); 2. Crown Run for the side that just moved; 3. mate or stalemate over the hand.
-function ending(s,hand=[]){const prev=enemy(s.turn),own=s.b.indexOf(s.turn==='White'?'K':'k'),king=s.b.indexOf(prev==='White'?'K':'k');
+// withNull false: the caller already knows the no-card scan has no move (the server's later end-check chunks).
+function ending(s,hand=[],withNull=true){const prev=enemy(s.turn),own=s.b.indexOf(s.turn==='White'?'K':'k'),king=s.b.indexOf(prev==='White'?'K':'k');
  if(s.mode==='hill'&&[27,28,35,36].includes(own)&&!threat(s,own,s.turn))return s.turn+' wins · '+cards.hill[1];
  if(s.mode==='race'&&(prev==='White'?king<8:king>=56))return prev+' wins · '+cards.race[1];
- if([null,...new Set(hand)].some(card=>s.b.some((_,i)=>legal(s,i,card).length)))return '';return threat(s,s.b.indexOf(s.turn==='White'?'K':'k'),s.turn)?prev+' wins · checkmate':'Draw · stalemate';}
-// Applies a move's lastMove.effects to seat-owned state m = {hands, decks, used} for the mover's seat.
-// Stage 1 emits none; stage 2 adds draw, return, discard and place. An unknown kind is a bug.
-function applyEffects(m,seat,effects=[],random=Math.random){for(const e of effects){switch(e.kind){default:throw new Error('Unknown effect '+e.kind);}}return m;}
+ if([...(withNull?[null]:[]),...new Set(hand)].some(card=>(card===null||adds(s,card))&&s.b.some((_,i)=>legal(s,i,card).length)))return '';return threat(s,s.b.indexOf(s.turn==='White'?'K':'k'),s.turn)?prev+' wins · checkmate':'Draw · stalemate';}
+// Applies a move's lastMove.effects to seat-owned state m = {s, hands, decks, used, fresh?} for the mover's seat,
+// after the played card is on m.used[seat]. Random choices happen here, never in s. Returns what happened, per
+// effect: draw {seat, id, text} (id hidden from the other seat), return {seat, id}, discard {seat: the victim, id},
+// place {seat, at}. id is null when there was nothing to take. An unknown kind is a bug.
+function applyEffects(m,seat,effects=[],random=Math.random){const out=[];for(const e of effects){switch(e.kind){
+ case 'draw':{const deck=m.decks[seat],hand=m.hands[seat],id=deck.length?deck[deck.length-1]:null,text=draw(m.s,deck,hand,random);out.push({kind:'draw',seat,id,text});break;}
+ case 'return':{const used=m.used[seat],n=used.length-1;if(n<1){out.push({kind:'return',seat,id:null});break;}
+  const [id]=used.splice(Math.floor(random()*n),1),deck=m.decks[seat];deck.splice(Math.floor(random()*(deck.length+1)),0,id);out.push({kind:'return',seat,id});break;}
+ case 'discard':{const other=enemy(seat),hand=m.hands[other];if(!hand.length){out.push({kind:'discard',seat:other,id:null});break;}
+  const k=Math.floor(random()*hand.length),[id]=hand.splice(k,1);m.used[other].push(id);if(m.fresh&&k===hand.length)m.fresh[other]=false;out.push({kind:'discard',seat:other,id});break;}
+ case 'place':out.push({kind:'place',seat,at:e.at});break;
+ default:throw new Error('Unknown effect '+e.kind);}}return out;}
 function draw(s,deck,hand,random=Math.random){if(!deck.length)return '';const id=deck.pop();hand.push(id);if(cards[id][0]!==5||s.awake)return '';const die=1+Math.floor(random()*6);s.awake=die===6;return `Chaos die: ${die}. `+(s.awake?'Both hands awaken!':'Dormant until the next Chaos draw.');}
 function shuffle(list){const a=list.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}

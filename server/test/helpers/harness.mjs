@@ -89,7 +89,7 @@ export function eventsOf(out) {
   const w = msgsTo(out, 'White', 'update'), b = msgsTo(out, 'Black', 'update');
   const all = [];
   for (let k = 0; k < w.length; k++) {
-    w[k].events.forEach((e, i) => all.push(e.name === 'draw' && e.detail.seat === 'Black' ? b[k].events[i] : e));
+    w[k].events.forEach((e, i) => all.push((e.name === 'draw' || e.name === 'effect' && e.detail.kind === 'draw') && e.detail.seat === 'Black' ? b[k].events[i] : e));
   }
   return all;
 }

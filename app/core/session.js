@@ -2,8 +2,9 @@
 // CM.session: the match controller. No DOM. Ported from v2 match.js / hand.js / ui.js.
 // Hands, clocks and scores belong to seats; legality and board orientation follow the army
 // (engine `controller`). State lives in CM.match (read-only for screens).
-// Phases: idle → play → (promote | duel) → resolving → (handoff → play | over).
-// Clocks run in 'play' and 'promote'; they pause in 'resolving', 'handoff', 'duel' and 'over'.
+// Phases: idle → play → (promote) → (place) → (duel) → resolving → (handoff → play | over).
+// 'place' (Drummer Boy) picks the pawn's square before the move is sent or committed: place(sq | null).
+// Clocks run in 'play', 'promote' and 'place'; they pause in 'resolving', 'handoff', 'duel' and 'over'.
 // start() returns false unless both seats' decks are full (CM.decks.ready).
 // After 'move' the table calls CM.session.settle().
 // Duels: duelChoose(n, seat) — n is 0 Strike, 1 Guard, 2 Feint; seat must be the current
@@ -18,7 +19,7 @@
     s: null, hands: {White: [], Black: []}, decks: {White: [], Black: []},
     clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, used: {White: [], Black: []}, phase: 'idle',
     selected: -1, held: -1, result: '', lastMove: null, fresh: {White: false, Black: false},
-    fight: null, promotion: null, format: null, preset: null
+    fight: null, promotion: null, placing: null, format: null, preset: null
   });
   const M = CM.match = blank();
   let random = Math.random, now = () => performance.now(), last = null;
@@ -28,15 +29,16 @@
   M.seat = null;
   let link = null, view = null, version = 0, awaiting = false, clockBase = null;
   let onlineNow = () => performance.now();
-  const SERVER_EVENTS = ['start', 'move', 'world', 'draw', 'duel', 'over'];
+  const SERVER_EVENTS = ['start', 'move', 'effect', 'world', 'draw', 'duel', 'over'];
 
   const activeSeat = () => M.s ? controller(M.s, M.s.turn) : null;
   const armyOf = seat => M.s ? SEATS.find(army => controller(M.s, army) === seat) : null;
-  // Chaos cards need an awake table and no world in force; Banners and Treaty follow engine locked().
-  const playable = id => !!cards[id] && (cards[id][0] !== 5 || (!!M.s && !!M.s.awake && !M.s.mode)) && !(M.s && locked(M.s, id));
+  // Engine cardReady(): Chaos cards need an awake table and no world in force; Banners and Treaty follow
+  // locked(); Lost and Found needs a used card. `seat` defaults to the seat to move.
+  const playable = (id, seat) => cardReady(M.s, id, M.used[seat || activeSeat()] || []);
   const armed = () => M.s && M.held >= 0 ? M.hands[activeSeat()][M.held] : undefined;
   const material = (pos, army) => pos.b.reduce((sum, p) => sum + (side(p) === army ? MATERIAL[p.toLowerCase()] : 0), 0);
-  const running = () => M.phase === 'play' || M.phase === 'promote';
+  const running = () => M.phase === 'play' || M.phase === 'promote' || M.phase === 'place';
 
   function movable(sq) {
     return M.phase === 'play' && !!M.s && side(M.s.b[sq]) === M.s.turn && legal(M.s, sq, armed()).length > 0;
@@ -75,7 +77,7 @@
   function pause() { const ended = charge(); last = null; return ended; }
   function resume() { last = now(); }
   function finishMatch() {
-    M.phase = 'over'; M.selected = M.held = -1; M.promotion = null; M.fight = null; last = null;
+    M.phase = 'over'; M.selected = M.held = -1; M.promotion = null; M.placing = null; M.fight = null; last = null;
     emit('over', {result: M.result});
   }
 
@@ -111,7 +113,7 @@
         M.phase = 'promote'; // the clock keeps running while the player picks a piece
         M.promotion = {from, to: sq};
         emit('promote', {from, to: sq});
-      } else attempt(from, sq);
+      } else proceed(from, sq);
       return true;
     }
     M.selected = sq !== M.selected && movable(sq) ? sq : -1;
@@ -148,21 +150,46 @@
       return true;
     }
     if (typeof piece !== 'string' || piece.length !== 1 || !'qrbn'.includes(piece)) return false;
-    attempt(from, to, piece);
+    M.promotion = null;
+    proceed(from, to, piece);
+    return true;
+  }
+
+  // Drummer Boy asks for the pawn's square next; every other move goes on.
+  function proceed(from, to, promo) {
+    if (armed() !== 'drummer') return attempt(from, to, promo);
+    M.phase = 'place';
+    M.placing = {from, to, promo: promo || null, squares: placements(M.s, from, to, promo || undefined)};
+    emit('place', {from, to, squares: M.placing.squares.slice()});
+  }
+  function place(sq) {
+    if (link && activeSeat() !== M.seat) return false;
+    if (M.phase !== 'place') return false;
+    if (charge()) return false;
+    const {from, to, promo, squares} = M.placing;
+    if (sq == null) { // back: the board with the piece still selected; the clock never stopped
+      M.placing = null; M.phase = 'play';
+      emit('select', {sq: M.selected});
+      return true;
+    }
+    sq = Number(sq);
+    if (!squares.includes(sq)) return false;
+    M.placing = null;
+    attempt(from, to, promo || undefined, sq);
     return true;
   }
 
   // A move either opens a duel (Trial by Combat, only when engine duelOpens: D6) or commits. The clock stops here.
-  function attempt(from, to, promo) {
-    if (link) return onlineAttempt(from, to, promo);
+  function attempt(from, to, promo, at) {
+    if (link) return onlineAttempt(from, to, promo, at);
     if (pause()) return;
-    M.promotion = null;
+    M.promotion = null; M.placing = null;
     const card = armed();
-    if (duelOpens(M.s, from, to, card)) {
+    if (duelOpens(M.s, from, to, card, at)) {
       const army = M.s.turn, attacker = activeSeat();
       M.phase = 'duel';
       M.fight = {
-        from, to, promo: promo || null, card: card || null, army, attacker,
+        from, to, promo: promo || null, place: at == null ? null : at, card: card || null, army, attacker,
         defender: controller(M.s, enemy(army)), chooser: attacker, round: 1,
         h: [STAMINA[M.s.b[from].toLowerCase()], STAMINA[(M.s.b[to] || 'p').toLowerCase()]],
         choices: [], last: null
@@ -170,7 +197,7 @@
       emit('duel', duelDetail('choose'));
       return;
     }
-    commit(from, to, promo);
+    commit(from, to, promo, undefined, at);
   }
   function duelDetail(stage, extra) {
     const f = M.fight;
@@ -197,7 +224,7 @@
       M.fight = null;
       const g = generation;
       emit('duel', detail);
-      if (g === generation) commit(f.from, f.to, f.promo || undefined, outcome);
+      if (g === generation) commit(f.from, f.to, f.promo || undefined, outcome, f.place == null ? undefined : f.place);
       return true;
     }
     f.round++; f.chooser = f.attacker;
@@ -205,40 +232,41 @@
     return true;
   }
 
-  function commit(from, to, promo, outcome) {
+  function commit(from, to, promo, outcome, at) {
     const s0 = M.s, army = s0.turn, seat = activeSeat(), card = armed() || null, piece = s0.b[from];
     // Compare only the opponent of the successful combatant, before any ownership change.
     // Relocations, friendly sacrifices and respawns score zero.
     const lostArmy = outcome === 'defended' ? army : enemy(army);
     const scorer = controller(s0, enemy(lostArmy)), before = material(s0, lostArmy);
-    const s = resolveMove(s0, from, to, promo || undefined, card || undefined, outcome);
+    const s = resolveMove(s0, from, to, promo || undefined, card || undefined, outcome, at);
     M.s = s;
     const gain = Math.max(0, before - material(s, lostArmy));
     M.scores[scorer] += gain;
     if (card) { M.hands[seat].splice(M.held, 1); M.used[seat].push(card); }
-    applyEffects(M, seat, s.lastMove.effects, random);
+    const effects = applyEffects(M, seat, s.lastMove.effects, random);
     M.clocks[seat] += formats[M.format][1] * 1000 + s.lastMove.clockBonusMs;
     const wasAwake = !!s.awake, dealt = M.decks[seat].length > 0;
     const rollText = draw(s, M.decks[seat], M.hands[seat], random);
     M.fresh[seat] = dealt;
     const drawn = dealt ? M.hands[seat][M.hands[seat].length - 1] : null;
     const awakened = !wasAwake && !!s.awake;
-    const verdict = ending(s, M.hands[activeSeat()].filter(playable));
+    const verdict = ending(s, M.hands[activeSeat()].filter(id => playable(id)));
     // Name the winning seat; a Treaty on the mating ply credits the seat that moved.
     M.result = verdict.replace(/^(White|Black) wins/, (_, w) => `${w === army ? seat : enemy(seat)} seat wins (${w} army)`);
-    M.selected = M.held = -1; M.promotion = null; M.fight = null; last = null;
+    M.selected = M.held = -1; M.promotion = null; M.placing = null; M.fight = null; last = null;
     M.phase = 'resolving';
     const promoted = outcome !== 'defended' && piece.toLowerCase() === 'p' && (to < 8 || to > 55);
     const world = card && cards[card][0] === 5 ? card : null;
     const roll = rollText ? Number(rollText.match(/\d/)[0]) : null;
     M.lastMove = {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
       promo: promoted ? (promo || 'q') : null, army, seat, scorer: gain ? scorer : null,
-      world, dealt, roll, rollText, awakened, bonusMs: s.lastMove.clockBonusMs};
+      world, dealt, roll, rollText, awakened, bonusMs: s.lastMove.clockBonusMs, effects};
     const g = generation;
     dispatching = true;
     try {
       emit('move', {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
         promo: M.lastMove.promo, army, seat});
+      for (const e of effects) if (g === generation) emit('effect', e);
       if (world && g === generation) emit('world', {id: world});
       if (dealt && g === generation) emit('draw', {seat, id: drawn, roll, text: rollText, awakened});
     } finally { if (g === generation) dispatching = false; }
@@ -314,7 +342,7 @@
       scores: {White: num(v.scores, 'White'), Black: num(v.scores, 'Black')},
       used: {White: Array.isArray(v.used && v.used.White) ? v.used.White.slice() : [], Black: Array.isArray(v.used && v.used.Black) ? v.used.Black.slice() : []},
       phase: phaseOf(v), selected: -1, held: -1, result: v.result || '', lastMove: v.lastMove || null, fresh,
-      fight: v.fight ? {...v.fight, choices: []} : null, promotion: null, format: v.format || null, preset: v.preset || null
+      fight: v.fight ? {...v.fight, choices: []} : null, promotion: null, placing: null, format: v.format || null, preset: v.preset || null
     };
   }
   function takeView(msg) {
@@ -398,14 +426,14 @@
     if (!awaiting) return true;
     awaiting = false;
     M.phase = view ? phaseOf(view) : 'play';
-    M.selected = -1; M.promotion = null;
+    M.selected = -1; M.promotion = null; M.placing = null;
     emit('select', {sq: -1});
     return true;
   }
-  function onlineAttempt(from, to, promo) {
+  function onlineAttempt(from, to, promo, at) {
     const card = armed() || null;
-    M.promotion = null; M.phase = 'resolving'; awaiting = true; // no optimistic board change
-    link.send({t: 'move', v: version, from, to, card, promo: promo || null});
+    M.promotion = null; M.placing = null; M.phase = 'resolving'; awaiting = true; // no optimistic board change
+    link.send({t: 'move', v: version, from, to, card, promo: promo || null, place: at == null ? null : at});
   }
   function onlineDuel(n, seat) {
     if (M.phase !== 'duel' || ![0, 1, 2].includes(n) || !M.fight || awaiting) return false;
@@ -443,7 +471,7 @@
   }
 
   CM.session = {
-    start: begin, select, arm, promote, reveal, duelChoose, resign, tick, quit, settle,
+    start: begin, select, arm, promote, place, reveal, duelChoose, resign, tick, quit, settle,
     activeSeat, armyOf, playable, targets: moveTargets, movable, armed,
     attach, detach, receive, fromView
   };

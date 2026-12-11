@@ -214,7 +214,7 @@ async function createRoom(page, scenario, touch = false) {
   if (d.settings.preset === 'House Rules') {
     await press(page, '[data-preset="House Rules"]', touch);
     await page.waitFor('document.querySelector("[data-world=race]").offsetParent !== null', 3000);
-    for (const w of ['race', 'hill']) {
+    for (const w of ['race', 'hill', 'chaos']) {
       if (await page.eval(w => document.querySelector(`[data-world=${w}]`).getAttribute('aria-pressed') === 'true', w)) await press(page, `[data-world="${w}"]`, touch);
     }
     await page.waitFor('CM.settings.values().worlds.join() === "duel"', 3000);

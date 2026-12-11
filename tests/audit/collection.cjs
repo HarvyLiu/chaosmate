@@ -42,7 +42,7 @@ async function clickTile(page, id) { await scrollTileIntoView(page, id); const {
 async function desktop() {
   const page = await openCollection({width: 1440, height: 900});
   try {
-    ok(await page.eval('document.querySelectorAll(".cl-tile").length') === 27, '27 tiles');
+    ok(await page.eval('document.querySelectorAll(".cl-tile").length') === 35, '35 tiles');
     const o = await page.eval(overflow);
     ok(!o.scroll && !o.wide, '1440x900 overflow ' + JSON.stringify(o));
     ok(await page.eval('document.querySelector(".cl-deck__name").textContent') === "White's deck", 'deck name');
@@ -137,14 +137,14 @@ async function desktop() {
     // Filters and search.
     await page.click('[data-filter="1"]'); await page.wait(50);
     const rare = await page.eval(visibleTiles);
-    ok(rare.length === 6 && await page.eval(ids => ids.every(id => cards[id][0] === 1), rare), 'Rare chip narrows the grid: ' + rare.length);
+    ok(rare.length === 9 && await page.eval(ids => ids.every(id => cards[id][0] === 1), rare), 'Rare chip narrows the grid: ' + rare.length);
     await page.click('[data-filter="-1"]');
     await page.eval('document.querySelector("[data-search]").focus()');
     for (const ch of 'boots') await page.key(ch);
     await page.wait(50);
     ok(JSON.stringify(await page.eval(visibleTiles)) === '["boots"]', 'search narrows to Rain Boots');
     await page.key('Escape'); await page.wait(50);
-    ok((await page.eval(visibleTiles)).length === 27, 'Escape clears the search');
+    ok((await page.eval(visibleTiles)).length === 35, 'Escape clears the search');
 
     // Inspect via the info button, Escape restores focus.
     await page.eval('document.querySelector("[data-info=mask]").scrollIntoView({block: "center"}); document.querySelector("[data-info=mask]").focus()');
@@ -166,7 +166,7 @@ async function desktop() {
       return {n: outs.length, ranksOk: outs.every(t => cards[t.dataset.id][0] >= 3), below: outs.every(t => t.getBoundingClientRect().top > top), shown: !heading.hidden,
         summary: document.querySelector('.cl-summary__text').textContent, off: document.querySelectorAll('.cl-quota__item.is-off').length};
     });
-    ok(out.n === 12 && out.ranksOk && out.below && out.shown, 'Quiet Table: 12 cards in the "Not allowed" group ' + JSON.stringify(out));
+    ok(out.n === 14 && out.ranksOk && out.below && out.shown, 'Quiet Table: 14 cards in the "Not allowed" group ' + JSON.stringify(out));
     ok(out.summary === 'Blitz \u00b7 Quiet Table \u00b7 10-card decks' && out.off === 3, 'summary and quotas follow settings');
     await page.eval('document.querySelector("[data-group=out]").scrollIntoView({block: "start"})'); await page.wait(100);
     await page.screenshot(path.join(SHOTS, 'collection-quiet-1440x900.png'));

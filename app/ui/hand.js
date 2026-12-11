@@ -24,8 +24,11 @@
 
   // Why a card in hand cannot be played right now ('' when it can).
   function lockReason(id) {
-    if (!cards[id] || CM.session.playable(id)) return '';
+    // The shown hand is the own seat online, the seat to move in Pass & Play.
+    const seat = CM.match.seat || CM.session.activeSeat();
+    if (!cards[id] || CM.session.playable(id, seat)) return '';
     const s = CM.match.s, why = s ? locked(s, id) : '';
+    if (id === 'found') return 'No used card yet, so there is nothing to shuffle back.';
     if (why === 'loan') return 'A loan is already running.';
     if (why === 'twice') return 'You also made the last move, so this card must wait a turn.';
     if (cards[id][0] === 5 && s && s.awake && s.mode) return 'A world rule is already in force, so this Chaos card cannot be played.';
@@ -282,7 +285,7 @@
         if (hidden) return;
         const [rank, name] = cards[it.id];
         const locked = !!lockReason(it.id), armed = live && i === M.held;
-        // Chaos cards sleep until the die wakes them; Banners and Treaty only wait a turn (engine locked()).
+        // Chaos cards sleep until the die wakes them; Banners, Treaty and Lost and Found only wait.
         const seal = rank === 5 ? 'dormant' : 'waiting';
         it.anim.lastChild.textContent = seal === 'dormant' ? 'Dormant' : 'Waiting';
         it.slot.classList.toggle('is-locked', locked);

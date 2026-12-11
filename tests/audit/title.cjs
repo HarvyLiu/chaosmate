@@ -221,8 +221,8 @@ async function interactions() {
     // House Rules: worlds appear; the last one cannot be switched off
     await page.click('[data-preset="House Rules"]');
     ok(await page.eval('!document.querySelector("[data-worlds]").hidden'), 'House Rules shows worlds');
-    for (const id of ['duel', 'race', 'hill']) await page.click(`[data-world="${id}"]`);
-    ok(await page.eval('CM.settings.worlds.length === 1 && CM.settings.worlds[0] === "hill"'), 'one Chaos world stays on');
+    for (const id of ['duel', 'race', 'hill', 'chaos']) await page.click(`[data-world="${id}"]`);
+    ok(await page.eval('CM.settings.worlds.length === 1 && CM.settings.worlds[0] === "chaos"'), 'one Chaos world stays on');
     await page.click('[data-world="duel"]'); await page.click('[data-preset="Standard"]');
     ok(await page.eval('document.querySelector("[data-worlds]").hidden'), 'Standard hides worlds');
     // Edit deck -> collection for that seat

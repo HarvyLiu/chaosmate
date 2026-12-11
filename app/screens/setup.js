@@ -5,7 +5,7 @@
 (function () {
   const SEATS = ['White', 'Black'];
   const PRESET_TEXT = {
-    'Standard': 'The full card pool, all three Chaos worlds included.',
+    'Standard': 'The full card pool, every Chaos world included.',
     'Quiet Table': 'Normal, Rare and Epic cards only. No Chaos worlds.',
     'House Rules': 'Every card, but only the Chaos worlds you switch on.'
   };

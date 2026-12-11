@@ -11,7 +11,7 @@ import {cards, makeDecks} from '../src/gen/engine.js';
 const root = new URL('../../', import.meta.url);
 const TOKEN = 'AbCdEfGhIjKlMnOpQrSt_-';
 const frame = obj => parseFrame(JSON.stringify(obj));
-const okMove = {t: 'move', v: 3, from: 52, to: 36, card: null, promo: null};
+const okMove = {t: 'move', v: 3, from: 52, to: 36, card: null, promo: null, place: null};
 
 test('constants: p, error codes, close codes (design section 2)', () => {
   assert.equal(P, 1);
@@ -27,7 +27,7 @@ test('formats and presets match app/core/settings.js', () => {
   const list = name => JSON.parse(src.match(new RegExp(`const ${name} = (\\[[^\\]]*\\])`))[1].replace(/'/g, '"'));
   assert.deepEqual([...FORMATS], list('FORMATS'));
   assert.deepEqual([...PRESETS], list('PRESETS'));
-  assert.deepEqual([...CHAOS], ['duel', 'race', 'hill']);
+  assert.deepEqual([...CHAOS], ['duel', 'race', 'hill', 'chaos']);
 });
 
 test('parseFrame: each message type, unknown fields dropped', () => {
@@ -37,8 +37,10 @@ test('parseFrame: each message type, unknown fields dropped', () => {
   assert.deepEqual(frame({t: 'ready', deck: ['boots', 'duel'], seat: 'White'}), {ok: true, msg: {t: 'ready', deck: ['boots', 'duel']}});
   assert.deepEqual(frame({...okMove, x: 1}), {ok: true, msg: okMove});
   assert.deepEqual(frame({t: 'move', v: 0, from: 0, to: 63, card: 'swap', promo: 'n'}),
-    {ok: true, msg: {t: 'move', v: 0, from: 0, to: 63, card: 'swap', promo: 'n'}});
-  assert.deepEqual(frame({t: 'move', v: 1, from: 12, to: 28}), {ok: true, msg: {t: 'move', v: 1, from: 12, to: 28, card: null, promo: null}});
+    {ok: true, msg: {t: 'move', v: 0, from: 0, to: 63, card: 'swap', promo: 'n', place: null}});
+  assert.deepEqual(frame({t: 'move', v: 1, from: 12, to: 28}), {ok: true, msg: {t: 'move', v: 1, from: 12, to: 28, card: null, promo: null, place: null}});
+  assert.deepEqual(frame({t: 'move', v: 1, from: 12, to: 28, card: 'drummer', place: 50}).msg.place, 50);
+  for (const place of [-1, 64, 1.5, '50', {}]) assert.equal(frame({t: 'move', v: 1, from: 12, to: 28, place}).ok, false, String(place));
   for (const pick of [0, 1, 2]) assert.deepEqual(frame({t: 'duel', v: 9, pick}), {ok: true, msg: {t: 'duel', v: 9, pick}});
   assert.deepEqual(frame({t: 'resign', why: 'x'}), {ok: true, msg: {t: 'resign'}});
   assert.deepEqual(frame({t: 'leave'}), {ok: true, msg: {t: 'leave'}});
@@ -46,7 +48,7 @@ test('parseFrame: each message type, unknown fields dropped', () => {
   assert.deepEqual(frame({t: 'debug', seed: 7, clocks: {White: 1000, Black: 0, Red: 3}, shift: 60000, other: 1}),
     {ok: true, msg: {t: 'debug', seed: 7, clocks: {White: 1000, Black: 0}, shift: 60000}});
   const r = frame({t: 'move', v: 1, from: 1, to: 2, __proto__x: 1, constructor: 'x'});
-  assert.deepEqual(Object.keys(r.msg), ['t', 'v', 'from', 'to', 'card', 'promo']);
+  assert.deepEqual(Object.keys(r.msg), ['t', 'v', 'from', 'to', 'card', 'promo', 'place']);
 });
 
 test('parseFrame: malformed frames and unknown t are bad_request', () => {

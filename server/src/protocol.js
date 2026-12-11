@@ -56,6 +56,8 @@ const field = {
   pick: x => [int(x, 0, 2), x],
   card: x => (x === undefined || x === null ? [true, null] : [isCard(x), x]),
   promo: x => (x === undefined || x === null ? [true, null] : [PROMOS.includes(x), x]),
+  // Drummer Boy's square (M3 stage 2); missing reads as null, the room checks it against placements().
+  place: x => (x === undefined || x === null ? [true, null] : [int(x, 0, 63), x]),
   token: x => [typeof x === 'string' && TOKEN_RE.test(x), x],
   // Engine hash (chaos-engine design 3.5); optional in the schema, the room answers `outdated` unless it matches.
   engine: x => (x === undefined ? [true, undefined] : [typeof x === 'string' && /^[0-9a-f]{8}$/.test(x), x]),
@@ -66,14 +68,17 @@ const optional = read => x => (x === undefined ? [true, undefined] : read(x));
 const debugField = {
   seed: optional(x => [int(x, 0, 2 ** 32 - 1), x]),
   clocks: optional(x => [isObj(x) && SEATS.every(k => int(x[k], 0, MAX_CLOCK_MS)), isObj(x) ? {White: x.White, Black: x.Black} : x]),
-  shift: optional(x => [int(x, 0, MAX_SHIFT_MS), x])
+  shift: optional(x => [int(x, 0, MAX_SHIFT_MS), x]),
+  // A board plus Pandemonium laws for the CPU worst case (M3 stage 2).
+  board: optional(x => [isObj(x) && Array.isArray(x.b) && x.b.length === 64 && x.b.every(p => typeof p === 'string' && /^[pnbrqkPNBRQK]?$/.test(p)) &&
+    SEATS.includes(x.turn) && Array.isArray(x.laws) && x.laws.length <= 64 && x.laws.every(isCard), isObj(x) ? {b: x.b, turn: x.turn, laws: x.laws} : x])
 };
 
 // Client -> server schema: t -> {field name: reader}.
 const SCHEMA = {
   hello: {token: field.token, engine: field.engine},
   ready: {deck: field.deck},
-  move: {v: field.v, from: field.square, to: field.square, card: field.card, promo: field.promo},
+  move: {v: field.v, from: field.square, to: field.square, card: field.card, promo: field.promo, place: field.place},
   duel: {v: field.v, pick: field.pick},
   resign: {},
   leave: {},

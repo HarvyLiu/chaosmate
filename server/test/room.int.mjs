@@ -13,8 +13,8 @@ import {randomBytes} from 'node:crypto';
 import net from 'node:net';
 import http from 'node:http';
 import assert from 'node:assert/strict';
-import {makeDecks, cards, ENGINE_HASH} from '../src/gen/engine.js';
-import {CHUNK} from '../src/match.js';
+import {makeDecks, cards, ENGINE_HASH, LAWFUL} from '../src/gen/engine.js';
+import {CHUNK, LAW_CHUNK} from '../src/match.js';
 import {validDeck} from '../src/protocol.js';
 import {ALPHABET, CODE_COPY} from '../src/codes.js';
 
@@ -196,9 +196,12 @@ async function pair(settings = BLITZ, {seed, pingB = true} = {}) {
   const A = connect(c.code, {token: c.token, ip: c.ip});
   await A.t('welcome');
   if (seed != null) await A.debug({seed});
-  const j = await post(`/api/rooms/${c.code}/join`, {p: 1});
+  // The joiner gets its own address too: back-to-back games (the CPU cases) would otherwise spend the
+  // per-IP upgrade limit of 127.0.0.1.
+  const ipB = nextIp();
+  const j = await post(`/api/rooms/${c.code}/join`, {p: 1}, {ip: ipB});
   assert.equal(j.status, 200, JSON.stringify(j.body));
-  const B = connect(c.code, {token: j.body.token, ping: pingB});
+  const B = connect(c.code, {token: j.body.token, ping: pingB, ip: ipB});
   await B.t('welcome');
   return {code: c.code, A, B, tokA: c.token, tokB: j.body.token};
 }
@@ -568,7 +571,8 @@ const MOVE_RE = /CMTIME move ([\d.]+) rules ([\d.]+)/;
 const CHUNK_RE = /CMTIME alarm ([\d.]+) rules ([\d.]+) chunk (\d+)/;
 // One game to fool's mate with White holding 18 cards. chunked: the server runs the chunked end check
 // (the mate then arrives through alarms, with no client frame after the move); false: END_CHUNK:0.
-async function cpuGame(chunked = true) {
+// board: a debug position loaded before the mate ({b, turn, laws, from, to}), else fool's mate.
+async function cpuGame(chunked = true, board = null) {
   const r = await pair(RAPID);
   await begin(r, CPU_DECK, starter(RAPID));
   let v = 1;
@@ -587,9 +591,10 @@ async function cpuGame(chunked = true) {
   await ply(r.A, r.B, 'f2', 'f3'); await ply(r.B, r.A, 'e7', 'e5');
   const last = await ply(r.A, r.B, 'g2', 'g4');
   assert.equal(last.view.hand.length, 18, 'White holds 18 cards');
+  if (board) { const d = await r.A.debug({board: {b: board.b, turn: board.turn, laws: board.laws}}); assert.equal(d.v, v, 'debug board keeps the version'); }
   const mark = logs.length;
   const t0 = performance.now();
-  r.B.send({t: 'move', v, from: sq('d8'), to: sq('h4'), card: null, promo: null});
+  r.B.send({t: 'move', v, from: board ? board.from : sq('d8'), to: board ? board.to : sq('h4'), card: null, promo: null, place: null});
   const u = await r.A.t('update');
   if (chunked) {
     assert.equal(u.v, v + 1); assert.equal(u.view.result, '', 'the move update: end check still pending');
@@ -603,7 +608,8 @@ async function cpuGame(chunked = true) {
   assert.equal(o.view.clocks.White, u.view.clocks.White, 'White not charged for the pending time');
   const ob = await r.B.over();
   assert.equal(ob.view.result, o.view.result);
-  const want = chunked ? Math.ceil((17 - CHUNK) / CHUNK) : 0; // 17 distinct cards: CHUNK at commit, the rest by alarm
+  // 17 distinct cards: one chunk at commit, the rest by alarm. Pandemonium: none at commit, LAW_CHUNK per alarm.
+  const want = !chunked ? 0 : board ? Math.ceil(17 / Math.min(CHUNK, LAW_CHUNK)) : Math.ceil((17 - CHUNK) / CHUNK);
   let line = null, chunks = [];
   for (let i = 0; i < 30; i++) {
     line = logs.slice(mark).find(l => MOVE_RE.test(l));
@@ -634,6 +640,24 @@ it('CPU: mating move with a full Rapid hand of 18 (wrangler dev), the mate arriv
     '; move to over at the client ' + runs.map(x => ms(x.rttMate)).join('/') +
     ` ms; quiet moves: round trip median ${runs[0].rttQuiet.toFixed(1)} ms, rules median ${quiet.sort((x, y) => x - y)[quiet.length >> 1]} ms`;
   console.log('# CPU ' + cpuNote);
+});
+
+// Worst case under Pandemonium (M3 stage 2): every law-able card that is not in White's hand is a law
+// (the hand's own cards add moves only when they are not laws already), White holds 18 cards and is mated.
+// Found by a seeded search over random boards; in Node the unchunked check took about 7 ms.
+const LAW_BOARD = (() => {
+  const b = Array(64).fill('');
+  for (const [i, p] of [[0, 'k'], [7, 'b'], [9, 'p'], [11, 'P'], [13, 'p'], [14, 'p'], [15, 'P'], [18, 'P'], [20, 'n'], [22, 'p'], [27, 'P'],
+    [28, 'P'], [38, 'b'], [40, 'n'], [42, 'r'], [43, 'B'], [47, 'q'], [52, 'p'], [53, 'p'], [54, 'r'], [55, 'P'], [63, 'K']]) b[i] = p;
+  return {b, turn: 'Black', laws: [...LAWFUL].filter(id => !CPU_DECK.includes(id)), from: 47, to: 55};
+})();
+it('CPU: Pandemonium worst case, laws in force and a full Rapid hand of 18, the mate arrives through one-card alarm chunks', async () => {
+  const runs = [];
+  for (let i = 0; i < 5; i++) runs.push(await cpuGame(true, LAW_BOARD));
+  const worst = Math.max(...runs.flatMap(x => [x.rules, ...x.alarms.map(a => a.rules)]));
+  const worstTotal = Math.max(...runs.flatMap(x => [x.total, ...x.alarms.map(a => a.total)]));
+  console.log(`# CPU laws (${LAW_BOARD.laws.length} laws), 5 games: mating move rules ms ${runs.map(x => ms(x.rules)).join('/')}; alarm chunks rules max per game ${runs.map(x => ms(Math.max(...x.alarms.map(a => a.rules)))).join('/')}; worst invocation rules ${worst.toFixed(1)} ms, handler incl. storage ${worstTotal.toFixed(1)} ms; move to over at the client ${runs.map(x => ms(x.rttMate)).join('/')} ms`);
+  assert.ok(worst < 10, 'every invocation stays under the 10 ms CPU limit');
 });
 
 it('per-IP limits: join 10/min, create 10/h, upgrades 30/min', async () => {

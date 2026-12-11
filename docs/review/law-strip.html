@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>M3 stage 2 mockup: law strip and Drummer Boy placement</title>
+<style>
+/* Chaosmate v3 design tokens (spec §5, §6). Every colour, radius, duration and easing lives here. */
+:root {
+  /* Felt, darkest → lightest */
+  --felt-0: #0b2019;
+  --felt-1: #10291f;
+  --felt-2: #17382b;
+  --felt-3: #1f4a38;
+  --felt-4: #2b5e47;
+  /* Cream paper */
+  --cream-0: #fffaf0;
+  --cream-1: #fbf1d9;
+  --cream-2: #f1e2bd;
+  /* Ink */
+  --ink-0: #1b2420;
+  --ink-1: #34403a;
+  --ink-2: #5c6a61;
+  /* Board */
+  --board-light: #ebecd0;
+  --board-dark: #739552;
+  /* Accents */
+  --gold: #f4c14f;
+  --gold-dark: #c8902a;
+  --chaos: #e05a4a;
+  --chaos-dark: #a8392c;
+  /* Rarity */
+  --rarity-normal: #8fbf7f;
+  --rarity-rare: #6f9fd8;
+  --rarity-epic: #a77bd0;
+  --rarity-mythic: #4fb3a9;
+  --rarity-legendary: #e7a23b;
+  --rarity-chaos: #e05a4a;
+  /* Board highlights */
+  --hl-last: rgba(245, 246, 130, .55);
+  --hl-selected: rgba(255, 255, 51, .5);
+  --hl-dot: rgba(0, 0, 0, .16);
+  --hl-dot-size: 28%;
+  --hl-capture: radial-gradient(transparent 0 79%, rgba(0, 0, 0, .16) 80% 100%);
+  --hl-card-fill: var(--gold);
+  --hl-card-outline: var(--ink-0);
+  --hl-check: radial-gradient(circle, rgba(255, 0, 0, .9) 0%, rgba(231, 0, 0, .55) 35%, rgba(169, 0, 0, 0) 75%);
+  /* Type */
+  --font-display: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-ui: system-ui, "Segoe UI", Roboto, sans-serif;
+  --display-weight: 850;
+  --display-tracking: -0.02em;
+  --clock-weight: 700;
+  /* Radius */
+  --radius-board: 6px;
+  --radius-card: 10px;
+  --radius-panel: 14px;
+  --radius-pill: 999px;
+  /* Spacing (4 px scale) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  /* Elevation: hard offset edge + soft shadow. Never animate shadows. */
+  --btn-edge: 4px;
+  --shadow-soft: 0 10px 24px rgba(0, 0, 0, .35);
+  --elevation: 0 4px 0 var(--felt-0), var(--shadow-soft);
+  /* Focus */
+  --focus-ring: 3px solid var(--gold);
+  --focus-offset: 3px;
+  /* Layout */
+  --bar-h: 56px;
+  --hand-peek: 120px;
+  --hit-min: 44px;
+  /* Motion: durations */
+  --dur-press: 100ms;
+  --dur-hover: 150ms;
+  --dur-select: 150ms;
+  --dur-slide: 200ms;
+  --dur-card: 360ms;      /* card draw/play: 320–400 ms */
+  --dur-card-flip: 400ms;
+  --dur-curtain: 360ms;
+  --dur-screen: 240ms;
+  --dur-title: 500ms;
+  --dur-fade: 150ms;      /* reduced-motion fades */
+  --dur-ambient: 24s;
+  --dur-glide: 340ms;     /* a selection highlight travelling to a new choice */
+  --dur-lift: 280ms;      /* a card rising on hover; it settles back in --dur-settle */
+  --dur-settle: 240ms;
+  /* Motion: easings */
+  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-inplace: cubic-bezier(0.2, 0, 0, 1);
+  --ease-glide: cubic-bezier(0.65, 0, 0.35, 1);  /* ease-in-out: leaves gently, arrives gently */
+  --ease-lift: cubic-bezier(0.33, 1, 0.68, 1);   /* ease-out cubic: no snap at the start */
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-slide: 0ms;
+    --dur-card: 150ms;
+    --dur-card-flip: 150ms;
+    --dur-curtain: 150ms;
+    --dur-screen: 150ms;
+    --dur-title: 150ms;
+    --dur-glide: 0ms;
+    --dur-lift: 0ms;
+    --dur-settle: 0ms;
+  }
+}
+
+</style>
+<style>
+  body { margin: 0; background: var(--felt-2); color: var(--cream-1); font: 15px/1.45 var(--font-ui); padding: 28px; }
+  h1 { font: 850 1.6rem/1.1 var(--font-display); margin: 0 0 6px; color: var(--cream-0); }
+  h2 { font: 800 1.15rem/1.2 var(--font-display); margin: 34px 0 6px; color: var(--cream-0); }
+  p.note { max-width: 70ch; color: var(--cream-2); margin: 0 0 14px; }
+  .row { display: flex; gap: 32px; align-items: flex-start; flex-wrap: wrap; }
+  .frame { background: var(--felt-1); border-radius: 12px; padding: 16px; box-shadow: inset 0 0 0 1px rgba(255,250,240,.08); }
+  .cap { font-size: .8rem; color: var(--cream-2); margin-top: 8px; }
+  .chessman { display: block; width: 100%; height: 100%; --body: #283a39; --edge: #182724; }
+  .chessman.ivory { --body: #fff5d9; --edge: #4c4636; }
+
+  /* --- existing objective card (copied from table.css, world state) --- */
+  .obj { position: relative; display: grid; justify-items: center; gap: 8px; padding: 20px 20px 24px; border-radius: var(--radius-panel);
+    background: var(--cream-1); color: var(--ink-0); text-align: center; box-shadow: inset 0 0 0 1px rgba(27,36,32,.08), 0 5px 0 var(--felt-0), var(--shadow-soft); }
+  .obj::before { content: ""; position: absolute; inset: 7px; border-radius: 9px; box-shadow: inset 0 0 0 1.5px rgba(224,90,74,.55); }
+  .obj-mark { width: 56px; height: 56px; padding: 9px; box-sizing: border-box; border-radius: 50%; background: var(--chaos); box-shadow: 0 0 0 3px var(--cream-1), 0 0 0 4.5px rgba(224,90,74,.5); }
+  .kicker { font: 700 .7rem/1 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--chaos-dark); }
+  .obj-title { font: 850 1.55rem/1.08 var(--font-display); letter-spacing: var(--display-tracking); }
+  .obj-text { font-size: .92rem; line-height: 1.38; color: var(--ink-1); }
+
+  /* --- NEW: law strip (wide). Same panel family as the Moves list. --- */
+  .laws { padding: 12px 8px 8px; border-radius: var(--radius-panel); background: rgba(11,32,25,.55); box-shadow: inset 0 0 0 1px rgba(255,250,240,.09), inset 3px 0 0 var(--chaos); }
+  .laws__head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 12px 8px; }
+  .label { font: 700 .72rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--cream-2); }
+  .laws__n { font: 700 .8rem/1 var(--font-ui); color: var(--cream-0); font-variant-numeric: tabular-nums; }
+  .laws ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .law { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 10px; min-height: 32px; padding: 0 12px;
+    border-radius: 8px; color: var(--cream-1); font-size: .95rem; cursor: pointer; }
+  .law:hover { background: rgba(255,250,240,.06); }
+  .law.is-latest { background: rgba(255,250,240,.1); }
+  .law__gem { width: 9px; height: 9px; transform: rotate(45deg); box-shadow: 0 0 0 1.5px var(--felt-0); }
+  .law__name { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .law__dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cream-0); box-shadow: inset 0 0 0 1.5px var(--felt-0); }
+  .law__dot.b { background: #283a39; box-shadow: inset 0 0 0 1.5px var(--cream-2); }
+  .law--more { color: var(--cream-2); font-size: .85rem; grid-template-columns: 1fr; }
+  .laws__empty { padding: 0 12px 6px; color: var(--cream-2); font-size: .9rem; }
+  .r0 { background: var(--rarity-normal); } .r1 { background: var(--rarity-rare); } .r2 { background: var(--rarity-epic); }
+  .r3 { background: var(--rarity-mythic); } .r4 { background: var(--rarity-legendary); }
+  .played { width: 132px; aspect-ratio: 5/7; border-radius: var(--radius-card); background: var(--cream-1); opacity: .25; }
+
+  /* --- compact landscape + portrait: a pill under / beside the objective --- */
+  .pill { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px 0 10px; border-radius: var(--radius-pill);
+    background: rgba(11,32,25,.6); box-shadow: inset 0 0 0 1px rgba(224,90,74,.6); color: var(--cream-0); font: 700 .85rem/1 var(--font-ui); }
+  .pill .gems { display: inline-flex; gap: 3px; }
+  .pill .gems i { width: 7px; height: 7px; transform: rotate(45deg); box-shadow: 0 0 0 1px var(--felt-0); }
+  .cobj { background: var(--cream-1); color: var(--ink-0); border-radius: var(--radius-panel); padding: 12px 16px 14px; display: grid; gap: 4px; width: 200px; }
+  .cobj .obj-title { font-size: 1.05rem; } .cobj .obj-text { font-size: .8rem; }
+  .pobj { display: flex; align-items: center; gap: 10px; background: var(--cream-1); color: var(--ink-0); border-radius: var(--radius-pill); padding: 6px 14px; }
+  .pobj .obj-title { font-size: 1rem; } .pobj .obj-text { font-size: .8rem; flex: 1; }
+  .sheet { width: 300px; background: var(--cream-1); color: var(--ink-0); border-radius: var(--radius-panel); padding: 18px; box-shadow: var(--elevation); }
+  .sheet h3 { font: 850 1.25rem/1.1 var(--font-display); margin: 0 0 4px; }
+  .sheet p { margin: 0 0 10px; font-size: .85rem; color: var(--ink-2); }
+  .sheet li { display: grid; grid-template-columns: 10px 1fr; gap: 10px; align-items: start; padding: 7px 0; border-top: 1px solid rgba(27,36,32,.1); }
+  .sheet li b { display: block; font-size: .92rem; } .sheet li span { font-size: .8rem; color: var(--ink-1); }
+  .sheet ul { list-style: none; margin: 0; padding: 0; }
+  .sheet .law__gem { margin-top: 5px; }
+
+  /* --- Drummer Boy placement --- */
+  .board { display: grid; grid-template-columns: repeat(8, 44px); grid-template-rows: repeat(3, 44px); border-radius: var(--radius-board); overflow: hidden; }
+  .sq { position: relative; background: var(--board-light); }
+  .sq.d { background: var(--board-dark); }
+  .sq .chessman { position: absolute; inset: 3px; width: auto; height: auto; }
+  .sq.from::before, .sq.to::before { content: ""; position: absolute; inset: 0; background: var(--hl-last); }
+  .sq.place::after { content: ""; position: absolute; inset: 36%; border-radius: 3px; background: var(--gold); box-shadow: 0 0 0 2px var(--ink-0); transform: rotate(45deg); }
+  .sq.ghost .chessman { opacity: .5; }
+  .sq.ghost::after { display: none; }
+  .ask { margin-top: 12px; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-radius: var(--radius-panel);
+    background: var(--cream-1); color: var(--ink-0); box-shadow: 0 4px 0 var(--felt-0), var(--shadow-soft); width: 352px; box-sizing: border-box; }
+  .ask strong { font: 800 1rem/1.15 var(--font-display); display: block; }
+  .ask span { font-size: .82rem; color: var(--ink-1); }
+  .btn { margin-left: auto; min-height: 36px; padding: 0 14px; border-radius: 10px; border: 0; background: var(--felt-3); color: var(--cream-0); font: 700 .85rem var(--font-ui); box-shadow: 0 3px 0 var(--felt-0); }
+</style>
+</head>
+<body>
+<h1>Pandemonium laws and Drummer Boy placement</h1>
+<p class="note">Stage 2 mockup. Both reuse the table's own parts: the objective card, the dark Moves panel, the rarity colours, and the gold card-move diamond. Nothing here is new in style. The laws panel is the one new component.</p>
+
+<h2>1. Wide table, right column (240 px)</h2>
+<p class="note">Once Pandemonium is played, the objective card turns coral as for any world. A Laws panel sits under it, styled like the Moves list with a coral edge. The newest law comes first and is highlighted, and the dot shows which army's card made it. Click a row to open that card's inspect dialog. After 5 rows, a "+N more" row opens the full list. With no laws yet, the panel says "No laws yet. The next card played becomes one." Last played moves down and stays as it is.</p>
+<div class="row">
+  <div class="frame" style="width:240px;display:grid;gap:16px">
+    <section class="obj"><span class="obj-mark" data-k></span><span class="kicker">World in play</span><strong class="obj-title">Pandemonium</strong><span class="obj-text">How to win: checkmate. Every card played becomes a law for the whole board.</span></section>
+    <section class="laws" aria-label="Laws in force">
+      <div class="laws__head"><span class="label">Laws</span><span class="laws__n">7</span></div>
+      <ol>
+        <li class="law is-latest"><i class="law__gem r3"></i><span class="law__name">Orbital Crown</span><i class="law__dot b"></i></li>
+        <li class="law"><i class="law__gem r1"></i><span class="law__name">Rope Bridge</span><i class="law__dot"></i></li>
+        <li class="law"><i class="law__gem r0"></i><span class="law__name">Rain Boots</span><i class="law__dot b"></i></li>
+        <li class="law"><i class="law__gem r2"></i><span class="law__name">Echoing Hooves</span><i class="law__dot"></i></li>
+        <li class="law"><i class="law__gem r3"></i><span class="law__name">Royal Holiday</span><i class="law__dot b"></i></li>
+        <li class="law law--more"><span>+2 more</span></li>
+      </ol>
+    </section>
+    <div><div class="label" style="margin-bottom:8px">Last played</div><div class="played"></div></div>
+  </div>
+  <div class="frame" style="width:240px;display:grid;gap:16px">
+    <section class="laws" aria-label="Laws in force">
+      <div class="laws__head"><span class="label">Laws</span><span class="laws__n">0</span></div>
+      <p class="laws__empty">No laws yet. The next card played becomes one.</p>
+    </section>
+    <div class="cap">The panel right after Pandemonium is played.</div>
+  </div>
+</div>
+
+<h2>2. Compact landscape (phones sideways) and portrait</h2>
+<p class="note">There is no room for the panel here, so a pill shows the law count and its rarity gems. Tap it to open the full list as a sheet. On landscape the pill sits under the objective. On portrait it joins the end of the objective row.</p>
+<div class="row">
+  <div class="frame" style="display:grid;gap:8px">
+    <div class="cobj"><span class="kicker">World in play</span><strong class="obj-title">Pandemonium</strong><span class="obj-text">How to win: checkmate. Every card played becomes a law…</span></div>
+    <button class="pill"><span class="gems"><i class="r3"></i><i class="r1"></i><i class="r0"></i><i class="r2"></i></span>7 laws</button>
+    <div class="cap">Compact landscape, 844 x 390</div>
+  </div>
+  <div class="frame" style="width:358px">
+    <div class="pobj"><strong class="obj-title">Pandemonium</strong><span class="obj-text">Every card played becomes a law.</span><button class="pill" style="min-height:28px">7 laws</button></div>
+    <div class="cap">Portrait, 390 px</div>
+  </div>
+  <div class="sheet">
+    <h3>Laws in force</h3>
+    <p>Both armies may use every law, on every move.</p>
+    <ul>
+      <li><i class="law__gem r3"></i><div><b>Orbital Crown</b><span>A queen may jump as a knight.</span></div></li>
+      <li><i class="law__gem r1"></i><div><b>Rope Bridge</b><span>A rook may pass through one friendly piece.</span></div></li>
+      <li><i class="law__gem r0"></i><div><b>Rain Boots</b><span>A pawn may step sideways into an empty square.</span></div></li>
+    </ul>
+  </div>
+</div>
+
+<h2>3. Drummer Boy: placing the pawn</h2>
+<p class="note">Choosing a destination with Drummer Boy armed works like promotion. Nothing is sent yet. The piece is shown on its destination as a preview, the from and to squares are lit, and every empty square on your second rank gets the gold card-move diamond. Hovering a square shows a faint pawn there. A prompt over the hand reads "Drummer Boy: place a pawn on your second rank", with a Back button that returns to the selected piece. Your clock keeps running, as it does during promotion. If your king would still be in check after the move, only squares whose pawn blocks that check get a diamond.</p>
+<div class="row">
+  <div class="frame">
+    <div class="board" id="bd"></div>
+    <div class="ask"><div><strong>Drummer Boy</strong><span>Place a pawn on your second rank.</span></div><button class="btn">Back</button></div>
+  </div>
+</div>
+<script>
+// Original game-box chessmen; each army shares geometry, never a font glyph.
+const chessman=(()=>{
+ const heads={p:'<circle cx="32" cy="19" r="8"/><path d="M26 28h12c-4 6-3 12 3 17H23c6-5 7-11 3-17Z"/>',n:'<path d="m20 41 5-8 9-6-8 2-6 5-8-6 5-10 9-7 2-9 6 7 8-3c9 10 9 22 2 37H20Z"/><circle cx="28" cy="20" r="2" fill="var(--edge)" stroke="none"/>',b:'<path d="M22 41c3-5 4-7 3-11-10-7-5-15 7-26 13 11 17 20 7 26-1 4 0 7 3 11Z"/><path d="m36 12-6 10" fill="none"/>',r:'<path d="M15 8h8v8h5V8h8v8h5V8h8v16l-7 5 2 14H20l2-14-7-5Z"/><path d="M23 27h18"/>',q:'<path d="m13 16 10 8 9-15 9 15 10-8-9 25H22Z"/><g><circle cx="13" cy="15" r="3"/><circle cx="32" cy="8" r="3"/><circle cx="51" cy="15" r="3"/></g><path d="M23 34h18"/>',k:'<path d="M29 3h6v5h5v5h-5v5h-6v-5h-5V8h5Z"/><path d="M32 22c11-11 23-3 16 8l-7 11H23l-7-11c-7-11 5-19 16-8Z"/><path d="M24 35h16"/>'};
+ return p=>`<svg class="chessman ${p===p.toUpperCase()?'ivory':'ink'}" viewBox="0 0 64 60" aria-hidden="true"><g fill="var(--body)" stroke="var(--edge)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">${heads[p.toLowerCase()]}<path d="M22 41h20l1 5 7 4v5H14v-5l7-4Z"/><path d="M19 50h26" fill="none"/></g></svg>`;
+})();
+
+</script>
+<script>
+  document.querySelector('[data-k]').innerHTML = chessman('K');
+  // ranks 4, 3, 2 of White's side; the knight went g1 -> f3 earlier; now e2-e4 is chosen with Drummer Boy.
+  // White's ranks 4, 3, 2. Knight on f3 from earlier; e2-e4 is chosen with Drummer Boy and shown as a preview.
+  const rows = [['','','','','P','','',''], ['','','','','','N','',''], ['P','P','','P','','P','P','P']];
+  const bd = document.getElementById('bd');
+  rows.forEach((r, y) => r.forEach((p, x) => {
+    const d = document.createElement('div');
+    d.className = 'sq' + ((x + y) % 2 ? ' d' : '');
+    if (y === 2 && !p) d.classList.add('place');
+    if (y === 0 && x === 4) d.classList.add('to');
+    if (y === 2 && x === 4) d.classList.add('from');
+    if (y === 2 && x === 2) { d.classList.add('ghost'); d.innerHTML = chessman('P'); }
+    else if (p) d.innerHTML = chessman(p);
+    bd.append(d);
+  }));
+</script>
+</body>
+</html>

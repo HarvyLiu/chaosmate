@@ -26,7 +26,7 @@ function seeded(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; 
 let t = 0; const now = () => t;
 const S = CM.session, M = CM.match;
 const events = [];
-for (const name of ['select','arm','move','draw','world','handoff','reveal','duel','promote','clock','over','start','quit','deck','settings'])
+for (const name of ['select','arm','move','draw','world','handoff','reveal','duel','promote','place','effect','clock','over','start','quit','deck','settings'])
   CM.bus.on(name, d => events.push([name, d]));
 const last = name => { for (let i = events.length - 1; i >= 0; i--) if (events[i][0] === name) return events[i][1]; return null; };
 const count = name => events.filter(e => e[0] === name).length;
@@ -71,7 +71,7 @@ async function run() {
   eq(JSON.parse(localStorage.getItem('cm.settings')).worlds, ['hill'], 'settings persisted');
   ok(last('settings').preset === 'House Rules', 'settings event');
   defaults();
-  eq(CM.decks.key('White'), 'Standard|Blitz|duel,race,hill|White', 'v2 storage key format');
+  eq(CM.decks.key('White'), 'Standard|Blitz|duel,race,hill,chaos|White', 'storage key format (v2 keys; Pandemonium is a fourth world)');
   eq(CM.decks.size(), 10, 'Blitz deck size'); eq(CM.decks.quotas(), [5,4,3,2,1,2], 'Blitz quotas');
   let list = CM.decks.get('White');
   ok(!CM.decks.add('White', 'boots') && CM.decks.reason(list, 'boots') !== '', 'full deck refuses a card');
@@ -85,14 +85,14 @@ async function run() {
   ok(CM.decks.remove('White', CM.decks.get('White').find(id => cards[id][0] < 4)) && CM.decks.get('White').length === 9, 'remove frees a slot');
   ok(last('deck').seat === 'White', 'deck event');
   list = CM.decks.get('White');
-  eq(JSON.parse(localStorage.getItem('cmDecks'))['Standard|Blitz|duel,race,hill|White'], list, 'deck persisted under v2 key');
+  eq(JSON.parse(localStorage.getItem('cmDecks'))['Standard|Blitz|duel,race,hill,chaos|White'], list, 'deck persisted under v2 key');
   CM.decks.reload(); eq(CM.decks.get('White'), list, 'deck survives a storage round trip');
   CM.decks.reset('White'); eq(CM.decks.get('White'), CM.decks.starter(), 'reset restores the starter');
   // Drafts that break today's rules keep their longest valid prefix and are stored back (chaos-engine 3.1).
-  localStorage.setItem('cmDecks', JSON.stringify({'Standard|Blitz|duel,race,hill|Black': ['tower','tower','boots']})); CM.decks.reload();
+  localStorage.setItem('cmDecks', JSON.stringify({'Standard|Blitz|duel,race,hill,chaos|Black': ['tower','tower','boots']})); CM.decks.reload();
   eq(CM.decks.get('Black'), ['tower'], 'over-quota saved draft keeps its longest valid prefix');
-  eq(JSON.parse(localStorage.getItem('cmDecks'))['Standard|Blitz|duel,race,hill|Black'], ['tower'], 'trimmed draft stored back');
-  localStorage.setItem('cmDecks', JSON.stringify({'Standard|Blitz|duel,race,hill|Black': {x: 1}})); CM.decks.reload();
+  eq(JSON.parse(localStorage.getItem('cmDecks'))['Standard|Blitz|duel,race,hill,chaos|Black'], ['tower'], 'trimmed draft stored back');
+  localStorage.setItem('cmDecks', JSON.stringify({'Standard|Blitz|duel,race,hill,chaos|Black': {x: 1}})); CM.decks.reload();
   eq(CM.decks.get('Black'), CM.decks.starter(), 'a saved value that is not a list falls back to starter');
   CM.settings.set({preset: 'Quiet Table'});
   localStorage.setItem('cmDecks', JSON.stringify({[CM.decks.key('White')]: ['boots', 'leap', 'compass', 'watch']})); CM.decks.reload();
@@ -257,7 +257,21 @@ async function run() {
   eq([M.result, M.phase, M.s.b[14], count('move') - movesBefore], ['Black seat wins · time', 'over', 'P', 0], 'time ran out during promotion');
   begin(); S.select(52); t = 180001; ok(!S.select(36) && M.s.b[52] === 'P' && M.result === 'Black seat wins · time', 'a move after the flag falls is refused');
 
-  // --- resign and timeout
+  // --- M3 stage 2: Drummer Boy place phase, effects in the curtain copy, Lost and Found readiness
+  begin(); M.s = empty({52: 'P'}); M.hands.White = ['drummer'];
+  ok(S.arm(0), 'arm Drummer Boy'); play(52, 44);
+  eq([M.phase, last('place').squares], ['place', [48, 49, 50, 51, 52, 53, 54, 55]], 'place phase offers the empty second rank');
+  t += 2000; S.tick(t); eq(M.clocks.White, 178000, 'clock runs while placing');
+  ok(!S.place(40) && M.phase === 'place', 'a square off the second rank is refused');
+  ok(S.place(null) && M.phase === 'play' && M.selected === 52 && M.held === 0, 'Back keeps the piece and the card');
+  S.select(44); ok(S.place(50), 'place on c2');
+  eq([M.s.b[50], M.s.b[44], last('effect'), M.used.White], ['P', 'P', {kind: 'place', seat: 'White', at: 50}, ['drummer']], 'pawn placed, effect emitted');
+  begin(); M.s = empty({52: 'P'}); M.hands.White = ['found', 'boots'];
+  eq([S.playable('found'), S.playable('boots')], [false, true], 'Lost and Found waits for a used card');
+  M.used.White = ['tiptoe']; ok(S.playable('found'), 'and is playable once one is used');
+  begin(); M.s = empty({52: 'P'}); M.hands.White = ['pickpocket']; M.hands.Black = ['boots'];
+  S.arm(0); play(52, 44); eq([M.hands.Black, M.used.Black, last('effect')], [[], ['boots'], {kind: 'discard', seat: 'Black', id: 'boots'}], 'Pickpocket empties a one-card hand');
+
   begin(); ok(S.resign(), 'resign'); eq([M.result, M.phase, last('over').result], ['Black seat wins · resignation', 'over', 'Black seat wins · resignation'], 'resignation');
   begin(); play(52, 36); ok(!S.resign(), 'resign ignored during resolving');
   begin(); t = 180001; S.tick(t); eq([M.result, M.phase, M.clocks.White], ['Black seat wins · time', 'over', 0], 'timeout');
@@ -275,7 +289,7 @@ async function run() {
     await CM.shell.go('title');
     ok(document.documentElement.scrollWidth <= innerWidth, 'title has no horizontal overflow');
     CM.settings.set({preset: 'House Rules'}); await CM.shell.go('setup');
-    eq(document.querySelectorAll('#screen [data-world]').length, 3, 'House Rules shows three world toggles');
+    eq(document.querySelectorAll('#screen [data-world]').length, 4, 'House Rules shows four world toggles (Pandemonium is the fourth)');
     defaults(); begin(); await CM.shell.go('table');
     eq(document.querySelectorAll('#screen [data-sq]').length, 64, 'table renders 64 squares');
     M.hands.White = ['watch', 'mask', 'boots']; M.hands.Black = ['leap', 'echo']; M.decks.White.push('tower');

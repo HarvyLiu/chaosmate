@@ -363,3 +363,74 @@ html.is-portrait[data-screen="table"] #toast { bottom: 136px; }
   .tbl__fan-card.is-out { transform: none; }
   .sq.is-movable:hover { outline: 2px solid rgba(244, 193, 79, .7); outline-offset: -2px; }
 }
+
+/* ---------- Pandemonium laws (M3 stage 2) ----------
+   Wide: a panel like the Moves list with a coral edge, under the objective. Compact and portrait:
+   a pill inside the objective (count + rarity gems) that opens the "Laws in force" sheet. */
+.tbl__laws {
+  flex: 0 1 auto; min-height: 0; overflow: hidden;
+  padding: var(--space-3) var(--space-2) var(--space-2);
+  border-radius: var(--radius-panel);
+  background: rgba(11, 32, 25, .55);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .09), inset 3px 0 0 var(--chaos);
+}
+.tbl__laws[hidden], .tbl__laws-pill[hidden], .tbl__ask[hidden], .tbl__laws-empty[hidden] { display: none !important; }
+.tbl__laws-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 var(--space-3); }
+.tbl__laws-n { font: 700 .8rem/1 var(--font-ui); color: var(--cream-0); font-variant-numeric: tabular-nums; }
+.tbl__laws-empty { margin: 0; padding: 0 var(--space-3) var(--space-1); color: var(--cream-2); font-size: .9rem; line-height: 1.35; }
+.tbl__llist { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: 32px; gap: 2px; }
+.tbl__law-btn {
+  display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  width: 100%; height: 100%; padding: 0 var(--space-3); border: 0; border-radius: 8px;
+  background: transparent; color: var(--cream-1); font: 650 .95rem/1 var(--font-ui); text-align: left; cursor: pointer;
+  transition: background-color var(--dur-hover) linear;
+}
+.tbl__law.is-latest .tbl__law-btn { background: rgba(255, 250, 240, .1); }
+@media (hover: hover) { .tbl__law-btn:hover { background: rgba(255, 250, 240, .06); } }
+.tbl__law-btn:focus-visible { outline: var(--focus-ring); outline-offset: -3px; }
+.tbl__law-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tbl__law-more { grid-template-columns: 1fr; color: var(--cream-2); font-size: .85rem; font-weight: 600; }
+.tbl__law-gem, .tbl__laws-gems i { display: block; width: 9px; height: 9px; transform: rotate(45deg); box-shadow: 0 0 0 1.5px var(--felt-0); background: var(--rarity-normal); }
+[data-rank="1"].tbl__law-gem, .tbl__laws-gems [data-rank="1"] { background: var(--rarity-rare); }
+[data-rank="2"].tbl__law-gem, .tbl__laws-gems [data-rank="2"] { background: var(--rarity-epic); }
+[data-rank="3"].tbl__law-gem, .tbl__laws-gems [data-rank="3"] { background: var(--rarity-mythic); }
+[data-rank="4"].tbl__law-gem, .tbl__laws-gems [data-rank="4"] { background: var(--rarity-legendary); }
+.tbl__law-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cream-0); box-shadow: inset 0 0 0 1.5px var(--felt-0); }
+.tbl__law-dot[data-army="Black"] { background: #283a39; box-shadow: inset 0 0 0 1.5px var(--cream-2); }
+.tbl__laws-pill {
+  display: none; align-items: center; gap: var(--space-2); min-height: 32px; padding: 0 var(--space-3) 0 10px;
+  border: 0; border-radius: var(--radius-pill); background: var(--felt-1); box-shadow: inset 0 0 0 1px rgba(224, 90, 74, .7);
+  color: var(--cream-0); font: 700 .85rem/1 var(--font-ui); white-space: nowrap; cursor: pointer;
+}
+.tbl__laws-pill:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.tbl__laws-gems { display: inline-flex; gap: 4px; }
+.tbl__laws-gems i { width: 7px; height: 7px; box-shadow: 0 0 0 1px var(--felt-0); }
+.is-compact .tbl__laws, .is-portrait .tbl__laws { display: none; }
+.is-compact .tbl__laws-pill { display: inline-flex; margin-top: var(--space-1); }
+.is-portrait .tbl__laws-pill { display: inline-flex; flex: none; align-self: center; min-height: 28px; margin-left: auto; }
+.tbl-lawsheet > p { margin: 0 0 var(--space-2); color: var(--ink-2); font-size: .88rem; }
+.tbl-lawsheet ul { list-style: none; margin: 0; padding: 0; max-height: min(60vh, 420px); overflow: auto; }
+.tbl-lawsheet li { display: grid; grid-template-columns: 10px 1fr; gap: 10px; align-items: start; padding: 7px 0; border-top: 1px solid rgba(27, 36, 32, .1); }
+.tbl-lawsheet li .tbl__law-gem { margin-top: 5px; box-shadow: 0 0 0 1.5px var(--ink-0); }
+.tbl-lawsheet b { display: block; font-size: .92rem; color: var(--ink-0); }
+.tbl-lawsheet li span span { font-size: .82rem; color: var(--ink-1); }
+
+/* ---------- Drummer Boy placement (M3 stage 2) ----------
+   The prompt sits above the hand; the moving piece previews on its destination (a captured piece fades);
+   a faint pawn follows the pointer over the squares on offer. */
+.tbl__ask {
+  position: absolute; left: 50%; bottom: var(--space-4); z-index: 70;
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: var(--space-3); width: max-content; max-width: calc(100% - 32px);
+  padding: 10px 12px 10px 16px; border-radius: var(--radius-panel);
+  background: var(--cream-1); color: var(--ink-0); box-shadow: 0 4px 0 var(--felt-0), var(--shadow-soft);
+}
+.tbl__ask-text { display: grid; gap: 2px; }
+.tbl__ask-text strong { font: 800 1rem/1.15 var(--font-display); }
+.tbl__ask-text span { font-size: .85rem; color: var(--ink-1); }
+.tbl__ask-back { flex: none; min-height: 40px; padding: 0 var(--space-4); border: 0; border-radius: 10px; background: var(--felt-3); color: var(--cream-0); box-shadow: 0 3px 0 var(--felt-0); font: 700 .9rem/1 var(--font-ui); cursor: pointer; }
+.tbl__ask-back:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+@media (hover: hover) { .tbl__ask-back:hover { background: var(--felt-4); } }
+.pc.is-previewed { opacity: .35; }
+.pc.is-ghost { z-index: 2; opacity: .5; pointer-events: none; }
+.pc.is-ghost[hidden] { display: none; }

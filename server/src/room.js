@@ -252,6 +252,7 @@ export class Room extends DurableObject {
     if (msg.seed !== undefined) this.rng = msg.seed >>> 0;
     if (msg.shift !== undefined) room = M.debugShift(room, msg.shift).room;
     if (msg.clocks !== undefined) room = M.debugClocks(room, {clocks: msg.clocks, now}).room;
+    if (msg.board !== undefined) room = M.debugBoard(room, {board: msg.board, now}).room;
     await this.apply({room, out: []});
     this.reply(ws, {t: 'debug', ok: true, now, v: this.room ? this.room.v : 0});
   }

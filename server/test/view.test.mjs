@@ -5,14 +5,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../src/match.js';
 import {view, redact, lobby, clockLeft, startsIn} from '../src/view.js';
-import {cards, makeDecks} from '../src/gen/engine.js';
+import {cards, makeDecks, cardReady, placements} from '../src/gen/engine.js';
 import {json, mulberry32, startedRoom, moveList, promoting, controller, TOKENS, SETTINGS, T0} from './helpers/harness.mjs';
 
 const isCard = x => typeof x === 'string' && Object.hasOwn(cards, x);
 // Paths ('#' = any index) where a card id may legitimately appear for seat X.
 const PUBLIC_PATHS = new Set(['view.worlds.#', 'view.s.mode', 'view.lastMove.card', 'view.lastMove.world',
   'view.fight.card', 'view.phase', 'events.#.name', 'events.#.detail.card',
-  'events.#.detail.id', 'view.used.White.#', 'view.used.Black.#']); // world ids; draw ids are checked per event below;
+  'events.#.detail.id', 'view.used.White.#', 'view.used.Black.#', 'view.lastMove.effects.#.id']); // world ids; draw ids are checked per event below;
   // used piles are public (chaos-engine design 3.5): both seats saw every card played
 
 function audit(msg, seat, room) {
@@ -32,6 +32,9 @@ function audit(msg, seat, room) {
     assert.ok(false, `${msg.t} to ${seat}: card id ${x} at ${p}`);
   };
   walk(msg, []);
+  if (msg.view && msg.view.lastMove && msg.view.lastMove.effects) {
+    for (const e of msg.view.lastMove.effects) if (e.kind === 'draw' && e.seat !== seat) assert.equal(e.id, null, 'lastMove extra draw redacted');
+  }
   if (msg.view) {
     assert.deepStrictEqual(msg.view.hand, room.m.hands[seat], 'own hand only');
     assert.equal(msg.view.handCount[other], room.m.hands[other].length);
@@ -41,7 +44,11 @@ function audit(msg, seat, room) {
       if (e.detail.seat === seat) assert.ok(isCard(e.detail.id));
       else assert.equal(e.detail.id, null, 'opponent draw redacted');
     }
-    assert.ok(['start', 'move', 'world', 'duel', 'over', 'draw'].includes(e.name), 'only public event names');
+    if (e.name === 'effect' && e.detail.kind === 'draw') {
+      if (e.detail.seat === seat) assert.ok(e.detail.id === null || isCard(e.detail.id));
+      else assert.equal(e.detail.id, null, 'opponent extra draw redacted');
+    }
+    assert.ok(['start', 'move', 'effect', 'world', 'duel', 'over', 'draw'].includes(e.name), 'only public event names');
     if (e.name === 'world') assert.ok(isCard(e.detail.id));
   }
 }
@@ -119,4 +126,35 @@ test('every message of seeded games is redacted for its seat', () => {
   }
   console.log(`view audit: ${messages} messages, ${duels} duel picks`);
   assert.ok(duels > 0 && messages > 1000);
+});
+
+test('Cards A: every message of seeded games with the stage 2 cards is redacted for its seat', () => {
+  const settings = {format: 'Rapid', preset: 'Standard', worlds: ['duel', 'race', 'hill', 'chaos']};
+  const deck = ['post', 'post', 'boots', 'boots', 'watch', 'tiptoe', 'found', 'found', 'understudy', 'understudy', 'bridge',
+    'drummer', 'drummer', 'pickpocket', 'pickpocket', 'holiday', 'holiday', 'chaos'];
+  let messages = 0, effects = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const random = mulberry32(seed + 50), choose = mulberry32(seed + 9001);
+    let {room, outs} = startedRoom({settings, decks: {White: deck, Black: deck.slice().reverse()}, random});
+    auditOut(outs, room);
+    let now = T0 + 1000;
+    for (let ply = 0; room.state === 'playing' && ply < 100; ply++) {
+      const m = room.m;
+      let msg, seat;
+      if (m.phase === 'duel') { seat = m.fight.chooser; msg = {t: 'duel', v: room.v, pick: Math.floor(choose() * 3)}; }
+      else {
+        seat = controller(m.s, m.s.turn);
+        const moves = moveList(m.s, m.hands[seat], id => cardReady(m.s, id, m.used[seat]));
+        const a = moves[Math.floor(choose() * moves.length)];
+        const promo = promoting(m.s, a.from, a.to) ? 'q' : null, pl = a.card === 'drummer' ? placements(m.s, a.from, a.to, promo || undefined) : [];
+        msg = {t: 'move', v: room.v, from: a.from, to: a.to, card: a.card, promo, place: pl.length ? pl[0] : null};
+      }
+      const r = R.intent(room, {seat, msg, now: now += 50, random});
+      assert.deepStrictEqual(r.out.filter(o => o.msg && o.msg.t === 'error').map(o => o.msg.code), [], 'every intent accepted');
+      room = r.room; auditOut(r.out, room); messages += r.out.length;
+      effects += r.out.filter(o => o.msg && o.msg.events).reduce((n, o) => n + o.msg.events.filter(e => e.name === 'effect').length, 0);
+    }
+  }
+  console.log(`cards A view audit: ${messages} messages, ${effects} effect events`);
+  assert.ok(effects > 20);
 });

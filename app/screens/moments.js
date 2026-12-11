@@ -63,6 +63,16 @@
   const cardName = id => (cards[id] ? cards[id][1] : '');
   const army = seat => CM.session.armyOf(seat) || seat;
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  // Copy for one effect result (engine applyEffects; M3 stage 2). An extra draw never names the card:
+  // the curtain and the other seat's notices are read by the opponent.
+  function effectText(e) {
+    if (!e) return '';
+    if (e.kind === 'draw') return e.id === null && !e.text ? 'No card left to draw' : 'Drew an extra card';
+    if (e.kind === 'return') return e.id ? `Shuffled ${cardName(e.id)} back into the deck` : '';
+    if (e.kind === 'discard') return e.id ? `${e.seat} discarded ${cardName(e.id)}` : `${e.seat} had no card to discard`;
+    if (e.kind === 'place') return `Placed a pawn on ${square(e.at)}`;
+    return '';
+  }
 
   // Cover state per layer; 'cover' is emitted only on a change.
   const covering = {curtain: false, duel: false};
@@ -106,6 +116,10 @@
     if (m.card === 'phoenix' && m.outcome !== 'defended' && m.captured && m.piece && m.piece.toLowerCase() === 'n' && m.from >= 8 && m.from < 56) out.push(`Left a pawn on ${square(m.from)}`);
     if (m.promo) out.push(`Promoted to a ${PIECE[m.promo].toLowerCase()}`);
     if (m.bonusMs) out.push(`+${Math.round(m.bonusMs / 1000)} s banked`);
+    for (const e of m.effects || []) { const t = effectText(e); if (t) out.push(t); }
+    // Pandemonium: a move card played under it is a law from now on.
+    const laws = CM.match.s && CM.match.s.laws;
+    if (m.card && laws && laws[laws.length - 1] === m.card) out.push(`${cardName(m.card)} is now a law`);
     return out.join(' · ');
   }
   function dieNode(value) {
@@ -829,5 +843,5 @@
       root = null;
     }
   };
-  CM.moments = {pause, howToPlay, describe};
+  CM.moments = {pause, howToPlay, describe, effectText};
 })();

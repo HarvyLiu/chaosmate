@@ -1,10 +1,10 @@
 'use strict';
 const test=require('node:test'), assert=require('node:assert/strict');
 const src=require('node:fs').readFileSync(require.resolve('../game.js'),'utf8');
-const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked}')();
+const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL}')();
 function board(extra){const s=start();s.rights='';s.b.fill('');Object.assign(s.b,{0:'k',63:'K'},extra);return s;}
 function move(s,i,j,card,p,outcome){assert.ok(legal(s,i,card).includes(j),`${card||'chess'}: ${i} → ${j}`);return resolveMove(s,i,j,p,card,outcome);}
-test('27 distinct cards',()=>assert.equal(Object.keys(cards).length,27));
+test('35 distinct cards',()=>assert.equal(Object.keys(cards).length,35));
 for(const [card,p,i,j,extra] of [
  ['relay','N',35,27],['slip','B',35,36],['vault','R',35,19,{27:'P'}],['ram','P',35,27,{27:'p'}],
  ['echo','N',35,17],['anchor','B',35,51],['escort','P',54,45],['ferryman','N',33,38],
@@ -56,3 +56,83 @@ test('3.5 duelRound keeps today\'s rules',()=>{assert.deepEqual(STAMINA,{p:2,n:3
  assert.deepEqual(duelRound({h:[1,1]},2,2),{h:[0,0],outcome:'defended'},'double knockout: defender holds');
  assert.deepEqual(duelRound({h:[2,1]},0,2),{h:[2,0],outcome:'capture won'},'Strike beats Feint');});
 test('3.5 applyEffects: an empty list changes nothing; unknown kinds throw',()=>{const m={hands:{White:['boots'],Black:[]},decks:{White:[],Black:[]},used:{White:[],Black:[]}};applyEffects(m,'White',[],Math.random);assert.deepEqual(m.hands.White,['boots']);assert.throws(()=>applyEffects(m,'White',[{kind:'nope'}],Math.random));});
+// ---- M3 stage 2: Cards A (docs/design/chaos-engine.md section 4) ----
+const seatState=()=>({hands:{White:[],Black:[]},decks:{White:[],Black:[]},used:{White:[],Black:[]},fresh:{White:false,Black:false},s:start()});
+const fixed=(...xs)=>{let k=0;return ()=>xs[k++%xs.length];};
+test('4 new cards: ranks, labels and text within the 92-character hand budget',()=>{
+ assert.deepEqual(Object.fromEntries(['post','found','drummer','pickpocket','understudy','bridge','holiday','chaos'].map(k=>[k,cards[k][0]])),
+  {post:0,found:1,drummer:2,pickpocket:2,understudy:1,bridge:1,holiday:3,chaos:5});
+ for(const id of ['post','found','drummer','pickpocket','understudy','bridge','holiday','chaos']){const [,name,text]=cards[id];assert.ok(text.length<=92,`${name}: ${text.length} characters`);}});
+test('4 understudy swaps two adjacent friendly non-kings, never a king, never a capture',()=>{let s=board({52:'N',53:'B',44:'p'});
+ assert.ok(!legal(s,52).includes(53));assert.ok(legal(s,52,'understudy').includes(53));assert.ok(!legal(s,52,'understudy').includes(44),'no enemy capture by the swap rule');
+ const n=move(s,52,53,'understudy');assert.equal(n.b[52],'B');assert.equal(n.b[53],'N');assert.equal(n.lastMove.captured,'');assert.equal(n.turn,'Black');
+ s=board({62:'R'});assert.ok(!legal(s,62,'understudy').includes(63),'not with the king');s=board({55:'R'});assert.ok(!legal(s,63,'understudy').includes(55),'the king never swaps');});
+test('4 understudy never puts a pawn on an end rank; it cannot answer a check',()=>{let s=board({49:'P',57:'N'});assert.ok(!legal(s,49,'understudy').includes(57));assert.ok(!legal(s,57,'understudy').includes(49));
+ s=board({50:'P',51:'N'});assert.ok(legal(s,50,'understudy').includes(51));
+ s=board({7:'r',52:'N',53:'B'});assert.ok(!legal(s,52,'understudy').includes(53),'in check: a swap changes no occupancy');});
+test('4 understudy: a swap opens no duel and scores nothing',()=>{const s=board({52:'N',53:'B'});s.mode='duel';assert.equal(duelOpens(s,52,53,'understudy'),false);assert.equal(move(s,52,53,'understudy').lastMove.credit,null);});
+test('4 understudy moves castling rights with a rook that leaves its corner',()=>{const s=board({63:'',60:'K',63:'R',62:'N'});s.rights='K';assert.equal(move(s,62,63,'understudy').rights,'');});
+test('4 rope bridge: a rook passes one friendly piece, then slides or captures',()=>{let s=board({56:'R',48:'P'});assert.ok(!legal(s,56).includes(40));
+ assert.deepEqual(legal(s,56,'bridge').filter(j=>j<48&&j%8===0).sort((a,b)=>a-b),[8,16,24,32,40]);
+ s=board({56:'R',48:'P',32:'P'});assert.ok(legal(s,56,'bridge').includes(40));assert.ok(!legal(s,56,'bridge').includes(24),'a second friendly piece blocks');
+ s=board({56:'R',48:'P',32:'p'});assert.ok(legal(s,56,'bridge').includes(32));assert.ok(!legal(s,56,'bridge').includes(24));
+ s=board({56:'R',48:'p',40:'P'});assert.ok(!legal(s,56,'bridge').includes(32),'an enemy piece is not bridged');});
+test('4 rope bridge as a law gives check',()=>{const s=board({0:'',4:'k',63:'K',60:'R',52:'P'});assert.equal(threat(s,4,'Black'),false);s.laws=['bridge'];assert.equal(threat(s,4,'Black'),true);});
+test('4 royal holiday: the king jumps as a knight, not into check, and not when it is not armed',()=>{let s=board({63:'',36:'K'});assert.ok(!legal(s,36).includes(19));assert.ok(legal(s,36,'holiday').includes(19));
+ s=board({63:'',36:'K',3:'r'});assert.ok(!legal(s,36,'holiday').includes(19));assert.equal(move(board({63:'',36:'K'}),36,19,'holiday').b[19],'K');});
+test('4 royal holiday as a law escapes a back-rank mate',()=>{const s=board({54:'P',55:'P',56:'r'});s.turn='White';assert.equal(ending(s),'Black wins · checkmate');s.mode='chaos';s.laws=['holiday'];assert.ok(legal(s,63).includes(46));assert.equal(ending(s),'');});
+test('4 effects: post draws, found returns, pickpocket discards, drummer places (no hidden data in s)',()=>{const s=board({52:'P'});
+ for(const [card,kind] of [['post','draw'],['found','return'],['pickpocket','discard']])assert.deepEqual(resolveMove(s,52,44,undefined,card).lastMove.effects,[{kind}]);
+ assert.deepEqual(resolveMove(s,52,44,undefined,'drummer',undefined,50).lastMove.effects,[{kind:'place',at:50}]);assert.deepEqual(resolveMove(s,52,44).lastMove.effects,[]);});
+test('4 applyEffects draw: one extra card, with the Chaos die only for a Chaos card',()=>{const m=seatState();m.decks.White=['hill','boots'];
+ let r=applyEffects(m,'White',[{kind:'draw'}],fixed(0.99));assert.deepEqual(m.hands.White,['boots']);assert.deepEqual(r,[{kind:'draw',seat:'White',id:'boots',text:''}]);
+ r=applyEffects(m,'White',[{kind:'draw'}],fixed(0.99));assert.deepEqual(m.hands.White,['boots','hill']);assert.match(r[0].text,/Chaos die: 6/);assert.equal(m.s.awake,true);
+ r=applyEffects(m,'White',[{kind:'draw'}]);assert.deepEqual(r,[{kind:'draw',seat:'White',id:null,text:''}],'an empty deck draws nothing');});
+test('4 applyEffects return: a random used card (not the one just played) goes to a random deck position',()=>{const m=seatState();m.used.White=['boots','tiptoe','found'];m.decks.White=['a','b'];
+ const r=applyEffects(m,'White',[{kind:'return'}],fixed(0.6,0));assert.deepEqual(m.used.White,['boots','found']);assert.deepEqual(m.decks.White,['tiptoe','a','b']);assert.deepEqual(r,[{kind:'return',seat:'White',id:'tiptoe'}]);
+ m.used.White=['found'];assert.deepEqual(applyEffects(m,'White',[{kind:'return'}]),[{kind:'return',seat:'White',id:null}]);});
+test('4 found is unplayable with an empty used pile; other cards ignore the pile',()=>{const s=start();assert.equal(cardReady(s,'found',[]),false);assert.equal(cardReady(s,'found',['boots']),true);assert.equal(cardReady(s,'boots',[]),true);
+ assert.equal(cardReady(s,'chaos',[]),false,'Chaos cards still need an awake table');s.awake=true;assert.equal(cardReady(s,'chaos',[]),true);s.mode='duel';assert.equal(cardReady(s,'chaos',[]),false);});
+test('4 applyEffects discard: the opponent loses a random card to their used pile',()=>{const m=seatState();m.hands.Black=['boots','tiptoe','relay'];m.fresh.Black=true;
+ let r=applyEffects(m,'White',[{kind:'discard'}],fixed(0.9));assert.deepEqual(m.hands.Black,['boots','tiptoe']);assert.deepEqual(m.used.Black,['relay']);assert.deepEqual(r,[{kind:'discard',seat:'Black',id:'relay'}]);assert.equal(m.fresh.Black,false,'the newest card left');
+ m.hands.Black=[];assert.deepEqual(applyEffects(m,'White',[{kind:'discard'}]),[{kind:'discard',seat:'Black',id:null}]);
+ assert.deepEqual(applyEffects(m,'White',[{kind:'place',at:50}]),[{kind:'place',seat:'White',at:50}]);});
+test('4 drummer: placements are the empty second-rank squares after the move',()=>{let s=board({52:'P',49:'P'});assert.deepEqual(placements(s,52,44),[48,50,51,52,53,54,55]);
+ const n=move(s,52,44,'drummer');assert.equal(n.b[50],'');const p=resolveMove(s,52,44,undefined,'drummer',undefined,50);assert.equal(p.b[50],'P');assert.equal(p.b[44],'P');
+ s=board({63:'',55:'K',4:'p',3:''});s.turn='Black';s.b[0]='';s.b[1]='k';assert.deepEqual(placements(s,4,12),[8,9,10,11,13,14,15],'Black uses its own second rank');assert.equal(resolveMove(s,4,12,undefined,'drummer',undefined,9).b[9],'p');});
+test('4 drummer is unplayable when no second-rank square would be empty',()=>{const full={48:'P',49:'P',50:'P',51:'P',52:'P',53:'P',54:'P',55:'P'};let s=board({...full,36:'N'});assert.deepEqual(legal(s,36,'drummer'),[]);
+ assert.ok(legal(s,52,'drummer').includes(44),'a pawn leaving the rank frees its square');assert.deepEqual(placements(s,52,44),[52]);});
+test('4 drummer: the placed pawn may block a check, and ending() sees that escape',()=>{let s=board({63:'',55:'K',48:'r',27:'N'});assert.deepEqual(legal(s,27),[]);assert.ok(legal(s,27,'drummer').includes(10));assert.deepEqual(placements(s,27,10),[49,50,51,52,53,54]);
+ s=board({63:'',55:'K',48:'r',6:'r',45:'b',37:'n',40:'P'});assert.equal(ending(s),'Black wins · checkmate');assert.equal(ending(s,['boots']),'Black wins · checkmate');assert.equal(ending(s,['drummer']),'');});
+test('4 drummer: the placed pawn may give check',()=>{const s=board({0:'',11:'k',44:'N'});const n=resolveMove(s,44,29,undefined,'drummer',undefined,52);assert.equal(threat(n,11,'Black'),false);
+ const t=board({0:'',43:'k',44:'N'});assert.equal(threat(resolveMove(t,44,29,undefined,'drummer',undefined,52),43,'Black'),true);});
+test('4 pandemonium: a world with laws that only move cards become, once each',()=>{assert.deepEqual([...LAWFUL].sort(),Object.keys(cards).filter(k=>cards[k][0]<5&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket'].includes(k)).sort());
+ assert.equal(LAWFUL.size,23);
+ let s=board({52:'P',51:'P'});s.awake=true;s=move(s,52,44,'chaos');assert.equal(s.mode,'chaos');assert.deepEqual(s.laws,[]);
+ s=move(s,0,1);s=move(s,51,50,'boots');assert.deepEqual(s.laws,['boots']);s=move(s,1,0);s=move(s,50,49,'boots');assert.deepEqual(s.laws,['boots'],'no duplicates');
+ for(const c of ['watch','drummer','post','found','pickpocket','phoenix','borrow','swap'])assert.deepEqual(resolveMove(s,0,1,undefined,c).laws,['boots'],c+' is not a law');
+ s=move(s,0,1,'mask');assert.deepEqual(s.laws,['boots','mask'],'either side adds laws');
+ assert.ok(legal(s,49).includes(48),'a law works with no card armed');});
+test('4 laws do nothing outside Pandemonium; another world stays playable only without one',()=>{let s=move(board({52:'P'}),52,44,'boots');assert.equal(s.laws,undefined);});
+test('4 laws apply to both sides, in legal and in ending()',()=>{const s=board({});s.mode='chaos';s.laws=['ram'];s.turn='Black';s.b[26]='P';s.b[18]='p';s.b[36]='P';s.b[28]='p';
+ assert.ok(legal(s,18).includes(26),'Black uses Iron Forehead as a law');s.turn='White';assert.ok(legal(s,36).includes(28),'and so does White');s.laws=[];assert.ok(!legal(s,36).includes(28));});
+test('4 invariant holds with every new card and under Pandemonium (random games)',()=>{const ids=Object.keys(cards).filter(k=>cards[k][0]<5);
+ for(let g=0;g<60;g++){const r=rng(g+500);let s=start(),last=null,run=0;if(g%2){s.mode='chaos';s.laws=[];}
+  for(let ply=0;ply<80;ply++){const seat=controller(s,s.turn);run=seat===last?run+1:1;last=seat;assert.ok(run<=2);
+   const card=r()<0.3?null:ids[Math.floor(r()*ids.length)],moves=[];
+   for(const c of [card,null])if(!moves.length)for(let i=0;i<64;i++)for(const j of legal(s,i,c||undefined))moves.push([i,j,c]);
+   if(!moves.length)break;const [i,j,c]=moves[Math.floor(r()*moves.length)];const pl=c==='drummer'?placements(s,i,j):[];
+   s=resolveMove(s,i,j,undefined,c||undefined,undefined,pl.length?pl[Math.floor(r()*pl.length)]:undefined);
+   const own=s.b.indexOf(controller(s,s.turn)===s.turn?(s.turn==='White'?'K':'k'):(s.turn==='White'?'K':'k'));assert.ok(own>=0);
+   const prev=s.turn==='White'?'k':'K';assert.ok(!threat(s,s.b.indexOf(prev),s.turn==='White'?'Black':'White'),`game ${g} ply ${ply}: the mover left its king in check`);}}});
+test('4 ending() skips cards that cannot add a move beyond the no-card scan, with the same result (CPU, R1)',()=>{
+ // Naive reference: every distinct card is scanned.
+ const naive=(s,hand)=>{const prev=s.turn==='White'?'Black':'White',own=s.b.indexOf(s.turn==='White'?'K':'k'),king=s.b.indexOf(prev==='White'?'K':'k');
+  if(s.mode==='hill'&&[27,28,35,36].includes(own)&&!threat(s,own,s.turn))return s.turn+' wins · '+cards.hill[1];
+  if(s.mode==='race'&&(prev==='White'?king<8:king>=56))return prev+' wins · '+cards.race[1];
+  if([null,...new Set(hand)].some(card=>s.b.some((_,i)=>legal(s,i,card).length)))return '';return threat(s,s.b.indexOf(s.turn==='White'?'K':'k'),s.turn)?prev+' wins · checkmate':'Draw · stalemate';};
+ const ids=Object.keys(cards);let checked=0,ends=0;
+ for(let g=0;g<40;g++){const r=rng(g+900);let s=start();if(g%2){s.mode='chaos';s.laws=[...LAWFUL].filter(()=>r()<0.5);}
+  for(let ply=0;ply<60;ply++){const hand=ids.filter(()=>r()<0.4);const a=ending(s,hand),b=naive(s,hand);assert.equal(a,b,`game ${g} ply ${ply}`);checked++;if(a)ends++;
+   const moves=[];for(let i=0;i<64;i++)for(const j of legal(s,i))moves.push([i,j]);if(!moves.length)break;const [i,j]=moves[Math.floor(r()*moves.length)];s=resolveMove(s,i,j);}}
+ assert.ok(checked>1000);});

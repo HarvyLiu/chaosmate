@@ -89,7 +89,7 @@ async function session() {
   // --- Black moves: intent sent, no optimistic change; error unlocks
   ok(S.select(12) && M.selected === 12, 'Black selects e7');
   S.select(28);
-  eq(sentLast(), {t: 'move', v: 2, from: 12, to: 28, card: null, promo: null}, 'move intent sent');
+  eq(sentLast(), {t: 'move', v: 2, from: 12, to: 28, card: null, promo: null, place: null}, 'move intent sent');
   eq([M.phase, M.s.b[28], M.s.b[12]], ['resolving', '', 'p'], 'no optimistic board change');
   ok(!S.settle() && !S.select(12), 'locked until the server answers');
   from = events.length;
@@ -295,7 +295,7 @@ async function online() {
   // an intent goes through the socket
   ws.deliver(upd(2, [['move', mv(52, 36, start(), 'White')]], viewFor({s: resolveMove(start(), 52, 36), format: 'Bullet', worlds: ['hill'], running: 'Black'})));
   S.settle(); S.select(12); S.select(28);
-  eq(ws.sent[ws.sent.length - 1], {t: 'move', v: 2, from: 12, to: 28, card: null, promo: null}, 'move goes out on the socket');
+  eq(ws.sent[ws.sent.length - 1], {t: 'move', v: 2, from: 12, to: 28, card: null, promo: null, place: null}, 'move goes out on the socket');
   ws.deliver({t: 'error', code: 'illegal', message: 'no', v: 2});
   eq([O.state().error, M.phase], [{code: 'illegal', message: 'no'}, 'play'], 'error reaches net and unlocks');
   // loss and reconnect with backoff

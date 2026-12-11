@@ -730,3 +730,77 @@ test('CPU: a mating commit with a full Rapid hand of 18 (Node), chunked vs unchu
   const median = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
   assert.ok(median(runs.move) < median(runs.unchunked), 'the chunked mating move is cheaper');
 });
+
+// ---- M3 stage 2: Cards A ----
+const CARDS_A = {format: 'Rapid', preset: 'Standard', worlds: ['duel', 'race', 'hill', 'chaos']};
+// A started Rapid room, White to move, with the given hands and used piles.
+function cardsA(hands, used = {White: [], Black: []}) {
+  const room = json(start(CARDS_A).room);
+  room.m.hands = json(hands); room.m.used = json(used);
+  return room;
+}
+const mvA = (room, from, to, card = null, place = null) => ({t: 'move', v: room.v, from, to, card, promo: null, place});
+
+test('Cards A: Drummer Boy placement rides in the move; a missing, wrong or stray place is refused', () => {
+  const room = cardsA({White: ['drummer', 'boots'], Black: []});
+  expectError(go(room, 'White', mvA(room, 52, 36, 'drummer'), T0 + 1000), 'White', 'illegal', room);
+  expectError(go(room, 'White', mvA(room, 52, 36, 'drummer', 44), T0 + 1000), 'White', 'illegal', room);
+  expectError(go(room, 'White', mvA(room, 52, 36, 'boots', 52), T0 + 1000), 'White', 'illegal', room);
+  expectError(go(room, 'White', mvA(room, 52, 36, null, 52), T0 + 1000), 'White', 'illegal', room);
+  const r = go(room, 'White', mvA(room, 52, 36, 'drummer', 52), T0 + 1000);
+  assert.deepStrictEqual(errorsIn(r.out), []);
+  assert.equal(r.room.m.s.b[52], 'P'); assert.equal(r.room.m.s.b[36], 'P');
+  assert.deepStrictEqual(eventsOf(r.out).find(e => e.name === 'effect').detail, {kind: 'place', seat: 'White', at: 52});
+  assert.deepStrictEqual(r.room.m.used.White, ['drummer']);
+});
+
+test('Cards A: Pickpocket discards a random card of the other seat to its public used pile', () => {
+  const room = cardsA({White: ['pickpocket'], Black: ['boots', 'tiptoe']});
+  const r = go(room, 'White', mvA(room, 52, 36, 'pickpocket'), T0 + 1000, () => 0.9);
+  assert.deepStrictEqual(r.room.m.hands.Black, ['boots']); assert.deepStrictEqual(r.room.m.used.Black, ['tiptoe']);
+  for (const seat of ['White', 'Black']) {
+    const u = msgsTo(r.out, seat, 'update')[0];
+    assert.deepStrictEqual(u.events.find(e => e.name === 'effect').detail, {kind: 'discard', seat: 'Black', id: 'tiptoe'}, seat);
+    assert.deepStrictEqual(u.view.used.Black, ['tiptoe']);
+  }
+});
+
+test('Cards A: Second Post draws an extra card that only its owner can see', () => {
+  const room = cardsA({White: ['post'], Black: []});
+  const top = room.m.decks.White[room.m.decks.White.length - 1];
+  const r = go(room, 'White', mvA(room, 52, 36, 'post'), T0 + 1000);
+  assert.equal(r.room.m.hands.White.length, 2, 'the extra card plus the turn draw');
+  assert.equal(r.room.m.hands.White[0], top);
+  const w = msgsTo(r.out, 'White', 'update')[0], b = msgsTo(r.out, 'Black', 'update')[0];
+  assert.equal(w.events.find(e => e.name === 'effect').detail.id, top);
+  assert.equal(b.events.find(e => e.name === 'effect').detail.id, null);
+  assert.equal(w.view.lastMove.effects[0].id, top); assert.equal(b.view.lastMove.effects[0].id, null);
+  assert.equal(r.room.m.lastMove.effects[0].id, top, 'room state not redacted');
+  assert.equal(b.view.deckCount.White, room.m.decks.White.length - 2);
+});
+
+test('Cards A: Lost and Found is refused with an empty used pile; otherwise a used card goes back in the deck', () => {
+  let room = cardsA({White: ['found'], Black: []});
+  expectError(go(room, 'White', mvA(room, 52, 36, 'found'), T0 + 1000), 'White', 'illegal', room);
+  room = cardsA({White: ['found'], Black: []}, {White: ['boots'], Black: []});
+  const n = room.m.decks.White.length;
+  const r = go(room, 'White', mvA(room, 52, 36, 'found'), T0 + 1000);
+  assert.deepStrictEqual(r.room.m.used.White, ['found']);
+  assert.equal(r.room.m.decks.White.length, n - 1 + 1, 'one back in, one drawn');
+  assert.ok(r.room.m.decks.White.includes('boots') || r.room.m.hands.White.includes('boots'));
+  assert.deepStrictEqual(eventsOf(r.out).find(e => e.name === 'effect').detail, {kind: 'return', seat: 'White', id: 'boots'});
+});
+
+test('Cards A: Pandemonium makes later move cards laws for both seats; the server refuses a law move only if illegal', () => {
+  let room = cardsA({White: ['chaos', 'boots'], Black: ['tiptoe']});
+  room.m.s.awake = true;
+  let r = go(room, 'White', mvA(room, 52, 36, 'chaos'), T0 + 1000);
+  assert.equal(r.room.m.s.mode, 'chaos'); assert.deepStrictEqual(r.room.m.s.laws, []);
+  room = r.room;
+  room = go(room, 'Black', mvA(room, 12, 28), T0 + 2000).room;
+  room = go(room, 'White', mvA(room, 36, 35, 'boots'), T0 + 3000).room;
+  assert.deepStrictEqual(room.m.s.laws, ['boots']);
+  r = go(room, 'Black', mvA(room, 28, 27), T0 + 4000);
+  assert.deepStrictEqual(errorsIn(r.out), [], 'Black steps sideways with no card: the law');
+  assert.equal(r.room.m.s.b[27], 'p');
+});
