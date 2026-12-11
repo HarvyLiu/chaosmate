@@ -136,7 +136,7 @@ Design: `docs/design/chaos-engine.md` (decisions D1-D9, stages, rules). Order st
   - Saved drafts that break a new quota are trimmed, not replaced by the starter.
   - An engine hash in `hello` prevents client/server rule skew between a Vercel push and a wrangler deploy.
 
-## M3 stage 1: foundations (built 2026-12-11; server not yet deployed)
+## M3 stage 1: foundations (built and deployed 2026-12-11)
 Spec: `docs/design/chaos-engine.md` section 3 (amended in 3.2, 3.3 and 3.4). Built in the main session (no workflow; see the lesson below).
 - **Rules (`game.js`, engine tests first):** Cold Feet Rare, Broken Compass Mythic. Treaty sets `loanMask = 0`. New `locked(s, card)`: Banners waits while a loan runs (`'loan'`), and Banners and Treaty wait when the mover also made the previous ply (`'twice'`). New `duelOpens()`: a capture whose lost duel would expose the king resolves at once as won, and `legal()` lost its defended-outcome gate. Claim the Throne wins at the start of the holder's turn, not in check. Order in `ending()`: throne, Crown Run, mate or stalemate.
 - **Refactor (no behaviour change):** `targets()` reads `s.laws` (empty) as move sources, so `threat()` sees them. `lastMove.effects` (always `[]`) and `applyEffects()` (throws on any kind; stage 2 adds them). A public `used` pile per seat in session, match and view. `STAMINA` and `duelRound()` moved into `game.js`.
@@ -155,10 +155,10 @@ Spec: `docs/design/chaos-engine.md` section 3 (amended in 3.2, 3.3 and 3.4). Bui
   - `loanMask` bit 0 flips the current ply's controller. Fixtures that only need "a loan runs" should use `loanMask: 2`.
   - The browser test pages run on file://, so the engine hash is null there. Only `tests/audit/online.cjs` (http) checks a real hash against wrangler.
   - Process: the user wants every milestone or stage to open with a question-tool ask about running it as a workflow (global CLAUDE.md updated).
-- **Deploy order:** push to main first (Vercel), then `cd server && npx wrangler deploy` (user's yes). Until both are live, clients and server disagree on the hash and online play shows the reload message. That is intended.
+- **Deploy (user's yes):** pushed e4f3002 first; Vercel then served the new files and their hash matched the server's (`596e9500`). `wrangler deploy` (4.172.1) gave version 98ebbeef-2a1e-4309-9830-f0d960ac76ea. Production check from Node with Origin https://chaosmate.vercel.app: a wrong or missing hash gets `error outdated` and close 4001; the right hash gets `welcome`. Not measured in production: CPU of a full-hand mate (`wrangler tail` during a real game is still to do).
 
 ## Open / next
 - Portrait (390×844) still has empty space between the bottom bar and the hand; landscape is the recommended phone layout.
 - Not tested: real iOS/Android devices, Safari, Firefox, screen readers.
-- Next: deploy the stage 1 server (user's yes), then M3 stage 2 (Cards A) in a fresh session from `docs/design/chaos-engine.md` section 4. Then Solo and tutorial. Redeploy the server with `cd server && npx wrangler deploy` after server changes (logged in as the user). Vercel already deploys the static site from `main`. Chaos ideas under discussion: `docs/ideas/chaos.md` (another session).
+- Next: M3 stage 2 (Cards A) in a fresh session from `docs/design/chaos-engine.md` section 4. Then Solo and tutorial. Redeploy the server with `cd server && npx wrangler deploy` after server changes (logged in as the user). Vercel already deploys the static site from `main`. Chaos ideas under discussion: `docs/ideas/chaos.md` (another session).
 - Token review due (milestone 3+): not yet done; no token totals available in this session.
