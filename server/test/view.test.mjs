@@ -72,6 +72,14 @@ test('redact: draw id hidden from the other seat; local UI events never leave', 
   assert.equal(events[8].detail.id, 'boots', 'input not mutated');
 });
 
+test('redact: an extra draw is hidden from the other seat but still reads as a draw', () => {
+  const events = [{name: 'effect', detail: {kind: 'draw', seat: 'White', id: 'post'}}, {name: 'effect', detail: {kind: 'draw', seat: 'White', id: null}}];
+  const w = redact(events, 'White'), b = redact(events, 'Black');
+  assert.deepStrictEqual(w.map(e => e.detail), events.map(e => e.detail), 'the drawing seat sees its card');
+  assert.deepStrictEqual(b[0].detail, {kind: 'draw', seat: 'White', id: null, hidden: true}, 'a drawn card: id hidden, flagged');
+  assert.deepStrictEqual(b[1].detail, {kind: 'draw', seat: 'White', id: null}, 'an empty deck: no flag');
+});
+
 test('view: fields, own hand, counts, sealed fight without choices, clocks as of now', () => {
   const list = makeDecks(SETTINGS).starter();
   let {room} = startedRoom({decks: {White: list, Black: list}, random: mulberry32(3)});

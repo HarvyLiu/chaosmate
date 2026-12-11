@@ -283,7 +283,7 @@
   function onEffect(e) {
     const M = CM.match, land = reduced() ? 0 : LAND, me = viewer();
     if (e.kind === 'draw') {
-      if (e.id == null) return; // empty deck: nothing was drawn (moments says so)
+      if (e.id == null && !e.hidden) return; // empty deck: nothing was drawn (moments says so); hidden = the opponent's card online
       // Always a card back: the drawn card's rarity must never show.
       note('draw'); sound('draw', 0, land);
       later(() => {

@@ -12,7 +12,8 @@
 //       orders never appear; used: both seats' spent cards (public, design 3.5); fight: session.js fields without `choices`, plus `sealed`.
 //   redact(events, seat)     events for `seat`: move/world/duel/over/start unchanged (copied),
 //                            draw unchanged for its owner and with id: null for the other seat;
-//                            effect (M3 stage 2) unchanged, except a draw effect's id for the other seat;
+//                            effect (M3 stage 2) unchanged, except a draw effect for the other seat: a drawn
+//                            card's id becomes null with hidden: true (an empty-deck draw stays id null, no flag);
 //                            lastMove.effects in the view is redacted the same way;
 //                            every other name (arm, select, promote, reveal, clock, handoff) dropped.
 //   lobby(room)              the public lobby object of section 2.
@@ -21,8 +22,9 @@
 const SEATS = ['White', 'Black'];
 const PUBLIC = new Set(['start', 'move', 'world', 'duel', 'over']);
 const copy = x => x == null ? x : JSON.parse(JSON.stringify(x));
-// An effect result for `seat`: only the drawing seat learns which card an extra draw gave.
-const hideEffect = (e, seat) => e && e.kind === 'draw' && e.seat !== seat ? {...e, id: null} : e;
+// An effect result for `seat`: only the drawing seat learns which card an extra draw gave. `hidden` tells the
+// other seat a card was drawn, so it is not mistaken for an empty deck (id null, no flag).
+const hideEffect = (e, seat) => e && e.kind === 'draw' && e.seat !== seat ? (e.id == null ? {...e, id: null} : {...e, id: null, hidden: true}) : e;
 function lastMoveFor(lm, seat) {
   const out = copy(lm);
   if (out && Array.isArray(out.effects)) out.effects = out.effects.map(e => hideEffect(e, seat));

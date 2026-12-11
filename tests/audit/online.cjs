@@ -66,12 +66,19 @@ const DECKS = {
     settings: {preset: 'Unhinged'}, // table-rules.md: world cards play as on the Full Table; move cards become slot laws
     White: ['boots', 'boots', 'watch', 'watch', 'retreat', 'leap', 'lance', 'compass', 'tunnel', 'duel'],
     Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'ram', 'anchor', 'escort', 'mirror']
+  },
+  // Second Post online: the opponent's extra draw is hidden, but it is still a draw (not an empty deck).
+  post: {
+    settings: {preset: 'Standard'},
+    White: ['post', 'post', 'watch', 'retreat', 'leap', 'lance', 'ram', 'compass', 'mask', 'echo'],
+    Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'anchor', 'escort', 'ferryman', 'mirror']
   }
 };
 const SEEDS = {
   classic: findSeed(DECKS.classic.White, DECKS.classic.Black, r => r.w[r.w.length - 1] === 'boots'),
   // White's first draw is the Chaos card and the world die shows its number, 1 (docs/design/chaos-activation.md)
-  duel: findSeed(DECKS.duel.White, DECKS.duel.Black, r => r.w[r.w.length - 1] === 'duel' && r.die === 1)
+  duel: findSeed(DECKS.duel.White, DECKS.duel.Black, r => r.w[r.w.length - 1] === 'duel' && r.die === 1),
+  post: findSeed(DECKS.post.White, DECKS.post.Black, r => r.w[r.w.length - 1] === 'post')
 };
 const sq = name => 'abcdefgh'.indexOf(name[0]) + 8 * (8 - Number(name[1]));
 
@@ -565,6 +572,39 @@ async function duel() {
   } finally { await closePlayer(p1); await closePlayer(p2); }
 }
 
+// Second Post: White's extra draw reaches Black as a hidden draw. Black's page toasts that a card was drawn,
+// never "No card left to draw", and no frame to Black names the drawn card.
+async function post() {
+  let p1, p2;
+  try {
+    p1 = await openPlayer('p1', {width: 1280, height: 800});
+    p2 = await openPlayer('p2', {width: 1280, height: 800});
+    await startMatch(p1, p2, 'post', SEEDS.post);
+    await play(p1, 'e2', 'e4');
+    await play(p2, 'e7', 'e5');
+    await p1.waitFor('CM.session.activeSeat() === "White" && CM.match.phase === "play"', 8000);
+    ok(await p1.eval('CM.match.hands.White.join()') === 'post', 'seeded draw: White holds Second Post');
+    await p2.eval(() => { window.__toasts = []; const el = document.getElementById('toast');
+      new MutationObserver(() => window.__toasts.push(el.textContent)).observe(el, {childList: true, characterData: true, subtree: true}); });
+    await play(p1, 'g1', 'f3', {card: 'post'});
+    await p1.waitFor('CM.session.activeSeat() === "Black" && CM.match.phase === "play"', 8000);
+    await p2.waitFor('CM.session.activeSeat() === "Black" && CM.match.phase === "play"', 8000);
+    const w = simulate(SEEDS.post, DECKS.post.White, DECKS.post.Black).w;
+    ok(await p1.eval('CM.match.hands.White.join()') === [w[w.length - 2], w[w.length - 3]].join(), 'White drew the extra card and the turn card');
+    await p2.waitFor('window.__toasts.some(t => /White: Drew an extra card/.test(t))', 4000);
+    ok(true, 'the opponent is told White drew an extra card');
+    const toasts = await p2.eval('window.__toasts');
+    ok(!toasts.some(t => /No card left/.test(t)), `the opponent's page says no card was left: ${JSON.stringify(toasts)}`);
+    const leaked = p2.net.frames.some(f => [...(f.events || []).map(e => e.detail), ...((f.view && f.view.lastMove && f.view.lastMove.effects) || [])]
+      .some(d => d && d.seat === 'White' && d.kind === 'draw' && d.id != null));
+    ok(!leaked, 'the extra card id is not in any frame sent to Black');
+    await auditFrames(p2, new Set(DECKS.post.Black), new Set(DECKS.post.White.filter(id => id !== 'post')), 'post p2 frames');
+    const bad = [...problems(p1), ...problems(p2)];
+    ok(bad.length === 0, `no page errors in post: ${bad.join(' | ')}`);
+    await p1.eval('CM.online.leave()'); await p2.eval('CM.online.leave()');
+  } finally { await closePlayer(p1); await closePlayer(p2); }
+}
+
 async function reduced() {
   let p1, p2;
   try {
@@ -640,7 +680,10 @@ async function phone() {
   fs.mkdirSync(shots, {recursive: true});
   try {
     await startWrangler();
-    for (const [name, fn] of [['classic', classic], ['duel', duel], ['reduced', reduced], ['phone', phone]]) {
+    // Optional scenario names on the command line run only those (e.g. \`node tests/audit/online.cjs post\`).
+    const only = process.argv.slice(2);
+    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone]]) {
+      if (only.length && !only.includes(name)) continue;
       try { await fn(); console.log(`ok   ${name} (passed so far ${passed})`); } catch (e) { console.error(`FAIL ${name}: ${e.message}`); throw e; }
     }
     for (const n of notes) console.log('note: ' + n);

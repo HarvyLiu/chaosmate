@@ -68,7 +68,8 @@
   // the curtain and the other seat's notices are read by the opponent.
   function effectText(e) {
     if (!e) return '';
-    if (e.kind === 'draw') return e.id === null ? 'No card left to draw' : 'Drew an extra card';
+    // Online the other seat's drawn card arrives as id null with hidden: true (server view.js); null alone is an empty deck.
+    if (e.kind === 'draw') return e.id == null && !e.hidden ? 'No card left to draw' : 'Drew an extra card';
     if (e.kind === 'return') return e.id ? `Shuffled ${cardName(e.id)} back into the deck` : '';
     if (e.kind === 'discard') return e.id ? `${e.seat} discarded ${cardName(e.id)}` : `${e.seat} had no card to discard`;
     if (e.kind === 'place') return `Placed a pawn on ${square(e.at)}`;
