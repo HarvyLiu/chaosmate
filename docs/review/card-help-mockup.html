@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cards v2 mockup: How it plays, Jester rank and categories</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../app/styles/tokens.css">
+<link rel="stylesheet" href="../../app/styles/base.css">
+<link rel="stylesheet" href="../../app/styles/cards.css">
+<link rel="stylesheet" href="../../app/styles/collection.css">
+<style>
+/* Mockup only (docs/design/cards-v2.md). Real tokens and card frame; everything below is new. */
+body { min-height: 100dvh; background: var(--felt-1); color: var(--cream-1); font-family: var(--font-ui); }
+.mk { max-width: 1180px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-12); display: grid; gap: var(--space-6); }
+.mk h1 { font: 800 1.7rem/1.1 var(--font-display); }
+.mk__lede { color: var(--cream-2); max-width: 70ch; line-height: 1.45; }
+.mk__bar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+.mk__toggle { display: inline-flex; gap: var(--space-2); align-items: center; font-weight: 600; color: var(--cream-2); }
+.mk__samples { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.mk__panel { padding: var(--space-4); border-radius: var(--radius-panel); background: var(--felt-2); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .08); display: grid; gap: var(--space-3); }
+.mk__label { font: 800 .72rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--cream-2); opacity: .8; }
+.mk__row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.mk__row > .mk__label { width: 56px; }
+.mk__row[hidden] { display: none; }
+
+/* ---------- Jester rank (new look element) ---------- */
+:root { --rarity-jester: #c2415a; --jester-ink: #3b2a4a; }
+.rarity-jester { --rarity: var(--rarity-jester); }
+.harlequin {
+  background: conic-gradient(from 45deg, var(--rarity-jester) 25%, var(--jester-ink) 0 50%, var(--rarity-jester) 0 75%, var(--jester-ink) 0)
+    0 0 / var(--hq, 12px) var(--hq, 12px);
+}
+.rarity-jester .cm-card__band { --hq: calc(var(--u) * 12); color: var(--cream-0); text-shadow: 0 1px 0 var(--jester-ink), 0 0 3px var(--jester-ink);
+  background: conic-gradient(from 45deg, var(--rarity-jester) 25%, var(--jester-ink) 0 50%, var(--rarity-jester) 0 75%, var(--jester-ink) 0) 0 0 / var(--hq) var(--hq); }
+.rarity-jester .cm-card__gem { background: var(--cream-0); }
+.cl-chip.rarity-jester .cl-chip__dot { --hq: 5px; background: conic-gradient(from 45deg, var(--rarity-jester) 25%, var(--jester-ink) 0 50%, var(--rarity-jester) 0 75%, var(--jester-ink) 0) 0 0 / 5px 5px; }
+
+/* ---------- Kind chips ---------- */
+.kind-ico { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.piece-chip { padding: 0 var(--space-2) !important; }
+.piece-chip .chessman { width: 22px; height: 22px; }
+.piece-chip[aria-pressed="true"] .chessman.ivory { --body: #fffaf0; --edge: #1b2420; }
+
+/* ---------- Grid ---------- */
+.mk-grid { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.mk-tile { position: relative; --card-w: 118px; transition: opacity var(--dur-glide) var(--ease-glide); }
+.mk-tile[hidden] { display: none; }
+.mk-info { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border: 0; border-radius: 50%; display: grid; place-items: center;
+  background: var(--ink-0); color: var(--cream-0); font: 800 .85rem/1 var(--font-display); box-shadow: 0 0 0 2px var(--cream-1); cursor: pointer; }
+.mk-info:disabled { opacity: .3; cursor: default; }
+.mk-info:not(:disabled):hover { background: var(--felt-3); }
+.mk-tile__kind { position: absolute; left: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px 2px 4px; border-radius: 999px;
+  background: rgba(27, 36, 32, .82); color: var(--cream-0); font: 700 .62rem/1.2 var(--font-ui); }
+.mk-tile__kind .kind-ico { width: 11px; height: 11px; }
+.mk-empty { color: var(--cream-2); font-weight: 600; }
+.mk-new { position: absolute; top: -6px; left: -4px; padding: 2px 6px; border-radius: 999px; background: var(--gold); color: var(--ink-0); font: 800 .6rem/1.2 var(--font-ui); letter-spacing: .06em; }
+
+/* ---------- Info panel ---------- */
+.ch-dialog { width: min(880px, calc(100vw - 24px)); padding: var(--space-5); overflow: auto; }
+.ch { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.ch__card { --card-w: 240px; position: sticky; top: 0; }
+.ch__head { display: none; }
+.ch__meta { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.ch__pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px; background: rgba(255, 250, 240, .1); font: 700 .78rem/1 var(--font-ui); }
+.ch__gem { width: 9px; height: 9px; transform: rotate(45deg); background: var(--rarity); box-shadow: 0 0 0 1px var(--felt-0); }
+.ch__pill.rarity-jester .ch__gem { background: conic-gradient(from 45deg, var(--rarity-jester) 25%, var(--jester-ink) 0 50%, var(--rarity-jester) 0 75%, var(--jester-ink) 0) 0 0 / 5px 5px; }
+.ch__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
+.ch__stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); justify-items: center; padding: var(--space-4); border-radius: var(--radius-panel); background: var(--felt-0); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .06); }
+.ch__say { min-height: 2.6em; max-width: 34ch; text-align: center; font: 600 .95rem/1.3 var(--font-display); color: var(--cream-0); transition: opacity var(--dur-glide) var(--ease-glide); }
+.ch__ctrl { display: flex; gap: var(--space-3); align-items: center; }
+.ch__btn { width: 32px; height: 32px; border: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 250, 240, .1); color: var(--cream-1); cursor: pointer; }
+.ch__btn:hover { background: rgba(255, 250, 240, .18); }
+.ch__btn svg { width: 16px; height: 16px; fill: currentColor; }
+.ch__dots { display: flex; gap: 6px; }
+.ch__dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 250, 240, .22); transition: background-color var(--dur-glide) var(--ease-glide), transform var(--dur-glide) var(--ease-glide); }
+.ch__dots i.is-on { background: var(--gold); transform: scale(1.25); }
+.ch h3 { font: 800 .72rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--gold); margin-bottom: var(--space-2); }
+.ch__why { line-height: 1.5; color: var(--cream-1); }
+.ch__fine { display: grid; gap: 6px; }
+.ch__fine li { display: grid; grid-template-columns: 22px 1fr; gap: var(--space-2); align-items: start; line-height: 1.4; color: var(--cream-2); }
+.ch__fine li b { color: var(--cream-0); font-weight: 700; }
+.ch__fine svg { width: 18px; height: 18px; margin-top: 1px; fill: none; stroke: var(--gold); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ch__stills { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: var(--space-3); align-items: center; width: 100%; }
+.ch__stills figure { display: grid; gap: 6px; justify-items: center; }
+.ch__stills figcaption { font: 800 .7rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--cream-2); }
+.ch__arrow { color: var(--gold); font: 800 1.4rem/1 var(--font-ui); }
+.ch__steps { list-style: decimal; padding-left: 1.4em; color: var(--cream-1); line-height: 1.45; font-family: var(--font-display); }
+.ch__actions { display: flex; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-2); }
+@media (max-width: 719px) {
+  .ch-dialog { padding: var(--space-4); }
+  .ch { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  .ch__card, .ch__desk { display: none; }
+  .ch__head { display: grid; grid-template-columns: auto 1fr; gap: var(--space-3); align-items: center; --card-w: 64px; }
+  .ch__head h2 { font: 800 1.25rem/1.1 var(--font-display); }
+  .ch__stills { grid-template-columns: minmax(0, 1fr); }
+  .ch__stills .mb--still { width: 240px; }
+  .ch__arrow { transform: rotate(90deg); justify-self: center; }
+}
+
+/* ---------- Mini board (CM.miniBoard) ---------- */
+.mb-wrap { display: grid; gap: var(--space-2); justify-items: center; width: 100%; }
+.mb { position: relative; width: min(280px, 100%); aspect-ratio: var(--cols) / var(--rows); border-radius: var(--radius-board); overflow: hidden;
+  box-shadow: 0 0 0 2px var(--felt-0), 0 6px 18px rgba(0, 0, 0, .35); }
+.mb--still { width: 200px; max-width: 100%; }
+.ch__stills figure, .ch__stills [data-b], .ch__stills [data-a] { width: 100%; min-width: 0; justify-items: center; }
+.ch__stills figure { margin: 0; }
+.ch__stills [data-b], .ch__stills [data-a] { display: grid; }
+.mb > div, .mb > svg { position: absolute; inset: 0; }
+.mb__sq { display: grid; grid-template-columns: repeat(var(--cols), 1fr); grid-template-rows: repeat(var(--rows), 1fr); }
+.mb__sq > span { position: relative; background: var(--board-dark); }
+.mb__sq > span.is-light { background: var(--board-light); }
+.mb__sq > span.is-sel::after { content: ''; position: absolute; inset: 0; background: var(--hl-selected); }
+.mb__sq > span.is-last::after { content: ''; position: absolute; inset: 0; background: var(--hl-last); }
+.mb__sq em { position: absolute; font: 800 9px/1 var(--font-ui); font-style: normal; color: var(--board-light); opacity: .9; }
+.mb__sq span.is-light em { color: var(--board-dark); }
+.mb__sq em.f { right: 3px; bottom: 2px; }
+.mb__sq em.r { left: 3px; top: 3px; }
+.mb__path { pointer-events: none; overflow: visible; }
+.mb__path line { stroke: var(--gold); stroke-width: .07; stroke-dasharray: .16 .12; stroke-linecap: round; }
+.mb__mark { position: absolute; width: calc(100% / var(--cols)); height: calc(100% / var(--rows)); display: grid; place-items: center; }
+.mb__mark::before { content: ''; width: 30%; height: 30%; transform: rotate(45deg); background: var(--gold); box-shadow: 0 0 0 2px rgba(11, 32, 25, .55); }
+.mb__mark.is-hit::before { width: 78%; height: 78%; background: transparent; box-shadow: inset 0 0 0 3px var(--gold); transform: rotate(45deg) scale(.72); }
+.mb__pc { position: absolute; left: 0; top: 0; width: calc(100% / var(--cols)); height: calc(100% / var(--rows)); padding: 6%; will-change: transform; }
+.mb__pc .chessman { filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .22)); }
+.mb__b { position: absolute; top: 0; right: 0; min-width: 42%; height: 42%; padding: 0 2px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 1px;
+  font: 800 9px/1 var(--font-ui); color: var(--ink-0); box-shadow: 0 0 0 1.5px var(--felt-0); }
+.mb__b svg { width: 70%; height: 70%; }
+.mb__b--plague { background: #9bd46a; }
+.mb__b--charm { background: #f29ab0; }
+.mb__b--charm svg, .mb__b--plague svg { fill: var(--ink-0); }
+.mb__b--immune { background: var(--gold); }
+.mb__fly { pointer-events: none; display: grid; place-items: center; }
+.mb__fly .cm-card { --card-w: 64px; }
+.mb-hand { display: flex; gap: 6px; align-items: end; min-height: 66px; --card-w: 44px; }
+.mb-hand .cm-card { box-shadow: inset 0 0 0 1px var(--rarity), 0 2px 0 rgba(0, 0, 0, .28); }
+.mb-hand__pile { position: relative; margin-right: var(--space-3); }
+.mb-hand__pile::after { content: 'deck'; position: absolute; left: 0; right: 0; bottom: -14px; text-align: center; font: 700 .6rem/1 var(--font-ui); color: var(--cream-2); }
+@media (prefers-reduced-motion: reduce) { .mk-tile { transition: none; } }
+</style>
+</head>
+<body>
+<main class="mk">
+  <header>
+    <h1>Cards v2 mockup</h1>
+    <p class="mk__lede">Deck builder filter by <b>Kind</b> (beside rarity) and the <b>How it plays</b> info panel with a live mini board. Four sample cards: Masquerade and Second Post run on the real <code>game.js</code>; Plague Rat and Love Potion (new Jester cards) are scripted. New cards use placeholder plates. Design: <code>docs/design/cards-v2.md</code>.</p>
+  </header>
+
+  <div class="mk__bar">
+    <span class="mk__label">Open a sample</span>
+    <div class="mk__samples" data-samples></div>
+    <label class="mk__toggle"><input type="checkbox" data-reduced> Reduced motion (stills)</label>
+  </div>
+
+  <section class="mk__panel" aria-label="Deck builder filters">
+    <div class="mk__row"><span class="mk__label">Rarity</span><div class="cl-chips" role="group" aria-label="Filter by rarity" data-ranks></div></div>
+    <div class="mk__row"><span class="mk__label">Kind</span><div class="cl-chips" role="group" aria-label="Filter by kind" data-kinds></div></div>
+    <div class="mk__row" data-piece-row hidden><span class="mk__label">Piece</span><div class="cl-chips" role="group" aria-label="Movement cards by piece" data-pieces></div></div>
+  </section>
+
+  <section aria-label="Cards">
+    <div class="mk-grid" data-grid></div>
+    <p class="mk-empty" data-empty hidden></p>
+  </section>
+</main>
+
+<dialog class="cm-dialog ch-dialog" data-dialog aria-labelledby="ch-title"></dialog>
+
+<script src="../../pieces.js"></script>
+<script src="../../game.js"></script>
+<script src="../../card-art.js"></script>
+<script src="../../app/core/bus.js"></script>
+<script src="../../app/ui/card.js"></script>
+<script>
+'use strict';
+// ===== Mockup-only catalogue additions: the nine new cards and the Jester rank (not game rules yet). =====
+ranks.push('Jester');
+const NEW = {
+  tin: [1, 'Tin Soldier', 'Move a non-king piece. It can’t be captured during your opponent’s next two turns.'],
+  cloak: [2, 'Red Cloak', 'Move a non-king piece. Next turn, if your opponent can capture it, they must.'],
+  duckling: [2, 'Ugly Duckling', 'Move a pawn. Once it has made two captures, it becomes a random piece, never a king.'],
+  blunder: [3, 'Blunderbuss', 'Move your king. For 5 turns it may also capture two squares away in a straight line.'],
+  snare: [3, 'Snare', 'Make a normal move, then hide a snare in your half. An enemy non-king that steps on it dies.'],
+  potion: [6, 'Love Potion', 'Move your queen. For 5 turns, an enemy she ends beside joins you. If she checks, all defect.'],
+  plague: [6, 'Plague Rat', 'Move, then infect a pawn, knight or rook. It spreads to neighbours; the sick die in 3 turns.'],
+  changeling: [6, 'Changeling', 'Make a normal move, then a random piece of yours and one of theirs swap places. No kings.'],
+  dragon: [6, 'Here Be Dragons', 'Lose a bishop; your knights fuse into a Dragon that burns pawns. Enemy pawns gain Cold Feet.']};
+Object.assign(cards, NEW);
+const RN = ['normal', 'rare', 'epic', 'mythic', 'legendary', 'chaos', 'jester'];
+const KINDS = ['Movement', 'Status', 'Board', 'Hand', 'Tempo', 'Worlds'];
+const KIND = {};
+'boots tiptoe relay slip retreat leap feint lance vault ram understudy bridge mask echo anchor escort compass tunnel ferryman mirror orbit holiday tower'.split(' ').forEach(k => KIND[k] = 'Movement');
+'tin cloak duckling blunder snare potion plague'.split(' ').forEach(k => KIND[k] = 'Status');
+'drummer phoenix changeling dragon'.split(' ').forEach(k => KIND[k] = 'Board');
+'post found pickpocket'.split(' ').forEach(k => KIND[k] = 'Hand');
+'watch borrow swap'.split(' ').forEach(k => KIND[k] = 'Tempo');
+'duel race hill chaos'.split(' ').forEach(k => KIND[k] = 'Worlds');
+const missing = Object.keys(cards).filter(k => !KIND[k]);
+if (missing.length) console.error('No kind for', missing);
+const P = (d, extra = '') => `<svg class="kind-ico" viewBox="0 0 24 24" aria-hidden="true">${d}${extra}</svg>`;
+const KICON = {
+  Movement: P('<path d="M4 18c4 0 5-12 12-12"/><path d="m13 3 4 3-4 3"/><circle cx="4" cy="18" r="1.6"/>'),
+  Status: P('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>'),
+  Board: P('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8M8 12h8"/>'),
+  Hand: P('<rect x="3" y="6" width="10" height="14" rx="2" transform="rotate(-10 8 13)"/><rect x="11" y="4" width="10" height="14" rx="2" transform="rotate(10 16 11)"/>'),
+  Tempo: P('<path d="M7 3h10M7 21h10M8 3c0 6 8 6 8 9s-8 3-8 9M16 3c0 6-8 6-8 9"/>'),
+  Worlds: P('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/>')};
+const esc = s => CM.esc(s);
+// Placeholder plate for a card without art yet: felt checker, the kind icon and a "plate to come" line.
+function placeholder(id) {
+  const big = KICON[KIND[id]].replace('class="kind-ico"', 'x="58" y="22" width="44" height="44" fill="none" stroke="#f4c14f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"');
+  let checks = '';
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) if ((x + y) % 2) checks += `<rect x="${x * 27}" y="${y * 26}" width="27" height="26" fill="#17382b"/>`;
+  return `<svg viewBox="0 0 160 104" aria-hidden="true"><rect width="160" height="104" fill="#10291f"/>${checks}${big}` +
+    `<text x="80" y="88" text-anchor="middle" font-size="9" font-weight="700" fill="#f1e2bd" font-family="system-ui">plate to come</text></svg>`;
+}
+function cardHTML(id, variant) {
+  let h = CM.card(id, {variant}).replace('rarity-undefined', 'rarity-jester');
+  if (NEW[id]) h = h.replace('<span class="cm-card__art"></span>', `<span class="cm-card__art">${placeholder(id)}</span>`).replace('№ </span>', '№ new</span>');
+  return h;
+}
+
+// ===== CM.miniBoard: one reusable player. A demo is {crop, board, turn, marks(ctx), steps(ctx)}. =====
+const sqOf = s => { const x = s.charCodeAt(0) - 97, y = 8 - Number(s.slice(1)); return {x, y, i: 8 * y + x}; };
+const nameOf = i => 'abcdefgh'[i % 8] + (8 - (i >> 3));
+const STOP = Symbol('stop');
+const BADGE = {
+  plague: '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="2"/><circle cx="5" cy="1.6" r="1.1"/><circle cx="2" cy="7" r="1.1"/><circle cx="8" cy="7" r="1.1"/></svg>',
+  charm: '<svg viewBox="0 0 10 10"><path d="M5 8.6 1.4 5A2.1 2.1 0 0 1 5 2.6 2.1 2.1 0 0 1 8.6 5Z"/></svg>',
+  immune: '<svg viewBox="0 0 10 10" fill="none" stroke="#1b2420" stroke-width="1.4" stroke-linecap="round"><path d="M2.4 5.2 4.3 7l3.3-4"/></svg>'};
+const miniBoard = {
+  mount(host, demo, opts = {}) {
+    const x = demo.crop.split(':').map(sqOf), x0 = Math.min(x[0].x, x[1].x), x1 = Math.max(x[0].x, x[1].x), y0 = Math.min(x[0].y, x[1].y), y1 = Math.max(x[0].y, x[1].y);
+    const cols = x1 - x0 + 1, rows = y1 - y0 + 1;
+    const make = still => {
+      const el = document.createElement('div');
+      el.className = 'mb' + (still ? ' mb--still' : '');
+      el.style.setProperty('--cols', cols); el.style.setProperty('--rows', rows);
+      let sq = '';
+      for (let y = y0; y <= y1; y++) for (let xx = x0; xx <= x1; xx++) {
+        const lab = (y === y1 ? `<em class="f">${'abcdefgh'[xx]}</em>` : '') + (xx === x0 ? `<em class="r">${8 - y}</em>` : '');
+        sq += `<span class="${(xx + y) % 2 ? '' : 'is-light'}" data-sq="${nameOf(8 * y + xx)}">${lab}</span>`;
+      }
+      el.innerHTML = `<div class="mb__sq">${sq}</div><svg class="mb__path" viewBox="0 0 ${cols} ${rows}" preserveAspectRatio="none"></svg><div class="mb__marks"></div><div class="mb__pcs"></div><div class="mb__fly"></div>`;
+      el.setAttribute('role', 'img');
+      return el;
+    };
+    const tr = s => { const q = sqOf(s); return `translate(${(q.x - x0) * 100}%, ${(q.y - y0) * 100}%)`; };
+    const inCrop = s => { const q = sqOf(s); return q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1; };
+    const EASE = 'cubic-bezier(0.65, 0, 0.35, 1)';
+
+    // A context drives one board. instant: no animation and no waits (used for stills and for counting captions).
+    function context(el, run, instant, hooks = {}) {
+      const pos = new Map(), pcs = el.querySelector('.mb__pcs'), marks = el.querySelector('.mb__marks'), path = el.querySelector('.mb__path'), fly = el.querySelector('.mb__fly');
+      const state = {b: Array(64).fill(''), turn: demo.turn || 'White', rights: '', ep: -1, mode: null, woken: []};
+      const anim = (node, frames, o) => instant ? Promise.resolve() : node.animate(frames, {easing: EASE, fill: 'none', ...o}).finished.catch(() => {});
+      const check = () => { if (run.dead) throw STOP; };
+      const setPiece = (s, p) => {
+        let e = pos.get(s);
+        if (!e) { const n = document.createElement('div'); n.className = 'mb__pc'; n.style.transform = tr(s); pcs.append(n); e = {el: n}; pos.set(s, e); }
+        e.p = p; const old = e.el.querySelectorAll('.mb__b'); e.el.innerHTML = chessman(p); old.forEach(b => e.el.append(b));
+        state.b[sqOf(s).i] = p;
+        if (!inCrop(s)) e.el.hidden = true;
+      };
+      for (const [s, p] of Object.entries(demo.board)) setPiece(s, p);
+      const ctx = {
+        state, instant,
+        async wait(ms) { if (instant) return; let t = 0; while (t < ms) { await new Promise(r => setTimeout(r, 40)); check(); if (!run.paused) t += 40; } },
+        say(text) { (hooks.say || (() => {}))(text); },
+        clear() { marks.innerHTML = ''; path.innerHTML = ''; el.querySelectorAll('.is-sel, .is-last').forEach(n => n.classList.remove('is-sel', 'is-last')); },
+        select(s) { el.querySelector(`[data-sq="${s}"]`)?.classList.add('is-sel'); },
+        last(...list) { list.forEach(s => el.querySelector(`[data-sq="${s}"]`)?.classList.add('is-last')); },
+        marks(list) { for (const s of list) { if (!inCrop(s)) continue; const m = document.createElement('span'); m.className = 'mb__mark' + (pos.get(s) ? ' is-hit' : ''); m.style.transform = tr(s); marks.append(m); } },
+        path(a, b) { const A = sqOf(a), B = sqOf(b); path.innerHTML = `<line x1="${A.x - x0 + .5}" y1="${A.y - y0 + .5}" x2="${B.x - x0 + .5}" y2="${B.y - y0 + .5}"/>`; },
+        // The engine's own targets for this card, so the diamonds can never lie.
+        targets(card, s) { return legal(state, sqOf(s).i, card).map(nameOf); },
+        async play(id) {
+          if (instant) return;
+          fly.innerHTML = cardHTML(id, 'mini'); const c = fly.firstElementChild;
+          await anim(c, [{transform: 'translateY(70%) scale(.6)', opacity: 0}, {transform: 'none', opacity: 1, offset: .45}, {transform: 'scale(1.06)', opacity: 1, offset: .75}, {transform: 'scale(.9)', opacity: 0}], {duration: 1100});
+          fly.innerHTML = ''; check();
+        },
+        async move(a, b, o = {}) {
+          const e = pos.get(a), victim = pos.get(b);
+          await anim(e.el, [{transform: tr(a)}, {transform: tr(b)}], {duration: 460});
+          check();
+          e.el.style.transform = tr(b); pos.delete(a); state.b[sqOf(a).i] = '';
+          if (victim && victim !== e) { const v = victim.el; anim(v, [{opacity: 1, transform: tr(b)}, {opacity: 0, transform: tr(b) + ' scale(.55)'}], {duration: 260}).then(() => v.remove()); }
+          pos.set(b, e); state.b[sqOf(b).i] = e.p;
+          if (o.promo) setPiece(b, o.promo);
+        },
+        // Engine move: legal() must list it; resolveMove() gives the after board, which is synced in.
+        async engineMove(card, a, b) {
+          const i = sqOf(a).i, j = sqOf(b).i;
+          if (!legal(state, i, card).includes(j)) console.error(`Demo ${card}: ${a}-${b} is not legal`);
+          const n = resolveMove(state, i, j, undefined, card);
+          await ctx.move(a, b);
+          for (let k = 0; k < 64; k++) if ((n.b[k] || '') !== (state.b[k] || '')) { const s = nameOf(k); if (n.b[k]) setPiece(s, n.b[k]); else { pos.get(s)?.el.remove(); pos.delete(s); state.b[k] = ''; } }
+          Object.assign(state, {rights: n.rights, ep: n.ep, turn: n.turn});
+          return n;
+        },
+        async badge(s, kind, n) {
+          const e = pos.get(s); if (!e) return;
+          let b = e.el.querySelector('.mb__b--' + kind);
+          const fresh = !b;
+          if (!b) { b = document.createElement('span'); b.className = 'mb__b mb__b--' + kind; e.el.append(b); }
+          b.innerHTML = BADGE[kind] + (n != null ? `<i>${n}</i>` : '');
+          if (fresh) await anim(b, [{transform: 'scale(0)'}, {transform: 'scale(1.25)', offset: .7}, {transform: 'scale(1)'}], {duration: 320});
+        },
+        unbadge(s, kind) { pos.get(s)?.el.querySelectorAll(kind ? '.mb__b--' + kind : '.mb__b').forEach(b => b.remove()); },
+        async flip(s) {
+          const e = pos.get(s); const p = e.p === e.p.toUpperCase() ? e.p.toLowerCase() : e.p.toUpperCase();
+          await anim(e.el, [{transform: tr(s)}, {transform: tr(s) + ' scaleX(0)', offset: .5}, {transform: tr(s)}], {duration: 420});
+          setPiece(s, p);
+          if (!instant) e.el.animate([{filter: 'drop-shadow(0 0 6px #f29ab0)'}, {filter: 'none'}], {duration: 600});
+        },
+        async kill(s, tint = '#9bd46a') {
+          const e = pos.get(s); if (!e) return;
+          await anim(e.el, [{transform: tr(s), opacity: 1, filter: 'none'}, {transform: tr(s), opacity: 1, filter: `drop-shadow(0 0 8px ${tint})`, offset: .4}, {transform: tr(s) + ' scale(.4)', opacity: 0, filter: `drop-shadow(0 0 8px ${tint})`}], {duration: 520});
+          e.el.remove(); pos.delete(s); state.b[sqOf(s).i] = '';
+        },
+        hand: hooks.hand || null};
+      return ctx;
+    }
+
+    // Count captions once with an instant run (dots and the reduced-motion step list).
+    const captions = [];
+    const probe = make(true);
+    const counting = context(probe, {dead: false}, true, {say: t => captions.push(t)});
+    const done = (async () => { await demo.steps(counting); })();
+
+    host.innerHTML = '';
+    let run = {dead: true, paused: false};
+    const api = {captions, destroy() { run.dead = true; host.innerHTML = ''; }};
+
+    if (opts.reduced) {
+      // Reduced motion: a still before (the card's targets and path) and after, and the captions as a list.
+      done.then(() => {
+        const before = make(true), after = make(true), hand = opts.handFor ? opts.handFor(true) : null;
+        const b = context(before, {dead: false}, true); if (demo.marks) demo.marks(b);
+        const a = context(after, {dead: false}, true, {hand});
+        (async () => { await demo.steps(a); a.clear(); })();
+        before.setAttribute('aria-label', 'Before: ' + captions[0]);
+        after.setAttribute('aria-label', 'After: ' + captions[captions.length - 1]);
+        host.innerHTML = '<div class="ch__stills"><figure><div data-b></div><figcaption>Before</figcaption></figure><span class="ch__arrow" aria-hidden="true">&rarr;</span><figure><div data-a></div><figcaption>After</figcaption></figure></div>' +
+          `<ol class="ch__steps">${captions.map(t => `<li>${esc(t)}</li>`).join('')}</ol>`;
+        host.querySelector('[data-b]').append(before); host.querySelector('[data-a]').append(after);
+        if (hand) host.querySelector('[data-a]').after(hand.el);
+      });
+      return api;
+    }
+
+    const wrap = document.createElement('div'); wrap.className = 'mb-wrap'; host.append(wrap);
+    const say = opts.say || (() => {}), dots = opts.dots || (() => {});
+    done.then(() => {
+      dots(captions.length, -1);
+      wrap.setAttribute('aria-label', captions.join(' '));
+      start();
+    });
+    function start() {
+      run.dead = true; run = {dead: false, paused: false};
+      const me = run;
+      (async () => {
+        try {
+          while (!me.dead) {
+            wrap.innerHTML = '';
+            const el = make(false); el.setAttribute('aria-label', captions.join(' ')); wrap.append(el);
+            let n = -1;
+            const ctx = context(el, me, false, {say: t => { n++; say(t); dots(captions.length, n); }, hand: opts.handFor && opts.handFor(false, wrap)});
+            await ctx.wait(500);
+            await demo.steps(ctx);
+            await ctx.wait(1600);
+            await el.animate([{opacity: 1}, {opacity: 0}], {duration: 360, fill: 'forwards'}).finished;
+          }
+        } catch (e) { if (e !== STOP) throw e; }
+      })();
+    }
+    api.replay = () => start();
+    api.toggle = () => { run.paused = !run.paused; wrap.getAnimations({subtree: true}).forEach(a => run.paused ? a.pause() : a.play()); return run.paused; };
+    api.destroy = () => { run.dead = true; host.innerHTML = ''; };
+    return api;
+  }};
+
+// A small hand strip under the board for Hand cards: a deck pile and slots; draw() slides a card in and turns it.
+function handStrip(instant, wrap) {
+  const strip = document.createElement('div'); strip.className = 'mb-hand';
+  strip.innerHTML = `<span class="mb-hand__pile">${CM.cardBack()}</span>${cardHTML('tiptoe', 'mini')}${cardHTML('leap', 'mini')}`;
+  if (wrap) wrap.append(strip);
+  return {
+    el: strip,
+    async draw(id) {
+      const slot = document.createElement('span'); slot.innerHTML = CM.cardBack(); strip.append(slot);
+      if (!instant) {
+        const pile = strip.querySelector('.mb-hand__pile').getBoundingClientRect(), me = slot.getBoundingClientRect();
+        await slot.animate([{transform: `translateX(${pile.left - me.left}px)`}, {transform: 'none'}], {duration: 520, easing: 'cubic-bezier(0.65, 0, 0.35, 1)'}).finished.catch(() => {});
+        await slot.animate([{transform: 'scaleX(1)'}, {transform: 'scaleX(0)'}], {duration: 180}).finished.catch(() => {});
+      }
+      slot.innerHTML = cardHTML(id, 'mini');
+      if (!instant) await slot.animate([{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}], {duration: 180}).finished.catch(() => {});
+    }};
+}
+
+// ===== Help data: four samples (the build writes all 44 in app/ui/card-help.js). =====
+const FI = {
+  capture: '<path d="m4 20 9-9M14 4l6 6-3 1-4-4zM20 20l-9-9M10 4 4 10l3 1 4-4z"/>',
+  check: '<path d="M6 20h12M8 20l1-7-3-4 3 1 3-5 3 5 3-1-3 4 1 7"/>',
+  law: '<path d="M7 3h10v18l-5-3-5 3z"/><path d="M10 8h4M10 11h4"/>',
+  slot: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/>',
+  random: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r=".8"/><circle cx="15" cy="15" r=".8"/><circle cx="12" cy="12" r=".8"/>',
+  hidden: '<path d="M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/>',
+  time: '<circle cx="12" cy="13" r="7"/><path d="M12 9v4l3 2M10 3h4"/>',
+  warn: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17v.5"/>'};
+const HELP = {
+  mask: {
+    why: 'A bishop is stuck on one colour for the whole game. This knight jump lands it on the other colour, even over a wall of its own pawns.',
+    fine: [['capture', '<b>Captures:</b> yes, any square a knight could reach.'], ['check', '<b>In check:</b> only to escape it, like any move.'],
+      ['law', '<b>Pandemonium:</b> becomes a law; every bishop, on both sides, can jump.'], ['slot', '<b>Unhinged:</b> holds the bishop slot.']],
+    demo: {crop: 'a1:e4', board: {c1: 'B', b2: 'P', d2: 'P', c2: 'P', g1: 'K', d3: 'n', e8: 'k'},
+      marks(c) { c.select('c1'); c.marks(c.targets('mask', 'c1')); c.path('c1', 'd3'); },
+      async steps(c) {
+        c.say('Your bishop on c1 is walled in by its own pawns.'); await c.wait(1200);
+        await c.play('mask'); c.select('c1'); c.marks(c.targets('mask', 'c1')); c.say('Masquerade: it may jump like a knight.'); await c.wait(1300);
+        c.path('c1', 'd3'); await c.wait(500); c.clear(); await c.engineMove('mask', 'c1', 'd3'); c.last('c1', 'd3');
+        c.say('It jumps the wall and takes the knight, now on a light square.'); await c.wait(900);
+      }}},
+  post: {
+    why: 'A normal move plus a card. Nothing to set up and nothing to lose: it is pure value, best played when your hand is running low.',
+    fine: [['capture', '<b>Captures:</b> the move is any normal move, captures included.'], ['check', '<b>In check:</b> yes, if the move escapes it.'],
+      ['hidden', '<b>Online:</b> your opponent sees that you drew, not which card.'], ['warn', '<b>Empty deck:</b> you draw nothing.'], ['law', '<b>Pandemonium:</b> never a law (it is not a move rule).']],
+    demo: {crop: 'c1:g4', board: {e2: 'P', d2: 'P', f2: 'P', g1: 'N', e1: 'K', e8: 'k'}, hand: true,
+      marks(c) { c.select('e2'); c.marks(c.targets('post', 'e2')); c.path('e2', 'e4'); },
+      async steps(c) {
+        await c.play('post'); c.select('e2'); c.marks(c.targets('post', 'e2')); c.say('Second Post: make any normal move…'); await c.wait(1100);
+        c.path('e2', 'e4'); await c.wait(400); c.clear();
+        const n = await c.engineMove('post', 'e2', 'e4'); c.last('e2', 'e4');
+        // Real effect: resolveMove lists a draw; applyEffects draws from a demo deck.
+        const fx = (n.lastMove && n.lastMove.effects) || [];
+        const m = {decks: {White: ['mask']}, hands: {White: []}, used: {White: []}};
+        const got = applyEffects(m, 'White', fx.length ? fx : [{kind: 'draw'}]);
+        c.say('…then draw a card.'); await c.wait(300);
+        if (c.hand) await c.hand.draw(got[0].id);
+        await c.wait(600);
+      }}},
+  plague: {
+    why: 'Drop a sickness into a pawn chain, theirs or yours. It spreads to every pawn, knight and rook beside it, and the sick die three turns after catching it.',
+    fine: [['warn', '<b>Immune:</b> kings, bishops and queens.'], ['time', '<b>Timing:</b> spreads at the end of every move; each piece dies 3 turns after it caught it.'],
+      ['check', '<b>Check:</b> a death that would expose your own king makes that move illegal.'], ['capture', '<b>Credit:</b> nobody gets the material for a plague death.'],
+      ['law', '<b>Pandemonium:</b> never a law (Jester).']],
+    demo: {crop: 'b3:f7', board: {c6: 'p', d5: 'p', e6: 'p', d6: 'b', f7: 'p', e4: 'P', b3: 'P', e1: 'K', g8: 'k'},
+      marks(c) { c.select('d5'); c.marks(['d5']); },
+      async steps(c) {
+        await c.play('plague'); c.say('Make a normal move…'); await c.move('b3', 'b4'); c.last('b3', 'b4'); await c.wait(500);
+        c.say('…then infect a pawn, knight or rook: d5.'); c.marks(['d5']); await c.wait(700); c.clear();
+        await c.badge('d5', 'plague', 3); await c.wait(900);
+        c.say('It spreads to neighbours, even your own e4 pawn.');
+        await Promise.all(['c6', 'e6', 'e4'].map(s => c.badge(s, 'plague', 3)));
+        await c.badge('d6', 'immune'); await c.wait(1000);
+        c.say('The bishop is immune. Then f7 catches it from e6.'); await c.badge('f7', 'plague', 3); await c.wait(1100);
+        c.unbadge('d6', 'immune');
+        for (const n of [2, 1]) { await Promise.all(['d5', 'c6', 'e6', 'e4', 'f7'].map(s => c.badge(s, 'plague', n))); await c.wait(500); }
+        c.say('Three turns later, the sick fall.');
+        await Promise.all(['d5', 'c6', 'e6', 'e4', 'f7'].map(s => c.kill(s)));
+        await c.wait(600);
+      }}},
+  potion: {
+    why: 'Your queen wins enemy pieces just by standing beside them. But she must not give check: she falls for their king and takes everything she won to the other side.',
+    fine: [['time', '<b>Lasts:</b> 5 of your turns, this one included.'], ['capture', '<b>Converts:</b> one enemy beside her per move, your pick; never a king or queen.'],
+      ['check', '<b>The catch:</b> if she gives check, she and her followers switch sides. If that would expose your king, the move is illegal.'],
+      ['warn', '<b>Not her check:</b> a discovered check by another piece doesn’t count.'], ['law', '<b>Pandemonium:</b> never a law (Jester).']],
+    demo: {crop: 'c4:g8', board: {c4: 'Q', e6: 'n', g8: 'k', g7: 'p', f7: 'p', h7: 'p', e1: 'K'},
+      marks(c) { c.select('c4'); c.marks(['d5']); c.path('c4', 'd5'); },
+      async steps(c) {
+        await c.play('potion'); c.say('Love Potion: your queen moves and is charmed for 5 turns.');
+        c.path('c4', 'd5'); await c.wait(500); c.clear(); await c.move('c4', 'd5'); c.last('c4', 'd5'); await c.badge('d5', 'charm', 5); await c.wait(800);
+        c.say('She ends beside a knight: it joins you.'); c.marks(['e6']); await c.wait(700); c.clear();
+        await c.flip('e6'); await c.badge('e6', 'charm'); await c.wait(1000);
+        c.say('Black moves.'); await c.move('g7', 'g6'); c.last('g7', 'g6'); await c.badge('d5', 'charm', 4); await c.wait(700);
+        c.say('Now she gives check…'); c.path('d5', 'd8'); await c.wait(500); c.clear(); await c.move('d5', 'd8'); c.last('d5', 'd8'); await c.wait(700);
+        c.say('…and falls for the king. She and the knight defect.');
+        c.unbadge('d8'); c.unbadge('e6'); await Promise.all([c.flip('d8'), c.flip('e6')]); await c.wait(900);
+      }}}};
+
+// ===== Page: chips, grid, dialog =====
+const $ = s => document.querySelector(s);
+const st = {rank: -1, kind: '', piece: '', reduced: matchMedia('(prefers-reduced-motion: reduce)').matches};
+$('[data-reduced]').checked = st.reduced;
+const ORDER = Object.keys(cards).sort((a, b) => KINDS.indexOf(KIND[a]) - KINDS.indexOf(KIND[b]) || cards[a][0] - cards[b][0]);
+$('[data-ranks]').innerHTML = '<button type="button" class="chip cl-chip" data-rank="-1" aria-pressed="true">All</button>' +
+  ranks.map((r, i) => `<button type="button" class="chip cl-chip rarity-${RN[i]}" data-rank="${i}" aria-pressed="false"><span class="cl-chip__dot" aria-hidden="true"></span>${esc(r)}</button>`).join('');
+$('[data-kinds]').innerHTML = '<button type="button" class="chip cl-chip" data-kind="" aria-pressed="true">All</button>' +
+  KINDS.map(k => `<button type="button" class="chip cl-chip" data-kind="${k}" aria-pressed="false">${KICON[k]}${k} <span style="opacity:.6">${ORDER.filter(id => KIND[id] === k).length}</span></button>`).join('');
+const PIECES = [['p', 'P', 'Pawn'], ['n', 'N', 'Knight'], ['b', 'B', 'Bishop'], ['r', 'R', 'Rook'], ['q', 'Q', 'Queen'], ['k', 'K', 'King'], ['*', null, 'Any piece']];
+$('[data-pieces]').innerHTML = '<button type="button" class="chip cl-chip" data-piece="" aria-pressed="true">All</button>' +
+  PIECES.map(([k, p, label]) => `<button type="button" class="chip cl-chip piece-chip" data-piece="${k}" aria-pressed="false" aria-label="${label}" title="${label}">${p ? chessman(p) : '<span style="padding:0 6px">Any</span>'}</button>`).join('');
+$('[data-grid]').innerHTML = ORDER.map(id => `<div class="mk-tile" data-id="${id}">${NEW[id] ? '<span class="mk-new">NEW</span>' : ''}${cardHTML(id, 'compact')}` +
+  `<button type="button" class="mk-info" data-info="${id}" ${HELP[id] ? '' : 'disabled title="Help is written in the build"'} aria-label="How ${esc(cards[id][1])} plays">i</button>` +
+  `<span class="mk-tile__kind">${KICON[KIND[id]]}${KIND[id]}</span></div>`).join('');
+$('[data-samples]').innerHTML = Object.keys(HELP).map(id => `<button type="button" class="chip cl-chip rarity-${RN[cards[id][0]]}" data-info="${id}"><span class="cl-chip__dot" aria-hidden="true"></span>${esc(cards[id][1])}</button>`).join('');
+
+function applyFilter() {
+  let shown = 0;
+  for (const t of document.querySelectorAll('.mk-tile')) {
+    const id = t.dataset.id;
+    const ok = (st.rank < 0 || cards[id][0] === st.rank) && (!st.kind || KIND[id] === st.kind) && (!st.piece || st.kind !== 'Movement' || SLOT[id] === st.piece);
+    t.hidden = !ok; if (ok) shown++;
+  }
+  for (const c of document.querySelectorAll('button[data-rank]')) c.setAttribute('aria-pressed', String(Number(c.dataset.rank) === st.rank));
+  for (const c of document.querySelectorAll('[data-kind]')) c.setAttribute('aria-pressed', String(c.dataset.kind === st.kind));
+  for (const c of document.querySelectorAll('[data-piece]')) c.setAttribute('aria-pressed', String(c.dataset.piece === st.piece));
+  $('[data-piece-row]').hidden = st.kind !== 'Movement';
+  const e = $('[data-empty]'); e.hidden = shown > 0;
+  e.textContent = `No ${st.rank >= 0 ? ranks[st.rank] + ' ' : ''}${st.kind ? st.kind + ' ' : ''}cards.`;
+}
+
+let player = null;
+const dlg = $('[data-dialog]');
+function open(id) {
+  const h = HELP[id], [rank, name] = cards[id], kind = KIND[id];
+  const meta = `<div class="ch__meta"><span class="ch__pill rarity-${RN[rank]}"><span class="ch__gem"></span>${esc(ranks[rank])}</span><span class="ch__pill">${KICON[kind]}${kind}</span></div>`;
+  dlg.innerHTML = `<div class="ch"><div class="ch__card">${cardHTML(id, 'full')}</div><div class="ch__body">` +
+    `<div class="ch__head">${cardHTML(id, 'mini')}<div><h2 id="ch-title">${esc(name)}</h2>${meta}</div></div>` +
+    `<div class="ch__desk">${meta}</div>` +
+    `<div class="ch__stage"><div data-board style="width:100%;display:grid;justify-items:center;gap:8px"></div>` +
+    (st.reduced ? '' : `<p class="ch__say" data-say>&nbsp;</p><div class="ch__ctrl"><button type="button" class="ch__btn" data-replay aria-label="Replay"><svg viewBox="0 0 16 16"><path d="M8 3V0L4 4l4 4V5a4 4 0 1 1-4 4H2a6 6 0 1 0 6-6Z"/></svg></button>` +
+     `<div class="ch__dots" data-dots aria-hidden="true"></div><button type="button" class="ch__btn" data-pause aria-label="Pause"><svg viewBox="0 0 16 16" data-pico><path d="M4 2h3v12H4zM9 2h3v12H9z"/></svg></button></div>`) +
+    `</div><section><h3>Why it matters</h3><p class="ch__why">${esc(h.why)}</p></section>` +
+    `<section><h3>Fine print</h3><ul class="ch__fine">${h.fine.map(([ic, t]) => `<li><svg viewBox="0 0 24 24" aria-hidden="true">${FI[ic]}</svg><span>${t}</span></li>`).join('')}</ul></section>` +
+    `<div class="ch__actions"><button type="button" class="btn" data-close>Close</button></div></div></div>`;
+  // Wide layout: name and meta above the board (.ch__desk); phone: a compact head with a small card (.ch__head).
+  dlg.querySelector('.ch__desk').insertAdjacentHTML('afterbegin', `<h2 id="ch-title-wide" style="font:800 1.6rem/1.1 var(--font-display);margin-bottom:8px">${esc(name)}</h2>`);
+  if (player) player.destroy();
+  const say = dlg.querySelector('[data-say]'), dots = dlg.querySelector('[data-dots]');
+  player = miniBoard.mount(dlg.querySelector('[data-board]'), h.demo, {
+    reduced: st.reduced,
+    say: t => { if (say) say.textContent = t; },
+    dots: (n, k) => { if (!dots) return; if (dots.children.length !== n) dots.innerHTML = '<i></i>'.repeat(n); [...dots.children].forEach((d, i) => d.classList.toggle('is-on', i === k)); },
+    handFor: h.demo.hand ? (instant, wrap) => handStrip(instant, wrap) : null});
+  dlg.showModal(); requestAnimationFrame(() => dlg.classList.add('is-in'));
+}
+function close() { if (player) { player.destroy(); player = null; } dlg.classList.remove('is-in'); dlg.close(); }
+dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
+dlg.addEventListener('click', e => {
+  if (e.target === dlg || e.target.closest('[data-close]')) return close();
+  if (e.target.closest('[data-replay]')) return player && player.replay && player.replay();
+  const p = e.target.closest('[data-pause]');
+  if (p && player && player.toggle) { const paused = player.toggle(); p.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+    p.querySelector('[data-pico]').innerHTML = paused ? '<path d="M4 2l10 6-10 6z"/>' : '<path d="M4 2h3v12H4zM9 2h3v12H9z"/>'; }
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden && player && player.toggle && dlg.open) { /* the build pauses here */ } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || dlg.contains(b)) return;
+  if (b.dataset.info) return open(b.dataset.info);
+  if (b.dataset.rank !== undefined) { st.rank = Number(b.dataset.rank); applyFilter(); }
+  if (b.dataset.kind !== undefined) { st.kind = b.dataset.kind; if (st.kind !== 'Movement') st.piece = ''; applyFilter(); }
+  if (b.dataset.piece !== undefined) { st.piece = b.dataset.piece; applyFilter(); }
+});
+$('[data-reduced]').addEventListener('change', e => { st.reduced = e.target.checked; });
+applyFilter();
+</script>
+</body>
+</html>
