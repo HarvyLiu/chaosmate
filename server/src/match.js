@@ -92,7 +92,7 @@
 // (hello, intent, alarm); join and dropped leave a fallen Standard flag to the alarm, which fires at once.
 
 import {cards, formats, enemy, start as newGame, legal, resolveMove, controller, ending, draw, rollWorlds,
-  side, makeDecks, duelOpens, duelRound, STAMINA, applyEffects, cardReady, placements, randomMove} from './gen/engine.js';
+  side, makeDecks, duelOpens, duelRound, duelStart, applyEffects, cardReady, placements, randomMove} from './gen/engine.js';
 import {view, redact, lobby as lobbyOf, startsIn, clockLeft} from './view.js';
 
 export const P = 1;
@@ -519,8 +519,7 @@ function move(room, seat, msg, now, random, chunk) {
     m.fight = {
       from, to, promo, place: at, card, army, attacker: seat,
       defender: controller(s, enemy(army)), chooser: seat, round: 1,
-      h: [STAMINA[s.b[from].toLowerCase()], STAMINA[(s.b[to] || 'p').toLowerCase()]],
-      choices: [], last: null
+      ...duelStart(s, from, to), choices: [], last: null, hit: null, end: null
     };
     if (m.clock === 'move') { m.clocks[seat] = m.moveSec * 1000; m.since = now; } // Standard: a fresh budget for the pick
     return {room, out: updates(room, [{name: 'duel', detail: duelDetail(m.fight, 'choose')}], now)};
@@ -530,7 +529,8 @@ function move(room, seat, msg, now, random, chunk) {
 
 function duelDetail(f, stage, extra) {
   return {stage, seat: f.chooser, attacker: f.attacker, defender: f.defender, army: f.army,
-    from: f.from, to: f.to, h: f.h.slice(), round: f.round, last: f.last && f.last.slice(), ...extra};
+    from: f.from, to: f.to, h: f.h.slice(), max: (f.max || f.h).slice(), round: f.round, last: f.last && f.last.slice(),
+    hit: f.hit ? f.hit.slice() : null, end: f.end || null, ...extra};
 }
 
 // Standard: each duel pick gets a fresh budget; the defender's own next budget waits in fight.keep.
@@ -556,7 +556,7 @@ function pick(room, seat, msg, now, random, chunk) {
     return {room, out: updates(room, [{name: 'duel', detail: duelDetail(f, 'sealed')}], now)};
   }
   const [a, b] = f.choices, round = duelRound(f, a, b);
-  f.h = round.h; f.choices = []; f.last = [a, b];
+  f.h = round.h; f.choices = []; f.last = [a, b]; f.hit = round.hit; f.end = round.end;
   if (round.outcome) {
     const outcome = round.outcome;
     const event = {name: 'duel', detail: duelDetail(f, 'done', {outcome, seat: null})};

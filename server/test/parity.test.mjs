@@ -151,10 +151,13 @@ test('promotion and underpromotion', () => {
   assert.equal(p.room.m.s.b[58], 'r');
 });
 
-for (const [name, picks, outcome] of [
-  ['capture won', [1, 0, 1, 0], 'capture won'],
-  ['defended', [0, 1, 0, 1], 'defended'],
-  ['tie then double knockout', [0, 0, 2, 2], 'defended']
+for (const [name, picks, outcome, end] of [
+  // section 6.3, pawn (7) takes pawn (7): picks alternate attacker, defender
+  ['capture won', [2, 0, 2, 0], 'capture won', 'ko'],
+  ['defended', [0, 2, 0, 2], 'defended', 'ko'],
+  ['tie then double knockout', [0, 0, 2, 2, 2, 2], 'defended', 'ko'],
+  ['time, higher share', [0, 1, 0, 1, 0, 1, 0, 1, 0, 1], 'capture won', 'time'],
+  ['time, equal share', [1, 1, 1, 1, 1, 1, 1, 1, 1, 1], 'defended', 'time']
 ]) {
   test(`Trial by Combat duel: ${name}`, () => {
     // White's first draw is Trial by Combat and the die shows its number, 1: it wakes for both seats.
@@ -164,7 +167,7 @@ for (const [name, picks, outcome] of [
     let last;
     for (const n of picks) last = step(p, pk(n));
     const done = last.find(e => e.name === 'duel' && e.detail.stage === 'done');
-    assert.equal(done.detail.outcome, outcome);
+    assert.equal(done.detail.outcome, outcome); assert.equal(done.detail.end, end);
     assert.equal(p.room.m.s.mode, 'duel');
     // the world stays: after a won capture the queen's recapture duels too
     if (outcome === 'defended') { play(p, [mv(3, 19)]); assert.equal(p.room.m.phase, 'play'); }

@@ -113,12 +113,19 @@ function contested(s,i,j){return s.mode==='duel'&&s.b[i].toLowerCase()!=='k'&&si
 // mover's king safe; otherwise the capture resolves at once as won. A world card's own move follows that world.
 function duelOpens(s,i,j,card,place){if(!contested(cards[card]?.[0]===5?{...s,mode:card}:s,i,j))return false;
  const n=resolveMove(s,i,j,undefined,card,'defended',place);return !threat(n,n.b.indexOf(s.turn==='White'?'K':'k'),s.turn);}
-// Duel stamina by piece; fight.h is [attacker, defender].
-const STAMINA={p:2,n:3,b:3,r:4,q:5};
-// One round: a is the attacker's pick, b the defender's (0 Strike, 1 Guard, 2 Feint). Guard beats Strike,
-// Feint beats Guard, Strike beats Feint. A tie drains both; the defender holds a double knockout. Pure.
-function duelRound(fight,a,b){const h=fight.h.slice();if(a===b||b===(a+1)%3)h[0]--;if(a===b||a===(b+1)%3)h[1]--;
- return {h,outcome:h[0]<=0?'defended':h[1]<=0?'capture won':null};}
+// Trial by Combat as a fighter (docs/design/chaos-engine.md section 6). Health by piece, every piece hits the same.
+// fight.h and fight.max are [attacker, defender]; an en passant defender is a pawn.
+const HEALTH={p:7,n:9,b:9,r:12,q:15},DUEL_ROUNDS=5;
+function duelStart(s,i,j){const h=[HEALTH[s.b[i].toLowerCase()],HEALTH[(s.b[j]||'p').toLowerCase()]];return {h,max:h.slice()};}
+// Picks 0 Strike, 1 Guard, 2 Special. DUEL_HIT[a][b] = [to attacker, to defender]: Strike beats Guard (chip 1),
+// Guard beats Special (the Special user takes 2), Special beats Strike (4 against 2); mirrors trade.
+const DUEL_HIT=[[[2,2],[0,1],[4,2]],[[1,0],[0,0],[0,2]],[[2,4],[2,0],[4,4]]];
+// One round, pure. A knocked-out attacker (a double knockout too) is 'defended'; after round DUEL_ROUNDS the attacker
+// wins only with a strictly higher share of health left. A stored fight with no max reads max as h.
+function duelRound(fight,a,b){const hit=DUEL_HIT[a][b].slice(),h=[fight.h[0]-hit[0],fight.h[1]-hit[1]],max=fight.max||fight.h;
+ if(h[0]<=0)return {h,hit,outcome:'defended',end:'ko'};if(h[1]<=0)return {h,hit,outcome:'capture won',end:'ko'};
+ if((fight.round||1)>=DUEL_ROUNDS)return {h,hit,outcome:h[0]*max[1]>h[1]*max[0]?'capture won':'defended',end:'time'};
+ return {h,hit,outcome:null,end:null};}
 function repel(s,i){const n={...s,b:s.b.slice(),ep:-1,turn:enemy(s.turn)};n.b[i]='';const right=({0:'q',7:'k',56:'Q',63:'K'})[i];if(right)n.rights=n.rights.replace(right,'');return n;}
 // Army turn/order never changes identity. Bits 0 and 1 each invert one upcoming ply (Borrowed Banners);
 // a Treaty clears any running loan (D5), so no seat ever moves more than two plies in a row.

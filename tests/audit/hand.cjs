@@ -290,9 +290,11 @@ async function duelPrivacy(page, label) {
   const r = await page.eval(() => {
     const M = CM.match;
     M.s.mode = 'duel'; M.s.b[43] = 'p';
+    CM.session.duelMode('picks'); // picks mode is the one with a hidden chooser (a live fight has no picks)
     CM.session.select(52); CM.session.select(43);
     const atChoose = {phase: M.phase, faces: document.querySelectorAll('.hand .cm-card:not(.cm-card--back)').length};
     CM.session.duelChoose(0, 'White');
+    CM.session.duelMode('live');
     return {atChoose, chooser: M.fight && M.fight.chooser, faces: document.querySelectorAll('.hand .cm-card:not(.cm-card--back), .hand [data-card]').length,
       backs: document.querySelectorAll('.hand .cm-card--back').length};
   });

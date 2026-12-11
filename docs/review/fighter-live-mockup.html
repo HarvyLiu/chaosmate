@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en" data-no-boot>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mockup: M3 stage 4 fighter, playable (Pass &amp; Play live, online picks)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../app/styles/tokens.css">
+<link rel="stylesheet" href="../../app/styles/base.css">
+<link rel="stylesheet" href="../../app/styles/moments.css">
+<style>
+/* Playable mockup. Serve over http from the repo root and open docs/review/fighter-live-mockup.html.
+   The sim (FIGHT, fightInit, fightStep) is the draft of the real module; everything under "proposal" would go to moments.css. */
+html, body { height: 100%; overflow: hidden; }
+.mk-bar { position: fixed; z-index: 90; top: 6px; left: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: calc(100vw - 12px);
+  padding: 6px 8px; border-radius: 10px; background: rgba(11, 32, 25, .92); box-shadow: 0 0 0 1px rgba(255,250,240,.15); font: 600 .75rem var(--font-ui); color: var(--cream-2); }
+.mk-bar select, .mk-bar button { font: 600 .75rem var(--font-ui); padding: 4px 8px; border-radius: 6px; border: 0; background: var(--cream-1); color: var(--ink-0); cursor: pointer; }
+.mk-bar button.is-on { background: var(--gold); }
+.mk-bar label { display: inline-flex; gap: 4px; align-items: center; }
+.mk-bar.is-min > :not(.mk-min) { display: none; }
+.cm-dialog.mo-duel { display: grid; opacity: 1; position: fixed; place-items: stretch; padding: var(--space-4); }
+
+/* ================= proposal ================= */
+.fl { display: grid; grid-template-rows: auto 1fr auto; gap: var(--space-3); width: 100%; height: 100%; min-height: 0; }
+/* HUD: two slanted bars mirrored toward the timer badge. */
+.mo-hud { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--space-3); width: min(1000px, 100%); justify-self: center; padding-top: 34px; }
+.mo-hp { display: grid; gap: 4px; min-width: 0; }
+.mo-hp__top { display: flex; justify-content: space-between; gap: 8px; font: 800 .95rem/1 var(--font-display); color: var(--cream-0); white-space: nowrap; }
+.mo-hp__top small { font: 700 .66rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--cream-2); }
+.mo-hp--b .mo-hp__top { flex-direction: row-reverse; }
+.mo-hp__track { position: relative; height: 18px; border-radius: 4px; overflow: hidden; transform: skewX(-14deg);
+  background: rgba(11, 32, 25, .75); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .25); }
+.mo-hp--b .mo-hp__track { transform: skewX(14deg); }
+.mo-hp__chunk, .mo-hp__fill { position: absolute; inset: 0; transform-origin: left center; }
+.mo-hp--b .mo-hp__chunk, .mo-hp--b .mo-hp__fill { transform-origin: right center; }
+.mo-hp__chunk { background: var(--cream-0); opacity: .75; transition: transform 600ms var(--ease-inplace) 260ms; }
+.mo-hp__fill { background: linear-gradient(var(--gold), var(--gold-dark)); }
+.mo-hp.is-low .mo-hp__fill { background: linear-gradient(#ff8a78, var(--chaos-dark)); }
+.mo-hp__num { font: 800 .85rem/1 var(--font-display); color: var(--cream-1); font-variant-numeric: tabular-nums; }
+.mo-hp--b .mo-hp__num { text-align: right; }
+.mo-hud__badge { display: grid; place-items: center; align-content: center; width: 60px; height: 60px; border-radius: 50%;
+  background: var(--felt-1); box-shadow: inset 0 0 0 3px var(--gold), 0 4px 0 var(--felt-0);
+  font: 900 1.5rem/1 var(--font-display); color: var(--cream-0); font-variant-numeric: tabular-nums; }
+.mo-hud__badge small { font: 700 .55rem/1.2 var(--font-ui); letter-spacing: .12em; color: var(--cream-2); text-transform: uppercase; }
+.mo-hud__badge.is-low { color: #ff9d8f; }
+
+/* Stage: a felt floor with the board's checker as the ground line. Sim x 0..1000 maps to the stage width. */
+.fl-stage { position: relative; justify-self: center; align-self: center; width: min(1000px, 100%); height: 100%; max-height: 460px; min-height: 150px; overflow: hidden; border-radius: 14px;
+  background: radial-gradient(ellipse 60% 70% at 50% 85%, rgba(43, 94, 71, .9), rgba(23, 56, 43, 0) 70%); }
+.fl-floor { position: absolute; left: 0; right: 0; bottom: 0; height: 14%;
+  background: repeating-linear-gradient(90deg, rgba(244, 193, 79, .10) 0 50px, rgba(11, 32, 25, .35) 50px 100px), linear-gradient(var(--felt-1), var(--felt-0));
+  box-shadow: 0 -2px 0 rgba(244, 193, 79, .35); }
+.fl-f { position: absolute; left: 0; bottom: 14%; width: var(--fw); height: var(--fw); will-change: transform; }
+.fl-f__body { width: 100%; height: 100%; transform-origin: 50% 90%; transition: transform 70ms linear; }
+.fl-f__body .chessman { filter: drop-shadow(0 6px 0 rgba(11, 32, 25, .6)); }
+/* The chessman art faces left; the element is flipped by the sim's dir, so un-flip the art to face the opponent. */
+.fl-f__body .chessman { transform: scaleX(-1); }
+.fl-f__shadow { position: absolute; left: 15%; right: 15%; bottom: -6%; height: 10%; border-radius: 50%; background: rgba(11, 32, 25, .55); }
+.fl-f.is-guard .fl-f__body { transform: translateX(-6%) rotate(-8deg) scale(.94, .9); }
+.fl-f.is-guard::after { content: ""; position: absolute; right: -2%; top: 22%; width: 22%; height: 52%; border-radius: 40% 40% 50% 50% / 30% 30% 70% 70%;
+  background: linear-gradient(var(--cream-1), var(--cream-2)); box-shadow: inset 0 0 0 3px var(--gold-dark); }
+.fl-f.is-wind .fl-f__body { transform: translateX(-10%) rotate(-14deg) scale(1.04, .9); }
+.fl-f.is-strike .fl-f__body { transform: translateX(14%) rotate(14deg); }
+.fl-f.is-special .fl-f__body { transform: translateX(18%) rotate(18deg) scale(1.12); }
+.fl-f.is-wind .fl-f__body .chessman, .fl-f.is-special .fl-f__body .chessman { filter: drop-shadow(0 0 10px rgba(224, 90, 74, .95)) drop-shadow(0 6px 0 rgba(11, 32, 25, .6)); }
+.fl-f.is-stun .fl-f__body { transform: translateX(-12%) rotate(-16deg); }
+.fl-f.is-air .fl-f__body { transform: rotate(-6deg) scale(.96, 1.06); }
+.fl-f.is-ko .fl-f__body { transform: translateY(10%) rotate(-90deg); transition-duration: 380ms; }
+/* A strike arc and a special trail in front of the piece. */
+.fl-f__fx { position: absolute; left: 70%; top: 18%; width: 70%; height: 60%; opacity: 0; pointer-events: none;
+  border-radius: 0 100% 100% 0 / 0 50% 50% 0; border-right: 6px solid var(--cream-0); }
+.fl-f.is-strike .fl-f__fx { opacity: .9; }
+.fl-f.is-special .fl-f__fx { opacity: 1; left: -40%; width: 120%; border: 0; border-radius: 50%;
+  background: linear-gradient(90deg, rgba(224, 90, 74, 0), rgba(224, 90, 74, .55)); }
+.fl-spark { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #fffaf0 0 18%, rgba(244, 193, 79, .9) 30%, rgba(244, 193, 79, 0) 68%); }
+.fl-spark.is-special { background: radial-gradient(circle, #fffaf0 0 18%, rgba(255, 120, 100, .95) 32%, rgba(224, 90, 74, 0) 70%); width: 110px; height: 110px; margin: -55px 0 0 -55px; }
+.fl-spark.is-block { background: radial-gradient(circle, rgba(241, 226, 189, .9) 0 20%, rgba(241, 226, 189, 0) 62%); }
+.fl-num { position: absolute; margin-left: -40px; width: 80px; text-align: center; font: 900 2rem/1 var(--font-display); color: var(--cream-0);
+  text-shadow: 0 3px 0 var(--felt-0), 0 0 10px rgba(11, 32, 25, .8); pointer-events: none; }
+.fl-num.is-special { color: #ff9d8f; font-size: 2.6rem; }
+.fl-num.is-block { color: var(--cream-2); font-size: 1.2rem; }
+/* Ready / Fight! / K.O. / Time */
+.fl-call { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.fl-call span { rotate: -6deg; font: 900 clamp(2.6rem, 9vw, 5.5rem)/1 var(--font-display); color: var(--cream-0);
+  text-shadow: 0 5px 0 var(--felt-0), 0 0 26px rgba(244, 193, 79, .5); opacity: 0; }
+.fl-call.is-ko span { color: #ff9d8f; text-shadow: 0 5px 0 var(--chaos-dark), 0 0 28px rgba(224, 90, 74, .55); }
+.fl-call.is-time span { color: var(--gold); text-shadow: 0 5px 0 var(--gold-dark); }
+/* Bottom: key legends, or touch pads on coarse pointers. */
+.fl-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: var(--space-3); width: min(1000px, 100%); justify-self: center; min-height: 0; }
+.fl-keys { font-size: .8rem; color: var(--cream-2); line-height: 1.5; }
+.fl-keys kbd { display: inline-block; min-width: 1.5em; padding: 0 .3em; border-radius: 4px; background: var(--cream-1); color: var(--ink-0); font: 800 .72rem/1.5 var(--font-ui); text-align: center; box-shadow: 0 2px 0 var(--cream-2); }
+.fl-keys--b { text-align: right; }
+.fl-mid { display: grid; justify-items: center; gap: var(--space-2); }
+.fl-mid .mo-view__title { font-size: 1.3rem; }
+.fl-pad { display: none; gap: 8px; align-items: end; }
+.fl-pad--b { justify-content: flex-start; flex-direction: row-reverse; }
+.fl-touch .fl-pad { display: flex; } .fl-touch .fl-keys { display: none; }
+.fl-dpad { display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(2, 46px); gap: 4px; }
+.fl-btn { display: grid; place-items: center; border: 0; border-radius: 12px; background: rgba(255, 250, 240, .14); color: var(--cream-0);
+  box-shadow: inset 0 0 0 2px rgba(255, 250, 240, .28); font: 800 .8rem/1 var(--font-ui); touch-action: none; user-select: none; -webkit-user-select: none; }
+.fl-btn.is-down { background: rgba(244, 193, 79, .45); }
+.fl-btn--act { width: 66px; height: 66px; border-radius: 50%; background: var(--cream-0); color: var(--ink-0); box-shadow: 0 4px 0 var(--cream-2); }
+.fl-btn--sp { background: #ffb0a4; box-shadow: 0 4px 0 var(--chaos-dark); }
+.fl-btn--act.is-down { transform: translateY(3px); box-shadow: 0 1px 0 var(--cream-2); }
+.fl-acts { display: grid; gap: 8px; }
+/* Online picks panel (same stage) */
+.fl-picks { display: none; }
+.is-picks .fl-picks { display: grid; }
+.is-picks .fl-keys, .is-picks .fl-pad { display: none !important; }
+.fl-picks .mo-gestures { width: min(560px, 92vw); }
+.fl-picks .mo-gesture { min-height: 96px; }
+.fl-picks .mo-gesture__icon { width: 34px; height: 34px; }
+.mo-gesture--special .mo-gesture__name { color: var(--chaos-dark); }
+@media (max-height: 560px) and (orientation: landscape) {
+  .cm-dialog.mo-duel { padding: var(--space-2) var(--space-3); }
+  .fl { gap: var(--space-1); }
+  .mo-hud { padding-top: 30px; }
+  .mo-hp__track { height: 12px; }
+  .mo-hp__top { font-size: .8rem; } .mo-hp__top small { display: none; }
+  .mo-hud__badge { width: 44px; height: 44px; font-size: 1.1rem; }
+  .fl-touch:not(.is-picks) .fl-foot { position: absolute; left: var(--space-3); right: var(--space-3); bottom: var(--space-2); width: auto; justify-self: stretch; pointer-events: none; }
+  .fl-touch .fl-pad > * { pointer-events: auto; }
+  .fl-dpad { grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(2, 40px); }
+  .fl-btn--act { width: 54px; height: 54px; }
+  .fl-picks .mo-gesture { min-height: 64px; }
+  .fl-picks .mo-gesture__icon { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="mk-bar" id="mk">
+  <button class="mk-min" id="min" title="Hide controls">&#9776;</button>
+  <span class="grp"><button data-mode="live" class="is-on">Pass &amp; Play: live</button><button data-mode="picks">Online: picks</button></span>
+  <label>Left <select id="att"></select></label>
+  <label>Right <select id="def"></select></label>
+  <label><input type="checkbox" id="cpu" checked> Right is a practice dummy</label>
+  <label><input type="checkbox" id="touch"> Touch pads</label>
+  <label><input type="checkbox" id="rm"> Reduced motion</label>
+  <label><input type="checkbox" id="snd" checked> Sound</label>
+  <button id="again">Restart</button>
+</div>
+
+<div class="cm-dialog mo-duel is-in" role="dialog" aria-label="Trial by Combat"><div class="fl" id="fl">
+  <div class="mo-hud">
+    <div class="mo-hp mo-hp--a"><div class="mo-hp__top"><span class="nm"></span><small>Attacker</small></div><div class="mo-hp__track"><div class="mo-hp__chunk"></div><div class="mo-hp__fill"></div></div><span class="mo-hp__num"></span></div>
+    <div class="mo-hud__badge"><span id="clock">30</span><small id="clockk">sec</small></div>
+    <div class="mo-hp mo-hp--b"><div class="mo-hp__top"><span class="nm"></span><small>Defender</small></div><div class="mo-hp__track"><div class="mo-hp__chunk"></div><div class="mo-hp__fill"></div></div><span class="mo-hp__num"></span></div>
+  </div>
+  <div class="fl-stage" id="stage">
+    <div class="fl-floor"></div>
+    <div class="fl-f" id="fa"><div class="fl-f__shadow"></div><div class="fl-f__fx"></div><div class="fl-f__body"></div></div>
+    <div class="fl-f" id="fb"><div class="fl-f__shadow"></div><div class="fl-f__fx"></div><div class="fl-f__body"></div></div>
+    <div class="fl-call" id="call"><span></span></div>
+  </div>
+  <div class="fl-foot">
+    <div class="fl-keys fl-keys--a"><kbd>A</kbd><kbd>D</kbd> move &nbsp;<kbd>W</kbd> jump &nbsp;<kbd>S</kbd> guard<br><kbd>F</kbd> strike &nbsp;<kbd>G</kbd> special</div>
+    <div class="fl-pad fl-pad--a" data-side="0"></div>
+    <div class="fl-mid">
+      <div class="fl-picks" id="picks">
+        <p class="mo-view__title" id="pickT"></p>
+        <div class="mo-gestures" id="gest"></div>
+        <button class="btn btn--primary btn--large" id="pass" hidden></button>
+      </div>
+      <p class="mo-view__title" id="result" hidden></p>
+      <button class="btn btn--primary btn--large" id="cont" hidden>Continue</button>
+    </div>
+    <div class="fl-keys fl-keys--b"><kbd>&larr;</kbd><kbd>&rarr;</kbd> move &nbsp;<kbd>&uarr;</kbd> jump &nbsp;<kbd>&darr;</kbd> guard<br><kbd>K</kbd> strike &nbsp;<kbd>L</kbd> special</div>
+    <div class="fl-pad fl-pad--b" data-side="1"></div>
+  </div>
+</div></div>
+
+<script src="../../pieces.js"></script>
+<script>
+'use strict';
+/* =====================================================================================
+   Sim draft (pure, integer, 60 ticks a second). Would become the fighter module; Pass & Play only.
+   Section 6 verbs and matchups: Guard takes 1 from a Strike; a Special shrugs off a Strike in its wind-up
+   (armour) and lands 4; Guard parries a Special: the Special user takes 2 and is stunned.
+   ===================================================================================== */
+const FIGHT = {W: 1000, BODY: 46, WALK: 7, JUMP: 19, GRAV: 1, TIME: 30 * 60, STOP: 5,
+  strike: {start: 6, active: 4, rec: 12, reach: 110, dmg: 2, chip: 1, stun: 16, push: 40},
+  special: {start: 22, active: 10, rec: 26, reach: 120, lunge: 9, dmg: 4, parried: 2, pstun: 44, stun: 24, push: 80}};
+const HEALTH = {p: 7, n: 9, b: 9, r: 12, q: 15};
+const KEY = {L: 1, R: 2, U: 4, D: 8, A: 16, B: 32};
+function fightInit(maxA, maxB) {
+  const mk = (x, max, dir) => ({x, y: 0, vy: 0, vx: 0, dir, hp: max, max, act: 'idle', at: 0, hit: false, prev: 0});
+  return {t: 0, stop: 0, over: null, end: null, f: [mk(330, maxA, 1), mk(670, maxB, -1)], ev: []};
+}
+function fightStep(s, inputs) {
+  s.ev = [];
+  if (s.over) return s;
+  if (s.stop > 0) { s.stop--; return s; }
+  s.t++;
+  const F = FIGHT;
+  s.f.forEach((f, i) => {
+    const o = s.f[1 - i], inp = inputs[i] | 0, press = inp & ~f.prev;
+    f.prev = inp;
+    const ground = f.y === 0 && f.vy === 0;
+    if (ground && (f.act === 'idle' || f.act === 'walk' || f.act === 'guard')) f.dir = o.x >= f.x ? 1 : -1;
+    if (f.act === 'stun') { if (--f.at <= 0) f.act = 'idle'; }
+    else if (f.act === 'strike' || f.act === 'special') {
+      const m = F[f.act];
+      f.at++;
+      if (f.act === 'special' && f.at >= m.start && f.at < m.start + m.active) f.x += m.lunge * f.dir;
+      if (f.at >= m.start + m.active + m.rec) f.act = ground ? 'idle' : 'jump';
+    } else if (!ground) {
+      if (press & KEY.A) { f.act = 'strike'; f.at = 0; f.hit = false; }
+    } else if (press & KEY.B) { f.act = 'special'; f.at = 0; f.hit = false; }
+    else if (press & KEY.A) { f.act = 'strike'; f.at = 0; f.hit = false; }
+    else if (press & KEY.U) { f.act = 'jump'; f.vy = F.JUMP; f.vx = inp & KEY.L ? -F.WALK : inp & KEY.R ? F.WALK : 0; s.ev.push({k: 'jump', i}); }
+    else if (inp & KEY.D) f.act = 'guard';
+    else if (inp & (KEY.L | KEY.R)) { f.act = 'walk'; f.x += inp & KEY.L ? -F.WALK : F.WALK; }
+    else f.act = 'idle';
+    if (!ground || f.vy > 0) {
+      f.y += f.vy; f.vy -= F.GRAV; f.x += f.vx;
+      if (f.y <= 0) { f.y = 0; f.vy = 0; f.vx = 0; if (f.act === 'jump') f.act = 'idle'; s.ev.push({k: 'land', i}); }
+    }
+  });
+  // Bodies never overlap when level; the stage edges hold.
+  const [a, b] = s.f;
+  if (Math.abs(a.y - b.y) < 90) {
+    const gap = Math.abs(a.x - b.x), need = 2 * F.BODY;
+    if (gap < need) { const d = Math.ceil((need - gap) / 2), l = a.x <= b.x ? a : b, r = l === a ? b : a; l.x -= d; r.x += d; }
+  }
+  for (const f of s.f) f.x = Math.max(F.BODY, Math.min(F.W - F.BODY, f.x));
+  // Hits, both checked before either is applied, so trades land together.
+  const hits = [];
+  s.f.forEach((f, i) => {
+    if ((f.act !== 'strike' && f.act !== 'special') || f.hit) return;
+    const m = F[f.act];
+    if (f.at < m.start || f.at >= m.start + m.active) return;
+    const o = s.f[1 - i], dx = (o.x - f.x) * f.dir;
+    if (dx > 0 && dx <= m.reach + F.BODY && Math.abs(f.y - o.y) < 110) { f.hit = true; hits.push([i, f.act]); }
+  });
+  const snap = s.f.map(f => ({act: f.act, at: f.at, y: f.y, dir: f.dir}));
+  for (const [i, kind] of hits) {
+    const f = s.f[i], o = s.f[1 - i], was = snap[1 - i];
+    const guarding = was.act === 'guard' && was.y === 0 && was.dir === -f.dir;
+    const armoured = was.act === 'special' && was.at < F.special.start + F.special.active;
+    if (guarding && kind === 'strike') { o.hp -= F.strike.chip; o.x += 18 * f.dir; s.ev.push({k: 'block', i: 1 - i, n: F.strike.chip}); }
+    else if (guarding && kind === 'special') { f.hp -= F.special.parried; f.act = 'stun'; f.at = F.special.pstun; f.x -= 30 * f.dir; s.ev.push({k: 'parry', i, n: F.special.parried}); }
+    else if (armoured && kind === 'strike') { o.hp -= F.strike.dmg; s.ev.push({k: 'armour', i: 1 - i, n: F.strike.dmg}); }
+    else { const m = F[kind]; o.hp -= m.dmg; o.act = 'stun'; o.at = m.stun; o.x += m.push * f.dir; s.ev.push({k: kind === 'special' ? 'smash' : 'hit', i: 1 - i, n: m.dmg}); }
+  }
+  if (hits.length) s.stop = F.STOP;
+  for (const f of s.f) f.x = Math.max(F.BODY, Math.min(F.W - F.BODY, f.x));
+  if (a.hp <= 0 || b.hp <= 0) { s.over = a.hp <= 0 ? 'defended' : 'capture won'; s.end = 'ko'; }
+  else if (s.t >= F.TIME) { s.over = a.hp * b.max > b.hp * a.max ? 'capture won' : 'defended'; s.end = 'time'; }
+  if (s.over) s.f[s.over === 'defended' ? 0 : 1].act = 'ko';
+  return s;
+}
+/* Online picks: the approved table (section 6.3) decides; the stage acts it out with the same sim. */
+const HIT = [[[2, 2], [0, 1], [4, 2]], [[1, 0], [0, 0], [0, 2]], [[2, 4], [2, 0], [4, 4]]];
+
+/* =====================================================================================
+   Screen
+   ===================================================================================== */
+const $ = s => document.querySelector(s);
+const PIECE = {p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen'};
+const G = [
+  {name: 'Strike', rule: 'beats Guard', icon: '<path d="M44 6h14v14L28 50l-6-6Z"/><path d="m14 40 10 10M10 54l8-8M17 37l10 10"/>'},
+  {name: 'Guard', rule: 'beats Special', icon: '<path d="M32 6 52 13v15c0 13-8 23-20 30C20 51 12 41 12 28V13Z"/><path d="M32 14v36M20 26h24"/>'},
+  {name: 'Special', rule: 'beats Strike', icon: '<path d="M36 4 20 34h12l-6 26 20-34H34Z"/><path d="M10 14l6 4M54 46l-6-4M8 42l7-2"/>'}];
+const opts = sel => ['P', 'N', 'B', 'R', 'Q', 'p', 'n', 'b', 'r', 'q'].map(v => `<option value="${v}"${v === sel ? ' selected' : ''}>${v === v.toUpperCase() ? 'White' : 'Black'} ${PIECE[v.toLowerCase()].toLowerCase()}</option>`).join('');
+$('#att').innerHTML = opts('N'); $('#def').innerHTML = opts('r');
+const stage = $('#stage'), FA = $('#fa'), FB = $('#fb'), FE = [FA, FB], call = $('#call');
+let S, mode = 'live', rm = false, soundOn = true, cpu = true, running = false, acc = 0, lastT = 0, pieces = ['N', 'r'];
+const army = p => p === p.toUpperCase() ? 'White' : 'Black';
+
+function setup() {
+  pieces = [$('#att').value, $('#def').value];
+  S = fightInit(HEALTH[pieces[0].toLowerCase()], HEALTH[pieces[1].toLowerCase()]);
+  FE.forEach((el, i) => { el.querySelector('.fl-f__body').innerHTML = chessman(pieces[i]); el.className = 'fl-f'; });
+  document.querySelectorAll('.mo-hp .nm').forEach((n, i) => { n.textContent = `${army(pieces[i])} · ${PIECE[pieces[i].toLowerCase()]}`; });
+  document.querySelectorAll('.fl-spark,.fl-num').forEach(n => n.remove());
+  $('#result').hidden = true; $('#cont').hidden = true;
+  $('#fl').classList.toggle('is-picks', mode === 'picks');
+  $('#clockk').textContent = mode === 'picks' ? 'of 5' : 'sec';
+  held = [0, 0]; round = 1; picks = [];
+  hud(true); draw();
+  if (mode === 'live') { running = false; announce(['Ready', 'Fight!'], () => { running = true; lastT = performance.now(); acc = 0; }); }
+  else showPick(0);
+}
+/* ---------------- loop ---------------- */
+const STEP = 1000 / 60;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!running || mode !== 'live') return;
+  acc += Math.min(250, now - lastT); lastT = now;
+  while (acc >= STEP && running) {
+    acc -= STEP;
+    fightStep(S, [held[0] | pad[0], cpu ? dummy() : held[1] | pad[1]]);
+    events(S.ev);
+    if (S.over) { running = false; finish(); }
+  }
+  draw(); hud();
+}
+requestAnimationFrame(frame);
+function draw() {
+  const w = stage.clientWidth, k = w / FIGHT.W, fw = Math.round(Math.min(150 * k * 1.25, stage.clientHeight * .5));
+  stage.style.setProperty('--fw', fw + 'px');
+  S.f.forEach((f, i) => {
+    const el = FE[i];
+    el.style.transform = `translate(${Math.round(f.x * k - fw / 2)}px, ${Math.round(-f.y * k)}px) scaleX(${f.dir})`;
+    const m = FIGHT[f.act];
+    el.classList.toggle('is-guard', f.act === 'guard');
+    el.classList.toggle('is-wind', f.act === 'special' && f.at < m.start);
+    el.classList.toggle('is-special', f.act === 'special' && f.at >= m.start && f.at < m.start + m.active + 6);
+    el.classList.toggle('is-strike', f.act === 'strike' && f.at >= m.start && f.at < m.start + m.active + 4);
+    el.classList.toggle('is-stun', f.act === 'stun');
+    el.classList.toggle('is-air', f.y > 0 && f.act !== 'strike');
+    el.classList.toggle('is-ko', f.act === 'ko');
+  });
+}
+function hud(reset) {
+  document.querySelectorAll('.mo-hp').forEach((b, i) => {
+    const f = S.f[i], q = Math.max(0, f.hp) / f.max;
+    b.querySelector('.mo-hp__fill').style.transform = `scaleX(${q})`;
+    const ch = b.querySelector('.mo-hp__chunk');
+    if (reset || rm) { ch.style.transition = 'none'; ch.style.transform = `scaleX(${q})`; ch.offsetWidth; ch.style.transition = ''; }
+    else ch.style.transform = `scaleX(${q})`;
+    b.classList.toggle('is-low', q <= .3);
+    b.querySelector('.mo-hp__num').textContent = `${Math.max(0, f.hp)} / ${f.max}`;
+  });
+  const c = $('#clock');
+  if (mode === 'live') { const sec = Math.ceil((FIGHT.TIME - S.t) / 60); c.textContent = sec; c.parentNode.classList.toggle('is-low', sec <= 5); }
+  else { c.textContent = Math.min(round, 5); c.parentNode.classList.remove('is-low'); }
+}
+/* ---------------- hit effects and sound ---------------- */
+function events(ev) {
+  for (const e of ev) {
+    if (e.k === 'jump' || e.k === 'land') continue;
+    const f = S.f[e.i], k = stage.clientWidth / FIGHT.W, x = f.x * k, y = stage.clientHeight * .86 - f.y * k - stage.clientHeight * .22;
+    const cls = e.k === 'smash' ? 'is-special' : e.k === 'block' ? 'is-block' : '';
+    spark(x - f.dir * 20, y, cls);
+    num(x, y - 30, e.k === 'block' ? `−${e.n}` : `−${e.n}`, cls);
+    sound(e.k === 'smash' ? 'special' : e.k === 'block' ? 'clank' : e.k === 'parry' ? 'clank' : 'clash');
+    if (e.k === 'parry') num(S.f[1 - e.i].x * k, y - 70, 'Parry!', 'is-block');
+    if (!rm && (e.k === 'smash' || e.k === 'parry')) shake(e.k === 'smash' ? 9 : 5);
+  }
+}
+function spark(x, y, cls) {
+  if (rm) return;
+  const d = document.createElement('div'); d.className = `fl-spark ${cls}`; d.style.left = x + 'px'; d.style.top = y + 'px'; stage.append(d);
+  d.animate([{transform: 'scale(.3)', opacity: 1}, {transform: 'scale(1.3)', opacity: 0}], {duration: 260, easing: 'ease-out'}).finished.then(() => d.remove());
+}
+function num(x, y, t, cls) {
+  const d = document.createElement('div'); d.className = `fl-num ${cls}`; d.textContent = t; d.style.left = x + 'px'; d.style.top = y + 'px'; stage.append(d);
+  const a = rm ? d.animate([{opacity: 0}, {opacity: 1, offset: .15}, {opacity: 1, offset: .8}, {opacity: 0}], {duration: 900})
+    : d.animate([{opacity: 0, transform: 'translateY(8px) scale(.6)'}, {opacity: 1, transform: 'translateY(-10px) scale(1.15)', offset: .2}, {opacity: 1, transform: 'translateY(-30px)', offset: .75}, {opacity: 0, transform: 'translateY(-44px)'}], {duration: 900, easing: 'cubic-bezier(.2,.8,.2,1)'});
+  a.finished.then(() => d.remove());
+}
+function shake(px) { stage.animate([{transform: 'none'}, {transform: `translate(${-px}px,2px)`}, {transform: `translate(${px * .7}px,-2px)`}, {transform: `translate(${-px * .4}px,0)`}, {transform: 'none'}], {duration: 240, easing: 'linear'}); }
+function announce(words, done, cls) {
+  const sp = call.querySelector('span');
+  call.className = 'fl-call' + (cls ? ' ' + cls : '');
+  let i = 0;
+  const next = () => {
+    if (i >= words.length) { sp.style.opacity = 0; if (done) done(); return; }
+    sp.textContent = words[i]; const last = i === words.length - 1 && !done; i++;
+    const a = rm ? sp.animate([{opacity: 0}, {opacity: 1, offset: .2}, {opacity: 1, offset: .8}, {opacity: last ? 1 : 0}], {duration: 700, fill: 'forwards'})
+      : sp.animate([{opacity: 0, scale: 2}, {opacity: 1, scale: .95, offset: .3}, {opacity: 1, scale: 1, offset: .8}, {opacity: last ? 1 : 0, scale: last ? 1 : 1.2}], {duration: 700, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards'});
+    if (words[i - 1] === 'Fight!') sound('clash', 0);
+    a.finished.then(next);
+  };
+  next();
+}
+function finish() {
+  draw(); hud();
+  const won = S.over === 'capture won', A = army(pieces[0]), B = army(pieces[1]);
+  const pct = i => Math.round(100 * Math.max(0, S.f[i].hp) / S.f[i].max);
+  sound(S.end === 'ko' ? 'ko' : 'clank', 0);
+  if (!rm && S.end === 'ko') shake(10);
+  announce([S.end === 'ko' ? 'K.O.' : 'Time'], null, S.end === 'ko' ? 'is-ko' : 'is-time');
+  const r = $('#result');
+  r.textContent = S.end === 'time'
+    ? (won ? `Time. ${A} has more left (${pct(0)}% to ${pct(1)}%) and takes the square.` : `Time. ${B} holds the square (${pct(1)}% to ${pct(0)}%).`)
+    : (won ? `${A} wins the duel and takes the square.` : `${B} holds the square. The attacker falls.`);
+  setTimeout(() => { r.hidden = false; $('#cont').hidden = false; $('#picks').style.display = 'none'; }, rm ? 300 : 900);
+}
+$('#cont').onclick = () => { $('#picks').style.display = ''; setup(); };
+
+/* ---------------- input: keys, touch pads, practice dummy ---------------- */
+let held = [0, 0];
+const pad = [0, 0];
+const KEYS = {KeyA: [0, KEY.L], KeyD: [0, KEY.R], KeyW: [0, KEY.U], KeyS: [0, KEY.D], KeyF: [0, KEY.A], KeyG: [0, KEY.B],
+  ArrowLeft: [1, KEY.L], ArrowRight: [1, KEY.R], ArrowUp: [1, KEY.U], ArrowDown: [1, KEY.D], KeyK: [1, KEY.A], KeyL: [1, KEY.B]};
+addEventListener('keydown', e => { const k = KEYS[e.code]; if (!k || e.target.closest('select')) return; e.preventDefault(); held[k[0]] |= k[1]; });
+addEventListener('keyup', e => { const k = KEYS[e.code]; if (k) held[k[0]] &= ~k[1]; });
+addEventListener('blur', () => { held = [0, 0]; });
+function buildPad(el, side) {
+  const b = (label, bit, cls) => `<button class="fl-btn ${cls || ''}" data-bit="${bit}" aria-label="${label}">${label.length > 2 ? label : label}</button>`;
+  el.innerHTML = `<div class="fl-dpad">${'<span></span>'}${b('▲', KEY.U)}${'<span></span>'}${b('◀', KEY.L)}${b('▼', KEY.D)}${b('▶', KEY.R)}</div>
+    <div class="fl-acts">${b('Special', KEY.B, 'fl-btn--act fl-btn--sp')}${b('Strike', KEY.A, 'fl-btn--act')}</div>`;
+  el.querySelectorAll('[data-bit]').forEach(btn => {
+    const bit = +btn.dataset.bit;
+    const on = e => { e.preventDefault(); btn.setPointerCapture(e.pointerId); pad[side] |= bit; btn.classList.add('is-down'); };
+    const off = () => { pad[side] &= ~bit; btn.classList.remove('is-down'); };
+    btn.addEventListener('pointerdown', on); btn.addEventListener('pointerup', off); btn.addEventListener('pointercancel', off); btn.addEventListener('lostpointercapture', off);
+  });
+}
+document.querySelectorAll('.fl-pad').forEach(p => buildPad(p, +p.dataset.side));
+let dum = {hold: 0, until: 0};
+function dummy() {
+  const me = S.f[1], you = S.f[0], d = Math.abs(me.x - you.x);
+  if (S.t < dum.until) return dum.hold;
+  const r = Math.random();
+  let h = 0, len = 6;
+  const threat = (you.act === 'special' && you.at < FIGHT.special.start) || (you.act === 'strike' && you.at < FIGHT.strike.start);
+  if (threat && r < .5) { h = KEY.D; len = 26; }
+  else if (d > 230) h = you.x < me.x ? KEY.L : KEY.R;
+  else if (r < .08) h = KEY.A;
+  else if (r < .1) h = KEY.B;
+  else if (r < .13) { h = KEY.U | (you.x < me.x ? KEY.L : KEY.R); }
+  else if (r < .3) { h = KEY.D; len = 20; }
+  else if (r < .4) h = you.x < me.x ? KEY.R : KEY.L;
+  dum = {hold: h, until: S.t + len};
+  return h;
+}
+
+/* ---------------- online picks: same stage, approved table ---------------- */
+let round = 1, picks = [];
+$('#gest').innerHTML = G.map((g, i) => `<button class="mo-gesture${i === 2 ? ' mo-gesture--special' : ''}" data-g="${i}"><span class="mo-gesture__face"><svg class="mo-gesture__icon" viewBox="0 0 64 64" aria-hidden="true">${g.icon}</svg><span class="mo-gesture__name">${g.name}</span><span class="mo-gesture__rule">${g.rule}</span></span></button>`).join('');
+function showPick(i) {
+  $('#pickT').textContent = `${army(pieces[i])}, choose your move`;
+  $('#gest').hidden = false; $('#pass').hidden = true;
+}
+$('#gest').addEventListener('click', e => {
+  const b = e.target.closest('[data-g]'); if (!b || S.over) return;
+  picks.push(+b.dataset.g);
+  if (picks.length === 1) { $('#pickT').textContent = `Waiting for ${army(pieces[1])}`; $('#gest').hidden = true; $('#pass').hidden = false; $('#pass').textContent = `(mockup) play ${army(pieces[1])}'s pick`; }
+  else act(picks[0], picks[1]);
+});
+$('#pass').onclick = () => showPick(1);
+// Act a round out: fighters step in, the sim plays the two picks, then the table's numbers are applied.
+function act(a, b) {
+  $('#pickT').textContent = `Round ${round}: ${G[a].name} vs ${G[b].name}`; $('#gest').hidden = true; $('#pass').hidden = true;
+  const keep = S.f.map(f => f.hp), mid = 500;
+  S.f[0].x = mid - 70; S.f[1].x = mid + 70; S.f.forEach(f => { f.act = 'idle'; f.at = 0; f.y = 0; f.vy = 0; f.prev = 0; });
+  const inp = p => p === 1 ? KEY.D : p === 0 ? KEY.A : KEY.B;
+  let tick = 0;
+  const go = () => {
+    const ins = [inp(a), inp(b)].map((k, i) => ([a, b][i] === 1 || tick === 0) ? k : 0);
+    fightStep(S, ins); events(S.ev); draw(); tick++;
+    if (tick < 70 && !S.over) setTimeout(go, rm ? 0 : STEP);
+    else {
+      const hit = HIT[a][b];
+      S.f[0].hp = keep[0] - hit[0]; S.f[1].hp = keep[1] - hit[1];
+      S.f.forEach(f => { f.act = 'idle'; });
+      const ka = S.f[0].hp <= 0, kb = S.f[1].hp <= 0;
+      S.over = null;
+      if (ka || kb) { S.over = ka ? 'defended' : 'capture won'; S.end = 'ko'; }
+      else if (round >= 5) { S.end = 'time'; S.over = S.f[0].hp * S.f[1].max > S.f[1].hp * S.f[0].max ? 'capture won' : 'defended'; }
+      if (S.over) { S.f[S.over === 'defended' ? 0 : 1].act = 'ko'; finish(); return; }
+      round++; picks = []; hud(); draw();
+      S.f[0].x = 330; S.f[1].x = 670; S.f.forEach(f => { f.dir = f === S.f[0] ? 1 : -1; });
+      setTimeout(() => { draw(); showPick(0); }, rm ? 100 : 500);
+    }
+    hud();
+  };
+  go();
+}
+
+/* ---------------- sound: existing clash/clank, new special and ko ---------------- */
+let ac = null, nb = null;
+function ctx() {
+  if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); nb = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  if (ac.state === 'suspended') ac.resume();
+  return ac;
+}
+function tone(f, t0, dur, o = {}) {
+  const osc = ac.createOscillator(), g = ac.createGain(); osc.type = o.type || 'sine'; osc.frequency.setValueAtTime(f, t0);
+  if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t0 + dur);
+  g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime((o.gain || .3) * .42, t0 + (o.attack || .005)); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+  let out = g; if (o.lp) { const fl = ac.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = o.lp; g.connect(fl); out = fl; }
+  osc.connect(g); out.connect(ac.destination); osc.start(t0); osc.stop(t0 + dur + .05);
+}
+function noise(t0, dur, o = {}) {
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = nb; f.type = o.type || 'bandpass';
+  f.frequency.setValueAtTime(o.f || 1800, t0); f.Q.value = o.q || 1; if (o.to) f.frequency.exponentialRampToValueAtTime(o.to, t0 + dur);
+  g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime((o.gain || .3) * .42, t0 + (o.attack || .004)); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+  s.connect(f); f.connect(g); g.connect(ac.destination); s.start(t0); s.stop(t0 + dur + .05);
+}
+const SET = {
+  clash(t) { noise(t, .2, {f: 4000, q: 6, gain: .35}); tone(800, t, .25, {type: 'square', gain: .06, lp: 3000}); tone(110, t, .25, {gain: .4, to: 60}); },
+  clank(t) { tone(523, t, .5, {type: 'triangle', gain: .2}); tone(1569, t, .3, {gain: .06}); noise(t, .06, {f: 2000, gain: .2}); },
+  special(t) { noise(t, .14, {f: 600, to: 4000, q: 2, gain: .18, attack: .08}); tone(70, t + .06, .45, {gain: .6, to: 38}); noise(t + .06, .25, {type: 'lowpass', f: 1400, gain: .45}); tone(1200, t + .06, .18, {type: 'square', gain: .05, lp: 2600}); },
+  ko(t) { tone(55, t, 1.1, {gain: .5, to: 40}); [784, 587].forEach((f, i) => tone(f, t + .05 + i * .16, .7, {type: 'triangle', gain: .16})); noise(t, .5, {type: 'lowpass', f: 600, gain: .25}); }
+};
+function sound(name) { if (!soundOn || !SET[name]) return; try { const c = ctx(); SET[name](c.currentTime + .01); } catch {} }
+
+/* ---------------- mockup controls ---------------- */
+$('#mk').addEventListener('click', e => {
+  const m = e.target.dataset.mode; if (!m) return;
+  mode = m; for (const b of e.target.parentNode.children) b.classList.toggle('is-on', b.dataset.mode === m);
+  $('#picks').style.display = ''; setup();
+});
+$('#min').onclick = () => $('#mk').classList.toggle('is-min');
+$('#att').onchange = $('#def').onchange = setup;
+$('#cpu').onchange = e => { cpu = e.target.checked; };
+$('#touch').onchange = e => $('#fl').classList.toggle('fl-touch', e.target.checked);
+$('#rm').onchange = e => { rm = e.target.checked; setup(); };
+$('#snd').onchange = e => { soundOn = e.target.checked; };
+$('#again').onclick = () => { $('#picks').style.display = ''; setup(); };
+if (matchMedia('(pointer: coarse)').matches) { $('#touch').checked = true; $('#fl').classList.add('fl-touch'); }
+addEventListener('resize', draw);
+setup();
+// For a headless check: window.mock.sim(a, b) runs a full fight from scripted inputs.
+window.mock = {S: () => S, fightInit, fightStep, KEY, HIT};
+</script>
+</body>
+</html>

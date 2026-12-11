@@ -104,6 +104,7 @@ export function loadSession({settings = SETTINGS, decks}) {
   const ctx = vm.createContext({CM});
   vm.runInContext(read('game.js'), ctx, {filename: 'game.js'});
   vm.runInContext(read('app/core/session.js'), ctx, {filename: 'session.js'});
+  CM.session.duelMode('picks'); // parity with the server: local duels as secret picks (section 6.4 live mode is client-only)
   return {CM, S: CM.session, match: CM.match, events};
 }
 

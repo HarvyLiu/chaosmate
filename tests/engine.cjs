@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'), assert=require('node:assert/strict');
 const src=require('node:fs').readFileSync(require.resolve('../game.js'),'utf8');
-const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw}')();
+const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw}')();
 function board(extra){const s=start();s.rights='';s.b.fill('');Object.assign(s.b,{0:'k',63:'K'},extra);return s;}
 function move(s,i,j,card,p,outcome){assert.ok(legal(s,i,card).includes(j),`${card||'chess'}: ${i} → ${j}`);return resolveMove(s,i,j,p,card,outcome);}
 test('35 distinct cards',()=>assert.equal(Object.keys(cards).length,35));
@@ -50,11 +50,25 @@ test('3.4 a throne win under Treaty names the army',()=>{const s=play(start(),[.
 test('3.4 Crown Run is unchanged',()=>{const s=board({63:'',14:'K'});s.mode='race';assert.equal(ending(move(s,14,6)),'White wins · Crown Run');});
 test('3.5 laws are move sources for both sides, in legal and threat',()=>{let s=board({36:'P'});s.laws=['boots'];assert.ok(legal(s,36).includes(35)&&legal(s,36).includes(37));s=board({20:'p'});s.turn='Black';s.laws=['boots'];assert.ok(legal(s,20).includes(19));
  s=board({0:'',28:'k',36:'P'});assert.equal(threat(s,28,'Black'),false);s.laws=['ram'];assert.equal(threat(s,28,'Black'),true);});
-test('3.5 duelRound keeps today\'s rules',()=>{assert.deepEqual(STAMINA,{p:2,n:3,b:3,r:4,q:5});const f={h:[2,3]};
- assert.deepEqual(duelRound(f,1,0),{h:[2,2],outcome:null},'Guard beats Strike');assert.deepEqual(f.h,[2,3],'pure');
- assert.deepEqual(duelRound(f,0,1),{h:[1,3],outcome:null});assert.deepEqual(duelRound({h:[2,2]},2,1),{h:[2,1],outcome:null},'Feint beats Guard');
- assert.deepEqual(duelRound({h:[1,1]},2,2),{h:[0,0],outcome:'defended'},'double knockout: defender holds');
- assert.deepEqual(duelRound({h:[2,1]},0,2),{h:[2,0],outcome:'capture won'},'Strike beats Feint');});
+// ---- M3 stage 4 (docs/design/chaos-engine.md section 6): fighter picks ----
+test('6.2 health by piece; duelStart reads attacker and defender (en passant defender is a pawn)',()=>{assert.deepEqual(HEALTH,{p:7,n:9,b:9,r:12,q:15});assert.equal(DUEL_ROUNDS,5);
+ assert.deepEqual(duelStart(board({35:'N',26:'r'}),35,26),{h:[9,12],max:[9,12]});
+ const s=board({28:'P',27:'p'});s.ep=19;assert.deepEqual(duelStart(s,28,19),{h:[7,7],max:[7,7]});});
+test('6.3 every cell of the damage table; pure',()=>{const T=[[[2,2],[0,1],[4,2]],[[1,0],[0,0],[0,2]],[[2,4],[2,0],[4,4]]];
+ for(let a=0;a<3;a++)for(let b=0;b<3;b++){const f={h:[15,15],max:[15,15],round:1};const r=duelRound(f,a,b);assert.deepEqual(r.hit,T[a][b],a+' vs '+b);assert.deepEqual(r.h,[15-T[a][b][0],15-T[a][b][1]]);assert.equal(r.outcome,null);assert.equal(r.end,null);assert.deepEqual(f.h,[15,15],'pure');}});
+test('6.3 knockouts: attacker down is defended, double knockout is defended, defender down is won',()=>{
+ assert.deepEqual(duelRound({h:[2,9],max:[7,9],round:1},0,0),{h:[0,7],hit:[2,2],outcome:'defended',end:'ko'});
+ assert.deepEqual(duelRound({h:[4,4],max:[7,9],round:2},2,2),{h:[0,0],hit:[4,4],outcome:'defended',end:'ko'});
+ assert.deepEqual(duelRound({h:[3,4],max:[7,9],round:1},2,0),{h:[1,0],hit:[2,4],outcome:'capture won',end:'ko'});
+ assert.equal(duelRound({h:[3,4],max:[7,9],round:5},2,0).end,'ko','a knockout in round 5 is a knockout');});
+test('6.3 time after round 5: strictly higher share wins, an equal share is defended',()=>{
+ assert.deepEqual(duelRound({h:[7,9],max:[7,9],round:5},0,1),{h:[7,8],hit:[0,1],outcome:'capture won',end:'time'});
+ assert.deepEqual(duelRound({h:[7,9],max:[7,9],round:5},1,1),{h:[7,9],hit:[0,0],outcome:'defended',end:'time'},'7/7 = 9/9');
+ assert.deepEqual(duelRound({h:[9,12],max:[9,12],round:5},0,0),{h:[7,10],hit:[2,2],outcome:'defended',end:'time'},'7/9 < 10/12');assert.equal(duelRound({h:[12,9],max:[12,9],round:5},0,0).outcome,'capture won','10/12 > 7/9');
+ assert.equal(duelRound({h:[6,12],max:[9,12],round:5},1,1).outcome,'defended','6/9 < 12/12');
+ assert.equal(duelRound({h:[7,9],max:[7,9],round:4},1,1).end,null,'round 4 is not the cap');});
+test('6.5 a stored fight with no max reads max as h',()=>{assert.deepEqual(duelRound({h:[3,4],round:5},1,1),{h:[3,4],hit:[0,0],outcome:'defended',end:'time'});
+ assert.equal(duelRound({h:[4,3],round:5},0,1).outcome,'capture won','4/4 > 2/3');});
 test('3.5 applyEffects: an empty list changes nothing; unknown kinds throw',()=>{const m={hands:{White:['boots'],Black:[]},decks:{White:[],Black:[]},used:{White:[],Black:[]}};applyEffects(m,'White',[],Math.random);assert.deepEqual(m.hands.White,['boots']);assert.throws(()=>applyEffects(m,'White',[{kind:'nope'}],Math.random));});
 // ---- M3 stage 2: Cards A (docs/design/chaos-engine.md section 4) ----
 const seatState=()=>({hands:{White:[],Black:[]},decks:{White:[],Black:[]},used:{White:[],Black:[]},fresh:{White:false,Black:false},s:start()});

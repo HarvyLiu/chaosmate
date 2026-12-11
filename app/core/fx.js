@@ -342,19 +342,22 @@
   on('world', d => { if (!d || !cards[d.id]) return; note('world'); sound('world'); later(world, d.opening ? 0 : (reduced() ? 0 : LAND)); });
   // Online there is no curtain: the die is a toast, so it sounds here. Pass & Play sounds in the curtain's tumble.
   on('draw', d => { if (d && d.roll && CM.match.seat) cue(d.roll.woke ? 'wake' : 'roll'); });
+  // Duel sounds come from the fight screen at each impact (cue 'fight-*'); the result itself is only noted here.
   on('duel', d => {
     if (!d || restoring) return;
-    if (d.stage === 'round') { note('duel'); sound('clash'); }
-    else if (d.stage === 'done') { note('duel'); sound(d.outcome === 'defended' ? 'clank' : 'clash'); }
+    if (d.stage === 'round' || d.stage === 'done') note('duel');
   });
   on('over', () => { if (!restoring) queueMicrotask(() => safe(onOver)); });
   CM.bus.on('cover', d => { if (d && d.covered) clear(); });
   CM.bus.on('quit', clear);
+  // The fight screen (moments.js duel) cues each impact; the jolt on a duel result stays with the move.
+  const FIGHT_SOUND = {'fight-start': 'clash', 'fight-hit': 'clash', 'fight-block': 'clank', 'fight-special': 'special', 'fight-ko': 'ko', 'fight-time': 'clank'};
   // A named moment from another screen (the curtain's die tumble): sound plus a small visual.
   function cue(name) {
     if (!enabled()) return;
     note(name);
     if (name === 'roll') sound('roll');
+    else if (FIGHT_SOUND[name]) sound(FIGHT_SOUND[name]);
     else if (name === 'wake') { sound('roll'); sound('wake', 0, 740); later(() => objGlow(.7), reduced() ? 0 : 740); }
   }
   CM.fx = {

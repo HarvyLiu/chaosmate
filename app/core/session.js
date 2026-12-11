@@ -12,8 +12,11 @@
 // Table rules (docs/design/table-rules.md): Chaos starts with its world in force (Random drawn here) and emits
 // 'world' {id, opening: true} right after 'start'; Unhinged starts the engine with table 'unhinged'.
 // After 'move' the table calls CM.session.settle().
-// Duels: duelChoose(n, seat) — n is 0 Strike, 1 Guard, 2 Feint; seat must be the current
-// chooser (CM.match.fight.chooser, also `seat` in the 'duel' event) or the call returns false.
+// Duels (docs/design/chaos-engine.md section 6): health by piece (engine duelStart). Online, and locally in
+// 'picks' mode (duelMode('picks'), the test pages), duelChoose(n, seat) — n is 0 Strike, 1 Guard, 2 Special; seat must
+// be the current chooser (CM.match.fight.chooser, also `seat` in the 'duel' event) or the call returns false.
+// Locally the default mode is 'live': the duel event carries live: true, the screen runs the real-time fighter and
+// reports with duelEnd(outcome, h); outcome is 'capture won' or 'defended', h the final [attacker, defender] health.
 // Events of a match stop as soon as start() or quit() replaces it, even mid-dispatch.
 (function () {
   const SEATS = ['White', 'Black'];
@@ -27,7 +30,7 @@
     fight: null, promotion: null, placing: null, format: null, preset: null, clock: null, moveSec: null, deckSize: null
   });
   const M = CM.match = blank();
-  let random = Math.random, now = () => performance.now(), last = null;
+  let random = Math.random, now = () => performance.now(), last = null, duelLive = true;
   let dispatching = false, settleQueued = false, generation = 0, timedOut = false;
   // Online mode (docs/design/online.md section 6): `link` is null in Pass & Play. Online, the server is
   // the authority: intents go out through link.send, state comes back through receive(msg).
@@ -230,8 +233,7 @@
       M.fight = {
         from, to, promo: promo || null, place: at == null ? null : at, card: card || null, army, attacker,
         defender: controller(M.s, enemy(army)), chooser: attacker, round: 1,
-        h: [STAMINA[M.s.b[from].toLowerCase()], STAMINA[(M.s.b[to] || 'p').toLowerCase()]],
-        choices: [], last: null
+        ...duelStart(M.s, from, to), choices: [], last: null, hit: null, end: null, live: duelLive
       };
       emit('duel', duelDetail('choose'));
       return;
@@ -241,13 +243,14 @@
   function duelDetail(stage, extra) {
     const f = M.fight;
     return {stage, seat: f.chooser, attacker: f.attacker, defender: f.defender, army: f.army,
-      from: f.from, to: f.to, h: f.h.slice(), round: f.round, last: f.last && f.last.slice(), ...extra};
+      from: f.from, to: f.to, h: f.h.slice(), max: (f.max || f.h).slice(), round: f.round, last: f.last && f.last.slice(),
+      hit: f.hit ? f.hit.slice() : null, end: f.end || null, ...(f.live ? {live: true} : {}), ...extra};
   }
-  // Round rules live in the engine (duelRound): Guard beats Strike, Feint beats Guard, Strike beats Feint;
-  // a tie drains both and the defender holds a double knockout.
+  // Round rules live in the engine (duelRound, section 6.3): Strike beats Guard, Guard beats Special, Special beats
+  // Strike; a double knockout is defended; after DUEL_ROUNDS the higher share of health wins, ties defended.
   function duelChoose(n, seat) {
     if (link) return onlineDuel(n, seat);
-    if (M.phase !== 'duel' || ![0, 1, 2].includes(n) || !M.fight || seat !== M.fight.chooser) return false;
+    if (M.phase !== 'duel' || ![0, 1, 2].includes(n) || !M.fight || M.fight.live || seat !== M.fight.chooser) return false;
     const f = M.fight;
     f.choices.push(n);
     if (f.choices.length === 1) {
@@ -256,20 +259,33 @@
       return true;
     }
     const [a, b] = f.choices, round = duelRound(f, a, b);
-    f.h = round.h; f.choices = []; f.last = [a, b];
-    if (round.outcome) {
-      const outcome = round.outcome;
-      const detail = duelDetail('done', {outcome, seat: null});
-      M.fight = null;
-      const g = generation;
-      emit('duel', detail);
-      if (g === generation) commit(f.from, f.to, f.promo || undefined, outcome, f.place == null ? undefined : f.place);
-      return true;
-    }
+    f.h = round.h; f.choices = []; f.last = [a, b]; f.hit = round.hit; f.end = round.end;
+    if (round.outcome) return finishDuel(round.outcome);
     f.round++; f.chooser = f.attacker;
     emit('duel', duelDetail('round'));
     return true;
   }
+  // The local real-time fight (section 6.4) reports its result; only a live local duel accepts it.
+  function duelEnd(outcome, h, end) {
+    if (link || M.phase !== 'duel' || !M.fight || !M.fight.live) return false;
+    if (outcome !== 'capture won' && outcome !== 'defended') return false;
+    const okH = Array.isArray(h) && h.length === 2 && h.every(Number.isInteger);
+    if (h !== undefined && !okH) return false;
+    const f = M.fight;
+    if (okH) f.h = h.slice();
+    f.end = end === 'time' ? 'time' : 'ko';
+    return finishDuel(outcome);
+  }
+  function finishDuel(outcome) {
+    const f = M.fight, detail = duelDetail('done', {outcome, seat: null});
+    M.fight = null;
+    const g = generation;
+    emit('duel', detail);
+    if (g === generation) commit(f.from, f.to, f.promo || undefined, outcome, f.place == null ? undefined : f.place);
+    return true;
+  }
+  // 'live' (default) or 'picks' for local duels; online is always picks. Takes effect at the next duel.
+  function duelMode(mode) { if (mode === 'live' || mode === 'picks') duelLive = mode === 'live'; return duelLive ? 'live' : 'picks'; }
 
   function commit(from, to, promo, outcome, at) {
     const s0 = M.s, army = s0.turn, seat = activeSeat(), card = armed() || null, piece = s0.b[from];
@@ -514,7 +530,7 @@
   }
 
   CM.session = {
-    start: begin, select, arm, promote, place, reveal, duelChoose, resign, tick, quit, settle,
+    start: begin, select, arm, promote, place, reveal, duelChoose, duelEnd, duelMode, resign, tick, quit, settle,
     activeSeat, armyOf, playable, targets: moveTargets, movable, armed,
     attach, detach, receive, fromView
   };

@@ -57,7 +57,8 @@ const exposeStart = () => {
 const exposeStop = () => { window.__expo.on = false; const {frames, exposed, first} = window.__expo; return {frames, exposed, first}; };
 const tap = async (page, sel) => { await page.wait(320); await page.click(sel); };
 // 1.e4 e5 through real handoffs (each seat draws a card), then a contested d4xe5 under Trial by Combat.
-async function duelSetup(page, seed) {
+async function duelSetup(page, seed, mode = 'picks') {
+  await page.eval(m => CM.session.duelMode(m), mode);
   await restart(page, seed);
   await play(page, 52, 36); await reveal(page);
   await play(page, 12, 28); await reveal(page);
@@ -198,7 +199,7 @@ async function suite(page, tag, o) {
   ok(await page.eval('CM.match.fight.chooser === "Black" && !document.querySelector(".mo-view--pass").hidden && document.querySelector(".mo-view--choose").hidden'), 'sealed: pass screen shown');
   await page.click('.mo-view--pass .btn--primary'); // same-spot double tap within 300 ms
   ok(await page.eval('!document.querySelector(".mo-view--pass").hidden'), 'tap within 300 ms of a view change is ignored');
-  const sealed = await page.eval(() => ({picks: [...document.querySelectorAll('.mo-pick')].map(p => p.textContent).join(''), pressed: document.querySelectorAll('#dialog [aria-pressed="true"], #dialog .is-picked').length, focusG: !!document.activeElement.closest('.mo-gesture'), text: document.querySelector('.mo-view--pass').textContent + document.querySelector('.mo-arena').textContent}));
+  const sealed = await page.eval(() => ({picks: [...document.querySelectorAll('.mo-pick')].map(p => p.textContent).join(''), pressed: document.querySelectorAll('#dialog [aria-pressed="true"], #dialog .is-picked').length, focusG: !!document.activeElement.closest('.mo-gesture'), text: document.querySelector('.mo-view--pass').textContent + document.querySelector('.fl-stage').textContent}));
   ok(sealed.picks === '' && sealed.pressed === 0 && !sealed.focusG && !/Strike/.test(sealed.text), 'sealed screen exposes nothing: ' + JSON.stringify(sealed));
   ok(await chooseView() === before, 'choice view carries no trace of the first pick');
   ok(/Choice sealed/.test(sealed.text) && /Pass to Black/.test(sealed.text), 'sealed copy');
@@ -211,16 +212,17 @@ async function suite(page, tag, o) {
   await page.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13});
   ok(await page.eval('CM.match.fight && CM.match.fight.chooser === "Black" && !document.querySelector(".mo-view--choose").hidden'), 'held Enter (repeat) does not pick for the defender');
   ok(await page.eval('/Black, choose/.test(document.querySelector(".mo-view--choose").textContent)') && await chooseView() === before, 'Black chooses on a clean view');
-  await page.click('.mo-gesture[data-g="1"]');
-  await page.wait(o.reduced ? 100 : 800);
-  const round = await page.eval(() => ({picks: [...document.querySelectorAll('.mo-pick')].map(p => p.textContent), lostA: document.querySelectorAll('.mo-fighter--a .mo-pip.is-lost').length, line: document.querySelector('.mo-result__line').textContent}));
-  ok(round.picks.join() === 'Strike,Guard' && round.lostA === 1 && /Guard beats Strike/.test(round.line), 'round reveal: ' + JSON.stringify(round));
+  await page.click('.mo-gesture[data-g="2"]');
+  await page.waitFor('!document.querySelector(".mo-view--result").hidden', 4000);
+  const round = await page.eval(() => ({picks: [...document.querySelectorAll('.mo-pick')].map(p => p.textContent), hp: [...document.querySelectorAll('.mo-hp__num')].map(n => n.textContent), line: document.querySelector('.mo-result__line').textContent}));
+  ok(round.picks.join() === 'Strike,Special' && round.hp.join() === '3 / 7,5 / 7' && /Special beats Strike/.test(round.line), 'round acted out, bars from the event: ' + JSON.stringify(round));
   await shot('duel-round');
   await tap(page, '.mo-view--result .btn--primary');
   await tap(page, '.mo-gesture[data-g="0"]');
   await tap(page, '.mo-view--pass .btn--primary');
-  await tap(page, '.mo-gesture[data-g="1"]');
-  ok(await page.eval('/holds/.test(document.querySelector(".mo-result__line").textContent)'), 'duel result shown');
+  await tap(page, '.mo-gesture[data-g="2"]');
+  await page.waitFor('!document.querySelector(".mo-view--result").hidden && /holds/.test(document.querySelector(".mo-result__line").textContent)', 4000);
+  ok(true, 'duel result shown');
   const early = await page.eval('({phase: CM.match.phase, disabled: document.querySelector(".mo-view--result .btn--primary").disabled, text: document.querySelector(".mo-view--result .btn--primary").textContent})');
   if (early.phase === 'resolving') {
     ok(early.disabled && early.text === 'Resolving\u2026', 'Continue disabled while the move settles: ' + JSON.stringify(early));
@@ -242,6 +244,38 @@ async function suite(page, tag, o) {
   ok(covers.join() === 'duel:true,duel:false,curtain:true,curtain:false', 'cover events in order: ' + covers.join());
   ok(await page.eval('CM.match.scores.Black === 1'), 'defended duel credited');
   ok(await boardHit(), 'board receives input after the duel');
+
+  // ---- live fight (Pass & Play, section 6.4): hints for both seats, keys move the attacker, Escape pauses in the layer,
+  // the end goes through duelEnd and Continue swaps to the curtain.
+  await duelSetup(page, undefined, 'live');
+  await play(page, 35, 28);
+  await page.waitFor(dialogOpen('mo-duel'), 2000);
+  const lv = await page.eval(() => ({live: !!document.querySelector('.mo-duel__content.is-live'), keys: [...document.querySelectorAll('.fl-keys')].map(k => k.textContent), badge: document.querySelector('.mo-hud__badge').textContent, gestures: !document.querySelector('.mo-view--choose') || document.querySelector('.mo-view--choose').hidden}));
+  ok(lv.live && lv.keys.length === 2 && /strike/.test(lv.keys[0]) && /special/.test(lv.keys[1]) && lv.badge === '30sec' && lv.gestures, 'live fight: both key legends, 30 s badge, no pick buttons: ' + JSON.stringify(lv));
+  await page.wait(o.reduced ? 1400 : 1600);
+  const x0 = await page.eval('document.querySelector(".fl-f--a").style.transform');
+  await page.eval('dispatchEvent(new KeyboardEvent("keydown", {code: "KeyD", key: "d"})); true');
+  await page.wait(400);
+  await page.eval('dispatchEvent(new KeyboardEvent("keyup", {code: "KeyD", key: "d"})); true');
+  const x1 = await page.eval('document.querySelector(".fl-f--a").style.transform');
+  ok(x0 !== x1 && /scaleX\(1\)/.test(x1), 'D walks the attacker and it faces the defender: ' + x0 + ' -> ' + x1);
+  await page.key('Escape');
+  const paused = await page.eval('({btn: document.querySelector(".fl-pause").textContent, open: document.getElementById("dialog").classList.contains("mo-duel"), call: document.querySelector(".fl-call").textContent})');
+  ok(paused.btn === 'Resume' && paused.open && paused.call === 'Paused', 'Escape pauses inside the fight: ' + JSON.stringify(paused));
+  const held = await page.eval('document.querySelector(".fl-f--a").style.transform');
+  await page.eval('dispatchEvent(new KeyboardEvent("keydown", {code: "KeyD", key: "d"})); true'); await page.wait(300);
+  await page.eval('dispatchEvent(new KeyboardEvent("keyup", {code: "KeyD", key: "d"})); true');
+  ok(await page.eval('document.querySelector(".fl-f--a").style.transform') === held, 'paused: keys do nothing');
+  await page.key('Escape');
+  ok(await page.eval('document.querySelector(".fl-pause").textContent === "Pause"'), 'Escape resumes');
+  ok(await page.eval(() => CM.session.duelEnd('capture won', [7, 0], 'ko')), 'fight screen end reported through duelEnd');
+  await page.waitFor('!document.querySelector(".mo-view--result").hidden && /takes/.test(document.querySelector(".mo-result__line").textContent)', 2000);
+  await page.waitFor('CM.match.phase === "handoff" && !document.querySelector(".mo-view--result .btn--primary").disabled', 3000);
+  await tap(page, '.mo-view--result .btn--primary');
+  await page.waitFor(curtainOpen, 2000);
+  ok(await page.eval('CM.match.scores.White === 1 && !document.querySelector(".fl-stage")'), 'live duel credited; fight layer gone');
+  await reveal(page);
+  await page.eval(() => CM.session.duelMode('live'));
 
   // ---- promotion strip
   await restart(page, null, 'const s = CM.match.s; s.b[14] = "P"; s.b[6] = "";');
@@ -315,7 +349,7 @@ async function suite(page, tag, o) {
   await page.waitFor('!document.getElementById("dialog").open', 2000);
   await page.eval('CM.moments.howToPlay(); true');
   await page.waitFor(dialogOpen('mo-howto-dialog'), 2000);
-  ok(await page.eval('document.querySelectorAll("#dialog .mo-howto__step").length === 3'), 'how to play has three sections');
+  ok(await page.eval('document.querySelectorAll("#dialog .mo-howto__step").length === 4'), 'how to play has four sections (Trial by Combat added)');
   await page.wait(400);
   if (tag === '1440x900' || tag === '390x844') await shot('howto');
   await page.key('Escape');

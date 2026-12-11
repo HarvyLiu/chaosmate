@@ -1,6 +1,6 @@
 # M3 chaos engine: design (stage 0, 2026-12-11)
 
-Status: the user made decisions D1-D8 and approved the stage plan on 2026-12-11. Rules in sections 3 and 4 are final. Sections 6 and 7 hold the agreed direction and draft numbers. Each of those stages starts by finishing its section and getting the user's OK before any code.
+Status: the user made decisions D1-D8 and approved the stage plan on 2026-12-11. Rules in sections 3 and 4 are final. Section 6 is final (stage 4). Section 7 holds the agreed direction. Each of those stages starts by finishing its section and getting the user's OK before any code.
 
 Sources: Playtest 1 future improvements and Playtest 2 fixes in `docs/status.md`. Design items 6, 7 and 9 come from `docs/review/playtest-2.md`. The untracked ideas file `docs/ideas/chaos.md` was written by another session. The parts used here are restated in this document, so this file stands on its own.
 
@@ -144,16 +144,113 @@ Pandemonium rules:
 - **Reduced motion:** fades only, and no screen-wide pulses. Sound follows its own setting.
 - **Checks:** Long Animation Frame worst under 50 ms in the table audit during the largest effect. FX are off in audits unless the audit tests them.
 
-## 6. Stage 4 fighter Trial by Combat (direction; numbers finalized at stage start)
-- **Health:** piece value times a factor (draft: pawn 1, knight/bishop 3, rook 5, queen 9; times 2).
-- **Each round** both seats secretly pick Strike, Guard or Special. The attacker picks first, sealed, as today.
-  - Strike deals the striker's value in damage.
-  - Guard takes half damage and beats Special.
-  - Special deals double but is punished by Guard: the Special user takes the guard's value.
-- **End:** a piece at 0 health loses. The loser is removed, so the attacker can die, and the same `defended` / `capture won` outcomes apply. A round cap (draft 5) ends it with the higher remaining fraction winning, and ties go to the defender.
-- **Rules live in `game.js`** (`duelRound`, from stage 1). The server keeps picks hidden until both are in, as today. Protocol picks stay `0/1/2`.
-- **Fight screen:** its own moment over the table, with the two chessmen, health bars, pick buttons, and the stage's main FX and SFX moments. A mockup is approved first.
-- **D6 still holds:** no duel if losing would expose the king.
+## 6. Stage 4 fighter Trial by Combat (final rules, 2026-12-12; playable mockup `docs/review/fighter-live-mockup.html`)
+
+### 6.1 Decisions
+| # | Question | Decision |
+|---|---|---|
+| F1 | Numbers | **Flat hits** (user). Health by piece, and every piece hits the same. The draft (health = value x 2, hits = value) made almost every mismatched fight a sure result: pawn into knight 0%, knight into pawn 100%. |
+| F2 | Shape | **Pass & Play is a real-time fighter; online keeps secret picks** (user, 2026-12-12). Both use the same stage, HUD, health and three verbs. Real-time online would need lockstep input relay with 50-150 ms of delay and many messages per duel on Workers Free. |
+
+Decisions I made:
+- The three picks keep the protocol numbers 0/1/2 (Feint is renamed Special, same index).
+- The round cap is 5. The event carries each round's damage, so the screen never re-derives rules.
+- The real-time fight uses the same matchups as the picks, so the rules are learned once. Its sim reproduces the pick table exactly when both sides commit at close range; the mockup's Node check covers all 9 pairings.
+- The real-time sim lives in its own client file, not in `game.js`: the server never runs it, and the engine hash stays about the rules it shares.
+
+### 6.2 Health (both modes)
+`HEALTH = {p: 7, n: 9, b: 9, r: 12, q: 15}`. Kings never fight (unchanged). An en passant defender is a pawn. `fight.h` holds `[attacker, defender]` health and `fight.max` their starting health.
+
+### 6.3 Online: a round of picks
+Both seats pick in secret: **Strike** (0), **Guard** (1) or **Special** (2). The attacker picks first, and the pick stays sealed until both are in, as today. Damage is listed as (to attacker, to defender):
+
+| Attacker \ Defender | Strike | Guard | Special |
+|---|---|---|---|
+| **Strike** | 2, 2 | 0, 1 | 4, 2 |
+| **Guard** | 1, 0 | 0, 0 | 0, 2 |
+| **Special** | 2, 4 | 2, 0 | 4, 4 |
+
+- Strike beats Guard: the guard takes 1 chip.
+- Guard beats Special: the Special user takes 2 and the guard takes nothing.
+- Special beats Strike: 4 against 2.
+- Mirror picks trade: 2 each for Strike, 4 each for Special, nothing for Guard.
+
+After each round, in order:
+1. If the attacker is at 0 or below: **defended**. A double knockout counts as defended, as today.
+2. If the defender is at 0 or below: **capture won**.
+3. After round 5 (`DUEL_ROUNDS = 5`): "Time". The attacker wins only with a strictly higher share of health left (`h0 * max1 > h1 * max0`, integers); an equal share is **defended**.
+
+Best-play odds for the attacker (a solver over every state, 5-round cap; rows attack, columns defend):
+
+| | pawn | knight/bishop | rook | queen |
+|---|---|---|---|---|
+| pawn | 0.33 | 0.16 | 0.06 | 0.00 |
+| knight/bishop | 0.62 | 0.37 | 0.22 | 0.07 |
+| rook | 0.86 | 0.68 | 0.40 | 0.28 |
+| queen | 0.97 | 0.87 | 0.66 | 0.41 |
+
+Today's stamina duel gives 0.40 / 0.42 / 0.43 / 0.44 on the diagonal and 0.03 for pawn into queen, so the feel stays and the defender's edge grows slightly.
+
+### 6.4 Pass & Play: the real-time fight
+- **Sim:** a pure, integer, fixed-step sim at 60 ticks a second: `fightInit(maxA, maxB)` and `fightStep(state, [inputA, inputB])`. Inputs are bitmasks: left, right, jump, guard, strike, special. It is deterministic: the same inputs give the same fight.
+- **Stage:** 1000 units wide. Fighters start at 330 and 670 and can never overlap. A jump lasts about 0.6 s. Guard only works on the ground, and a guarding fighter can't move. Strike also works in the air.
+- **Moves (ticks of wind-up / active / recovery):**
+
+| Move | Ticks | Reach | Hit | Into Guard |
+|---|---|---|---|---|
+| Strike | 6 / 4 / 12 | 110 | 2, stun 16, knockback | 1 chip |
+| Special | 22 / 10 / 26, lunges forward | 120 | 4, stun 24, big knockback | parried: the Special user takes 2 and is stunned 44 |
+
+  A Special shrugs off Strikes during its wind-up and active ticks (armour: the damage lands, the Special goes on). Two hits on the same tick both land. Each hit freezes play for 5 ticks.
+- **End:** a 30 s timer. At 0 health: K.O. A double K.O. is defended. When time runs out, the same share rule as the picks applies, and a tie goes to the defender.
+- **Facing (user, 2026-12-12):** each piece always faces its opponent, turning as soon as it is on the ground and free (walking back is a backstep). The chessman art faces left, so the screen flips it to match the sim's `dir`.
+- **Hints (user, 2026-12-12):** the key legends (or touch pads) stay on screen for the whole fight, and the picks keep their "beats ..." lines and the one-line damage hint.
+- **Controls:** keys for the attacker (left of the stage): A/D move, W jump, S guard, F strike, G special. For the defender (right): arrows move, jump and guard, K strike, L special. On coarse pointers, each player gets a pad in their own corner: a d-pad plus round Strike and Special buttons, multi-touch.
+- **Flow:** "Ready / Fight!" (about 1.4 s), then the fight. Escape or the match menu pauses it, and the sim also stops while the page is hidden. At the end comes the K.O. or Time call, the result line, and Continue. Then the move commits with the outcome, exactly as a duel does today.
+- **Session:** `CM.session` gets `duelEnd(outcome)` for local fights. It is accepted only in the `duel` phase of a local match, and the outcome must be `'capture won'` or `'defended'`. The final health also goes into the `duel` 'done' event. `duelChoose` stays for online and for the test pages.
+- **No handoff during the fight:** both players share the screen and nothing is secret. The opaque layer still covers the table and hands, and the curtain follows as today.
+- **Reduced motion:** gameplay movement stays (it is the game). There is no screen shake, no hit sparks and no pose tilts; damage numbers and calls only fade.
+
+### 6.5 Engine (`game.js`, shared by session.js and server/src/match.js)
+- `HEALTH` and `DUEL_ROUNDS` replace `STAMINA`.
+- `duelStart(s, i, j)` returns `{h, max}` for the attacker on `i` and the defender on `j`.
+- `duelRound(fight, a, b)` stays pure and returns `{h, hit: [toAttacker, toDefender], outcome, end}`.
+  - `outcome` is `null`, `'capture won'` or `'defended'`; `end` is `null`, `'ko'` or `'time'`.
+  - It reads `fight.h`, `fight.max` and `fight.round`. A stored fight with no `max` (a room mid-duel during the deploy) reads `max` as `h`.
+- The `duel` event detail and the seat view add `max`, `hit` and `end`. These are public: both picks are shown once both are in. Nothing else in the protocol changes. A Standard flag-fall still picks at random.
+- D6 still holds: `duelOpens` is unchanged, so no duel opens if losing it would expose the king.
+
+### 6.6 The screen (moments.js; both modes)
+- **Layout (both modes):** a full-screen felt layer, as today. It has three parts:
+  - A fighting-game HUD: two slanted health bars with names and numbers, mirrored toward a gold badge. The badge shows seconds left in the live fight and "n of 5" for picks.
+  - A side-view stage with the two chessmen on a checkered floor.
+  - A bottom strip: the key legends or touch pads (live), or the pick buttons with the waiting and pass views (picks).
+- **Health bars:** lost health first shows as a pale chunk that drains after a beat. Under reduced motion the bar just steps.
+- **Poses:** guard (leans back behind a shield), wind-up and Special (chaos-red glow and lunge), Strike (a cream arc), stun, air, K.O. (falls over).
+- **Hits:** spark, floating damage number ("-4" in chaos red for a Special), "Parry!", and stage shake on Specials, parries and the K.O.
+- **Picks mode (online; user, 2026-12-12: the new mockup for both modes):** the same stage and HUD act each round out with the sim from close range, then show the table's numbers (the badge reads "n of 5"). Picks never reach the DOM before both are in. The online waiting views and the local "Pass to ..." view stay as today; online never uses the pass view, and local picks exist only for the test pages.
+- **Sound** (`CM.sound`, synthesized):
+  - `clash` for a Strike hit and for "Fight!"
+  - `clank` for a block or a parry
+  - a new `special` (a whoosh into a low thump)
+  - a new `ko` (a low boom and two falling bell strikes)
+- **FX:** the existing duel jolt on the final result.
+- **How to play:** the duel step is rewritten (Pass & Play controls, and picks online).
+
+### 6.7 Tests (engine first)
+- **Engine:** every cell of the damage table, health per piece (an en passant defender is a pawn), knockout order (a double KO is defended), the cap with a higher, lower and equal share, and a stored fight with `max` missing.
+- **Fighter sim (Node):**
+  - All 9 pick pairings from close range give the table.
+  - Strike into Guard chips 1, and a Special into Guard is parried.
+  - Armour holds.
+  - Bodies never overlap, and fighters stay on the stage.
+  - A double K.O. is defended, and time-out follows the share rule.
+  - The same inputs give the same result.
+- **`duelOpens` and D6:** unchanged (existing tests).
+- **Session and server:** they reach the same result for the same picks (parity). Picks stay hidden until both are in (view tests). A Standard flag-fall pick still resolves. `duelEnd` is refused outside a local duel or with a bad outcome.
+- **Screen audits:**
+  - Moments: the live fight driven by scripted inputs to a K.O. and to Time, the picks view, reduced motion, and the table hidden under the layer.
+  - FX: worst main-thread frame under 50 ms during a live Special K.O.
 
 ## 7. Stage 5 statuses (direction; each card's rules finalized at stage start)
 - **Data:** `s.status = [{kind, at, owner, plies}]`. `at` is a square. `advance` moves a piece's statuses with it and clears them on capture. `plies` counts down in `resolveMove`.

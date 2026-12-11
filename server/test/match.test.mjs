@@ -195,7 +195,7 @@ test('duel: sequencing, sealed picks, clocks per chooser with no allowance', () 
   expectError(go(room, 'Black', {t: 'duel', v: room.v, pick: 0}, T0 + 3100), 'Black', 'not_your_turn', room);
   expectError(go(room, 'White', mv(room, 51, 43), T0 + 3100), 'White', 'not_your_turn', room);
   expectError(go(room, 'White', {t: 'duel', v: room.v - 1, pick: 0}, T0 + 3100), 'White', 'stale', room);
-  r = go(room, 'White', {t: 'duel', v: room.v, pick: 1}, T0 + 4000);
+  r = go(room, 'White', {t: 'duel', v: room.v, pick: 2}, T0 + 4000); // Special into Strike: 2 to the attacker, 4 to the defender
   room = r.room;
   assert.equal(room.m.running, 'Black'); assert.equal(room.m.since, T0 + 4000);
   assert.equal(room.m.clocks.White, w0 - (4000 - 2260));
@@ -206,13 +206,14 @@ test('duel: sequencing, sealed picks, clocks per chooser with no allowance', () 
   r = go(room, 'Black', {t: 'duel', v: room.v, pick: 0}, T0 + 6000);
   room = r.room;
   assert.equal(eventsOf(r.out)[0].detail.stage, 'round');
+  assert.deepStrictEqual([eventsOf(r.out)[0].detail.h, eventsOf(r.out)[0].detail.max, eventsOf(r.out)[0].detail.hit], [[5, 3], [7, 7], [2, 4]]);
   assert.equal(room.m.running, 'White'); assert.equal(room.m.fight.round, 2);
-  room = go(room, 'White', {t: 'duel', v: room.v, pick: 1}, T0 + 7000).room;
+  room = go(room, 'White', {t: 'duel', v: room.v, pick: 2}, T0 + 7000).room;
   const b = room.m.clocks.Black;
   r = go(room, 'Black', {t: 'duel', v: room.v, pick: 0}, T0 + 9000);
   room = r.room;
   assert.deepStrictEqual(eventsOf(r.out).map(e => e.name), ['duel', 'move', 'draw']);
-  assert.equal(eventsOf(r.out)[0].detail.outcome, 'capture won');
+  assert.equal(eventsOf(r.out)[0].detail.outcome, 'capture won'); assert.equal(eventsOf(r.out)[0].detail.end, 'ko');
   assert.equal(room.m.clocks.Black, b - 2000, 'defender charged for its pick');
   assert.equal(room.m.phase, 'play'); assert.equal(room.m.running, 'Black'); assert.equal(room.m.since, T0 + 9000 + 260);
   assert.equal(room.m.s.b[27], 'P'); assert.equal(room.v, v0 + 5);

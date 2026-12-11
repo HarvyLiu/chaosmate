@@ -197,44 +197,122 @@
 #overlay.mo-layer > .mo-banner.is-static, .mo-banner.is-static .mo-banner__band { pointer-events: none; cursor: default; }
 .mo-banner.is-static .mo-banner__close { pointer-events: auto; }
 
-/* ------------------------------------------------------------ duel */
+/* ------------------------------------------------------------ duel: the fight screen (chaos-engine.md 6.6) */
 .cm-dialog.mo-duel {
   --mo-lattice: rgba(224, 90, 74, .06);
-  place-items: center;
+  place-items: stretch;
+  padding: max(var(--space-4), env(safe-area-inset-top)) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom));
   transform: none;
   transition: opacity var(--dur-screen) var(--ease-inplace);
 }
 .cm-dialog.mo-duel.is-in { transform: none; }
-.mo-duel__content { display: grid; justify-items: center; gap: var(--space-5); width: min(820px, 100%); text-align: center; }
-.mo-duel__head { display: grid; gap: var(--space-1); }
-.mo-duel__round { font: 850 1.9rem/1.1 var(--font-display); letter-spacing: var(--display-tracking); color: var(--cream-0); }
-.mo-arena { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--space-6); width: 100%; }
-.mo-fighter { display: grid; justify-items: center; gap: var(--space-1); }
-.mo-fighter__piece {
-  width: clamp(84px, 14vw, 132px); aspect-ratio: 1;
-  padding: 10px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 40%, var(--felt-4), var(--felt-1));
-  box-shadow: inset 0 0 0 3px rgba(244, 193, 79, .5), 0 6px 0 var(--felt-0);
+.cm-dialog.mo-duel .cm-dialog__body { height: 100%; min-height: 0; }
+.mo-duel__content.fl {
+  display: grid; grid-template-rows: auto auto minmax(150px, 1fr) auto; grid-template-areas: "kicker" "hud" "stage" "foot"; gap: var(--space-2);
+  width: 100%; height: 100%; min-height: 0; text-align: center; position: relative;
 }
-.mo-fighter--a .mo-fighter__piece .chessman { transform: scaleX(-1); }
-.mo-fighter__name { margin-top: var(--space-2); font: 800 1.1rem/1.2 var(--font-display); color: var(--cream-0); }
-.mo-fighter__role { font-size: .8rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--cream-2); }
-.mo-fighter.is-down .mo-fighter__piece { opacity: .45; }
-.mo-pips { display: flex; gap: 6px; margin-top: var(--space-1); }
-.mo-pip { width: 14px; height: 14px; border-radius: 4px; background: var(--gold); box-shadow: inset 0 -3px 0 var(--gold-dark); transform: rotate(45deg) scale(.8); }
-.mo-pip.is-lost { background: rgba(255, 250, 240, .14); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .25); }
-.mo-pick { min-height: 1.9rem; padding: 0 var(--space-3); border-radius: var(--radius-pill); font: 800 1rem/1.9rem var(--font-display); color: var(--ink-0); background: var(--cream-1); opacity: 0; }
-.mo-arena.is-revealed .mo-pick { opacity: 1; }
-.mo-vs { font: 900 1.6rem/1 var(--font-display); color: #ff9d8f; text-transform: uppercase; letter-spacing: .06em; }
-.mo-view { display: grid; justify-items: center; gap: var(--space-3); width: 100%; }
+.mo-duel__kicker { grid-area: kicker; justify-self: center; }
+.mo-duel__content .mo-hud { grid-area: hud; }
+.mo-duel__content .fl-stage { grid-area: stage; }
+.mo-duel__content .fl-foot { grid-area: foot; }
+/* HUD: two slanted bars mirrored toward the badge (seconds left live, round n of 5 for picks). */
+.mo-hud { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-3); width: min(1000px, 100%); justify-self: center; }
+.mo-hp { display: grid; gap: 4px; min-width: 0; text-align: left; }
+.mo-hp__top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+.mo-hp__name { font: 800 1rem/1.1 var(--font-display); color: var(--cream-0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mo-hp__top small { font: 700 .72rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--cream-2); }
+.mo-hp--b .mo-hp__top { flex-direction: row-reverse; }
+.mo-hp__track { position: relative; height: 18px; border-radius: 4px; overflow: hidden; transform: skewX(-14deg);
+  background: rgba(11, 32, 25, .75); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .25); }
+.mo-hp--b .mo-hp__track { transform: skewX(14deg); }
+.mo-hp__chunk, .mo-hp__fill { position: absolute; inset: 0; transform-origin: left center; }
+.mo-hp--b .mo-hp__chunk, .mo-hp--b .mo-hp__fill { transform-origin: right center; }
+.mo-hp__chunk { background: var(--cream-0); opacity: .75; transition: transform 600ms var(--ease-inplace) 260ms; }
+.mo-hp__fill { background: linear-gradient(var(--gold), var(--gold-dark)); }
+.mo-hp.is-low .mo-hp__fill { background: linear-gradient(#ff8a78, var(--chaos-dark)); }
+.mo-hp__num { font: 800 .85rem/1 var(--font-display); color: var(--cream-1); font-variant-numeric: tabular-nums; }
+.mo-hp--b .mo-hp__num { text-align: right; }
+.mo-hud__badge { display: grid; place-items: center; align-content: center; width: 60px; height: 60px; border-radius: 50%;
+  background: var(--felt-1); box-shadow: inset 0 0 0 3px var(--gold), 0 4px 0 var(--felt-0);
+  font: 900 1.5rem/1 var(--font-display); color: var(--cream-0); font-variant-numeric: tabular-nums; }
+.mo-hud__badge small { font: 700 .62rem/1.2 var(--font-ui); letter-spacing: .12em; color: var(--cream-2); text-transform: uppercase; }
+.mo-hud__badge.is-low { color: #ff9d8f; }
+/* Stage: sim x 0..1000 maps to its width; fighters are placed by transform only. */
+.fl-stage { position: relative; justify-self: center; align-self: center; width: min(1000px, 100%); height: 100%; max-height: 380px; min-height: 0; overflow: hidden; border-radius: 14px;
+  background: radial-gradient(ellipse 60% 70% at 50% 85%, rgba(43, 94, 71, .9), rgba(23, 56, 43, 0) 70%); }
+.fl-floor { position: absolute; left: 0; right: 0; bottom: 0; height: 14%;
+  background: repeating-linear-gradient(90deg, rgba(244, 193, 79, .10) 0 50px, rgba(11, 32, 25, .35) 50px 100px), linear-gradient(var(--felt-1), var(--felt-0));
+  box-shadow: 0 -2px 0 rgba(244, 193, 79, .35); }
+.fl-stage { --fw: 120px; }
+.fl-f { position: absolute; left: 0; bottom: 14%; width: var(--fw); height: var(--fw); }
+.fl-stage .fl-f { width: var(--fw); height: var(--fw); }
+.fl-f__body { width: 100%; height: 100%; transform-origin: 50% 90%; transition: transform 70ms linear; }
+/* The chessman art faces left; the fighter is flipped by its facing, so the art turns to face the opponent. */
+.fl-f__body .chessman { transform: scaleX(-1); filter: drop-shadow(0 0 1px rgba(255, 250, 240, .65)) drop-shadow(0 6px 0 rgba(11, 32, 25, .6)); }
+.fl-f__shadow { position: absolute; left: 15%; right: 15%; bottom: -6%; height: 10%; border-radius: 50%; background: rgba(11, 32, 25, .55); }
+.fl-f.is-guard .fl-f__body { transform: translateX(-6%) rotate(-8deg) scale(.94, .9); }
+.fl-f.is-guard::after { content: ""; position: absolute; right: -2%; top: 22%; width: 22%; height: 52%; border-radius: 40% 40% 50% 50% / 30% 30% 70% 70%;
+  background: linear-gradient(var(--cream-1), var(--cream-2)); box-shadow: inset 0 0 0 3px var(--gold-dark); }
+.fl-f.is-wind .fl-f__body { transform: translateX(-10%) rotate(-14deg) scale(1.04, .9); }
+.fl-f.is-strike .fl-f__body { transform: translateX(14%) rotate(14deg); }
+.fl-f.is-special .fl-f__body { transform: translateX(18%) rotate(18deg) scale(1.12); }
+.fl-f.is-wind .fl-f__body .chessman, .fl-f.is-special .fl-f__body .chessman { filter: drop-shadow(0 0 10px rgba(224, 90, 74, .95)) drop-shadow(0 6px 0 rgba(11, 32, 25, .6)); }
+.fl-f.is-stun .fl-f__body { transform: translateX(-12%) rotate(-16deg); }
+.fl-f.is-air .fl-f__body { transform: rotate(-6deg) scale(.96, 1.06); }
+.fl-f.is-ko .fl-f__body { transform: translate(24%, -12%) rotate(-90deg) scale(.9); transition-duration: 380ms; }
+.fl-f__fx { position: absolute; left: 70%; top: 18%; width: 70%; height: 60%; opacity: 0; pointer-events: none;
+  border-radius: 0 100% 100% 0 / 0 50% 50% 0; border-right: 6px solid var(--cream-0); }
+.fl-f.is-strike .fl-f__fx { opacity: .9; }
+.fl-f.is-special .fl-f__fx { opacity: 1; left: -40%; width: 120%; border: 0; border-radius: 50%; background: linear-gradient(90deg, rgba(224, 90, 74, 0), rgba(224, 90, 74, .55)); }
+/* Picks: each fighter's pick, shown once both are in (the label counter-flips with the fighter). */
+.fl-f .mo-pick { position: absolute; left: 50%; bottom: 104%; translate: -50% 0; margin: 0; white-space: nowrap; min-height: 1.7rem; padding: 0 var(--space-3);
+  border-radius: var(--radius-pill); font: 800 .95rem/1.7rem var(--font-display); color: var(--ink-0); background: var(--cream-1); opacity: 0; }
+.fl-f--b .mo-pick { transform: scaleX(-1); }
+.fl-stage.is-revealed .mo-pick { opacity: 1; }
+.fl-spark { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #fffaf0 0 18%, rgba(244, 193, 79, .9) 30%, rgba(244, 193, 79, 0) 68%); }
+.fl-spark.is-special { width: 110px; height: 110px; margin: -55px 0 0 -55px; background: radial-gradient(circle, #fffaf0 0 18%, rgba(255, 120, 100, .95) 32%, rgba(224, 90, 74, 0) 70%); }
+.fl-spark.is-block { background: radial-gradient(circle, rgba(241, 226, 189, .9) 0 20%, rgba(241, 226, 189, 0) 62%); }
+.fl-num { position: absolute; margin-left: -50px; width: 100px; text-align: center; font: 900 2rem/1 var(--font-display); color: var(--cream-0);
+  text-shadow: 0 3px 0 var(--felt-0), 0 0 10px rgba(11, 32, 25, .8); pointer-events: none; opacity: 0; }
+.fl-num.is-special { color: #ff9d8f; font-size: 2.6rem; }
+.fl-num.is-block { color: var(--cream-2); font-size: 1.2rem; }
+.fl-call { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.fl-call span { rotate: -6deg; font: 900 clamp(2.6rem, 9vw, 5.5rem)/1 var(--font-display); color: var(--cream-0);
+  text-shadow: 0 5px 0 var(--felt-0), 0 0 26px rgba(244, 193, 79, .5); opacity: 0; }
+.fl-call.is-ko span { color: #ff9d8f; text-shadow: 0 5px 0 var(--chaos-dark), 0 0 28px rgba(224, 90, 74, .55); }
+.fl-call.is-time span { color: var(--gold); text-shadow: 0 5px 0 var(--gold-dark); }
+/* Bottom strip: key legends (or touch pads) either side of the middle views. */
+.fl-foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: var(--space-3); width: min(1000px, 100%); justify-self: center; min-height: 0; }
+.is-picks .fl-foot { grid-template-columns: 1fr; justify-items: center; }
+.fl-mid { display: grid; justify-items: center; gap: var(--space-2); min-width: 0; }
+.fl-keys { margin: 0; font-size: .85rem; color: var(--cream-2); line-height: 1.9; text-align: left; }
+.fl-keys--b { text-align: right; }
+.fl-keys kbd { display: inline-block; min-width: 1.5em; padding: 0 .3em; margin: 0 2px 0 .35em; border-radius: 4px; background: var(--cream-1); color: var(--ink-0);
+  font: 800 .72rem/1.5 var(--font-ui); text-align: center; box-shadow: 0 2px 0 var(--cream-2); }
+.fl-pad { display: none; gap: 8px; align-items: end; position: relative; padding-top: 1.2rem; }
+.fl-pad::before { content: attr(data-seat); position: absolute; top: 0; left: 0; font: 800 .7rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--cream-2); }
+.fl-pad--b::before { left: auto; right: 0; }
+.fl-touch .fl-foot { padding-bottom: max(var(--space-2), env(safe-area-inset-bottom)); }
+.fl-pad--b { flex-direction: row-reverse; justify-content: flex-start; }
+.fl-touch .fl-pad { display: flex; }
+.fl-touch .fl-keys { display: none; }
+.fl-dpad { display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(2, 46px); gap: 4px; }
+.fl-btn { display: grid; place-items: center; padding: 0; border: 0; border-radius: 12px; background: rgba(255, 250, 240, .14); color: var(--cream-0);
+  box-shadow: inset 0 0 0 2px rgba(255, 250, 240, .28); font: 800 .8rem/1 var(--font-ui); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.fl-btn.is-down { background: rgba(244, 193, 79, .45); }
+.fl-btn--act { width: 66px; height: 66px; border-radius: 50%; background: var(--cream-0); color: var(--ink-0); box-shadow: 0 4px 0 var(--cream-2); }
+.fl-btn--sp { background: #ffb0a4; box-shadow: 0 4px 0 var(--chaos-dark); }
+.fl-btn--act.is-down { transform: translateY(3px); box-shadow: 0 1px 0 var(--cream-2); }
+.fl-acts { display: grid; gap: 8px; }
+.mo-view { display: grid; justify-items: center; gap: var(--space-2); width: 100%; }
 .mo-view[hidden] { display: none; }
-.mo-view__title { font: 850 1.6rem/1.15 var(--font-display); letter-spacing: var(--display-tracking); color: var(--cream-0); }
-.mo-view--pass .mo-view__title { font-size: clamp(2.75rem, 9vw, 4.5rem); }
-.mo-view--pass .btn { margin-top: var(--space-3); min-width: 280px; }
-.mo-view__hint { max-width: 520px; color: var(--cream-2); font-size: .95rem; }
-.mo-gestures { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); width: 100%; }
-.mo-gesture { position: relative; padding: 0; border: 0; background: none; color: var(--ink-0); min-height: 132px; border-radius: var(--radius-panel); }
+.mo-view__title { font: 850 1.45rem/1.15 var(--font-display); letter-spacing: var(--display-tracking); color: var(--cream-0); }
+.mo-view--pass .mo-view__title { font-size: clamp(2.2rem, 7vw, 3.6rem); }
+.mo-view--pass .btn { margin-top: var(--space-2); min-width: 280px; }
+.mo-view__hint { max-width: 560px; color: var(--cream-2); font-size: .95rem; }
+.mo-gestures { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); width: min(600px, 92vw); }
+.mo-gesture { position: relative; padding: 0; border: 0; background: none; color: var(--ink-0); min-height: 104px; border-radius: var(--radius-panel); }
 .mo-gesture::before { /* stationary edge */
   content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--cream-2); transform: translateY(5px);
 }
@@ -246,8 +324,9 @@
   box-shadow: inset 0 0 0 2px rgba(27, 36, 32, .08);
   transition: transform var(--dur-settle) var(--ease-glide);
 }
-.mo-gesture__icon { width: 46px; height: 46px; fill: none; stroke: var(--ink-0); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
-.mo-gesture__name { font: 900 1.45rem/1.1 var(--font-display); letter-spacing: var(--display-tracking); }
+.mo-gesture__icon { width: 38px; height: 38px; fill: none; stroke: var(--ink-0); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.mo-gesture__name { font: 900 1.35rem/1.1 var(--font-display); letter-spacing: var(--display-tracking); }
+.mo-gesture--special .mo-gesture__name { color: var(--chaos-dark); }
 .mo-gesture__rule { font-size: .85rem; font-weight: 700; color: var(--ink-2); }
 .mo-gesture:active .mo-gesture__face { transform: translateY(3px); transition-duration: var(--dur-press); }
 @media (hover: hover) and (pointer: fine) {
@@ -256,26 +335,43 @@
 }
 .mo-result__line { max-width: 640px; }
 @media (max-height: 560px) and (orientation: landscape) {
-  .cm-dialog.mo-duel { padding: var(--space-3) var(--space-6); }
-  .mo-duel__content { gap: var(--space-2); }
-  .mo-duel__round { font-size: 1.3rem; }
-  .mo-fighter__piece { width: 64px; padding: 6px; }
-  .mo-fighter__name { margin-top: 0; font-size: .95rem; }
-  .mo-fighter__role { display: none; }
-  .mo-pick { min-height: 1.6rem; line-height: 1.6rem; font-size: .9rem; }
-  .mo-view { gap: var(--space-2); }
-  .mo-view__title { font-size: 1.25rem; }
-  .mo-view--pass .mo-view__title { font-size: 2.4rem; }
-  .mo-view__hint { font-size: .85rem; }
-  .mo-gesture { min-height: 88px; }
-  .mo-gesture__icon { width: 30px; height: 30px; }
-  .mo-gesture__name { font-size: 1.15rem; }
+  .cm-dialog.mo-duel { padding: var(--space-2) var(--space-3); }
+  .mo-duel__content.fl { gap: var(--space-1); grid-template-rows: 0 auto minmax(110px, 1fr) auto; }
+  .mo-duel__kicker { display: none; }
+  .mo-hp__track { height: 12px; }
+  .mo-hp__name { font-size: .85rem; } .mo-hp__top small { display: none; }
+  .mo-hud__badge { width: 44px; height: 44px; font-size: 1.1rem; }
+  .fl-touch .fl-stage { width: calc(100% - 2 * 190px); }
+  .fl-touch .fl-foot { position: absolute; left: 0; right: 0; bottom: 0; width: auto; justify-self: stretch; pointer-events: none; padding-bottom: 0; }
+  .fl-pad { padding-top: 1rem; }
+  .is-picks .mo-view__hint { display: none; }
+  .fl-touch .fl-foot > * { pointer-events: auto; }
+  .fl-touch .fl-mid { pointer-events: none; } .fl-touch .fl-mid .btn { pointer-events: auto; }
+  .fl-dpad { grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(2, 40px); }
+  .fl-btn--act { width: 54px; height: 54px; }
+  .fl-keys { line-height: 1.6; }
+  .mo-view { gap: var(--space-1); }
+  .mo-view__title { font-size: 1.15rem; }
+  .mo-view--pass .mo-view__title { font-size: 2rem; }
+  .mo-view__hint { font-size: .8rem; }
+  .mo-gesture { min-height: 60px; }
+  .mo-gesture__icon { display: none; }
+  .mo-gesture__name { font-size: 1.1rem; }
+  .fl-call span { font-size: 3rem; }
 }
 @media (max-width: 480px) {
+  .mo-hud { gap: var(--space-2); }
+  .mo-hp__top small { display: none; }
+  .mo-hud__badge { width: 48px; height: 48px; font-size: 1.2rem; }
   .mo-gestures { gap: var(--space-2); }
-  .mo-gesture__name { font-size: 1.15rem; }
+  .mo-gesture__name { font-size: 1.1rem; }
   .mo-gesture__rule { font-size: .75rem; }
-  .mo-arena { gap: var(--space-2); }
+  .fl-foot { grid-template-columns: 1fr 1fr; }
+  .fl-foot .fl-mid { grid-column: 1 / -1; grid-row: 1; }
+  .fl-foot { gap: var(--space-2); }
+  .fl-pad { gap: 6px; }
+  .fl-dpad { grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(2, 38px); }
+  .fl-btn--act { width: 50px; height: 50px; }
 }
 
 /* ------------------------------------------------------------ promotion strip */

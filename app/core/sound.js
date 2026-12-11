@@ -106,7 +106,10 @@
     clash(t) { noise(t, .2, {f: 4000, q: 6, gain: .35}); tone(800, t, .25, {type: 'square', gain: .06, lp: 3000}); tone(110, t, .25, {gain: .4, to: 60}); },
     clank(t) { tone(523, t, .5, {type: 'triangle', gain: .2}); tone(1569, t, .3, {gain: .06}); noise(t, .06, {f: 2000, gain: .2}); },
     mate(t) { tone(65.4, t, 2.2, {gain: .5, attack: .02}); tone(65.4 * 2.76, t, 1.4, {gain: .1}); [392, 330, 262, 196].forEach((f, i) => tone(f, t + .3 + i * .18, .6, {type: 'triangle', gain: .14})); },
-    buzz(t) { tone(110, t, .4, {type: 'sawtooth', gain: .12, lp: 700}); }
+    buzz(t) { tone(110, t, .4, {type: 'sawtooth', gain: .12, lp: 700}); },
+    // M3 stage 4 fighter: a whoosh into a low thump; a knockout boom with two falling bell strikes.
+    special(t) { noise(t, .14, {f: 600, to: 4000, q: 2, gain: .18, attack: .08}); tone(70, t + .06, .45, {gain: .6, to: 38}); noise(t + .06, .25, {type: 'lowpass', f: 1400, gain: .45}); tone(1200, t + .06, .18, {type: 'square', gain: .05, lp: 2600}); },
+    ko(t) { tone(55, t, 1.1, {gain: .5, to: 40}); [784, 587].forEach((f, i) => tone(f, t + .05 + i * .16, .7, {type: 'triangle', gain: .16})); noise(t, .5, {type: 'lowpass', f: 600, gain: .25}); }
   };
 
   function play(name, arg, delayMs) {

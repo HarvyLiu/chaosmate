@@ -196,23 +196,36 @@ async function run() {
     play(30, 47); eq([last('world'), M.s.mode, M.lastMove.replaced], [{id: 'race', replaced: 'duel'}, 'race', 'duel'], 'Crown Run replaces Trial by Combat');
     ok(!S.playable('race') && S.playable('duel'), 'a world in force cannot be played again; the old one could come back'); }
 
-  // --- duel: attacker wins
+  // --- duel, Pass & Play live mode (the default; docs/design/chaos-engine.md 6.4): the fight screen reports the end
+  begin(); M.s.mode = 'duel'; M.s.b[36] = 'P'; M.s.b[27] = 'r';
+  play(36, 27); eq([M.phase, last('duel').live, last('duel').h, last('duel').max], ['duel', true, [7, 12], [7, 12]], 'live duel: health by piece');
+  ok(!S.duelChoose(0, 'White') && !S.duelEnd('won', [7, 0]) && !S.duelEnd('capture won', 'x'), 'live: no picks; duelEnd checks its input');
+  ok(S.duelEnd('capture won', [3, 0], 'ko'), 'live: duelEnd');
+  eq([last('duel').stage, last('duel').outcome, last('duel').h, last('duel').end, M.s.b[27], M.fight], ['done', 'capture won', [3, 0], 'ko', 'P', null], 'live: the attacker takes the square');
+  ok(!S.duelEnd('defended', [1, 1]), 'live: duelEnd only once');
+  begin(); M.s.mode = 'duel'; M.s.b[36] = 'P'; M.s.b[27] = 'p';
+  play(36, 27); ok(S.duelEnd('defended', [2, 5], 'time'), 'live: time');
+  eq([last('duel').end, last('move').outcome, M.s.b[27], M.s.b[36]], ['time', 'defended', 'p', ''], 'live: defended on time');
+  // --- duel, picks mode (online rules, section 6.3): attacker wins
+  S.duelMode('picks'); const duelMark = events.length;
   begin(); M.s.mode = 'duel'; M.s.b[36] = 'P'; M.s.b[27] = 'p';
   play(36, 27); eq(M.phase, 'duel', 'contested capture opens a duel');
-  eq([last('duel').stage, last('duel').seat, last('duel').h], ['choose', 'White', [2, 2]], 'duel choose');
+  eq([last('duel').stage, last('duel').seat, last('duel').h, last('duel').max], ['choose', 'White', [7, 7], [7, 7]], 'duel choose');
   t += 5000; S.tick(t); eq(M.clocks.White, 180000, 'clocks paused in duel');
   ok(!S.duelChoose(1, 'Black') && !S.duelChoose(1) && M.fight.choices.length === 0, 'only the current chooser may choose');
   for (let r = 0; r < 2; r++) {
-    ok(S.duelChoose(1, 'White'), 'attacker chooses');
+    ok(S.duelChoose(2, 'White'), 'attacker chooses');
     if (!r) { eq([last('duel').stage, last('duel').seat], ['sealed', 'Black'], 'sealed passes to defender'); ok(!S.duelChoose(0, 'White'), 'attacker cannot answer for the defender'); }
     ok(S.duelChoose(0, 'Black'), 'defender chooses');
+    if (!r) eq([last('duel').h, last('duel').hit, last('duel').end], [[5, 3], [2, 4], null], 'Special beats Strike: 2 and 4');
   }
-  eq(events.filter(e => e[0] === 'duel').map(e => e[1].stage), ['choose','sealed','round','sealed','done'], 'duel stages');
+  eq([last('duel').h, last('duel').end], [[3, -1], 'ko'], 'knockout');
+  eq(events.slice(duelMark).filter(e => e[0] === 'duel').map(e => e[1].stage), ['choose','sealed','round','sealed','done'], 'duel stages');
   ok(M.s.b[27] === 'P' && M.s.b[36] === '' && M.fight === null, 'attacker wins the capture');
   eq([last('move').outcome, M.scores.White, M.phase], ['capture won', 1, 'resolving'], 'duel capture credit');
   // defender holds
   begin(); M.s.mode = 'duel'; M.s.b[36] = 'P'; M.s.b[27] = 'p';
-  play(36, 27); for (let r = 0; r < 2; r++) { S.duelChoose(0, 'White'); S.duelChoose(1, 'Black'); }
+  play(36, 27); for (let r = 0; r < 2; r++) { S.duelChoose(0, 'White'); S.duelChoose(2, 'Black'); }
   ok(M.s.b[27] === 'p' && M.s.b[36] === '' && M.s.turn === 'Black', 'defended: attacker repelled');
   eq([M.scores.White, M.scores.Black, last('move').outcome], [0, 1, 'defended'], 'defended duel credits defender');
   // ties drain both; defender holds the double knockout
@@ -227,8 +240,8 @@ async function run() {
     if (!duel) {
       eq([M.s.b[19], M.s.b[27], last('move').captured, M.scores.White, M.scores.Black], ['P', '', 'p', 1, 0], 'en passant scores one point');
     } else {
-      eq([M.phase, M.fight.h], ['duel', [2, 2]], 'en passant opens a duel');
-      for (let r = 0; r < 2; r++) { S.duelChoose(0, 'White'); S.duelChoose(1, 'Black'); }
+      eq([M.phase, M.fight.h], ['duel', [7, 7]], 'en passant opens a duel');
+      for (let r = 0; r < 2; r++) { S.duelChoose(0, 'White'); S.duelChoose(2, 'Black'); }
       eq([M.s.b[28], M.s.b[27], M.s.b[19], M.scores.White, M.scores.Black, last('move').outcome], ['', 'p', '', 0, 1, 'defended'], 'defended en passant credits the defender');
     }
   }
@@ -238,7 +251,7 @@ async function run() {
     eq([M.phase, seen], ['idle', []], 'quit inside a move listener stops draw/handoff'); }
   { begin(); M.s.mode = 'duel'; M.s.b[36] = 'P'; M.s.b[27] = 'p'; play(36, 27);
     const moves = count('move'); const off = CM.bus.on('duel', d => { if (d.stage === 'done') { ok(M.fight === null, 'fight cleared before done is emitted'); begin(); } });
-    for (let r = 0; r < 2; r++) { S.duelChoose(1, 'White'); S.duelChoose(0, 'Black'); }
+    for (let r = 0; r < 2; r++) { S.duelChoose(2, 'White'); S.duelChoose(0, 'Black'); }
     off(); eq([count('move') - moves, M.phase, M.s.b[27]], [0, 'play', ''], 'restart inside duel done: no stale move'); }
 
   // --- Treaty mate names the seat that moved

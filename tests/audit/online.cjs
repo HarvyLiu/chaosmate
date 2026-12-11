@@ -512,7 +512,7 @@ async function duel() {
     const dd1 = await domLeaks(p1, hB), dd2 = await domLeaks(p2, hW);
     ok(dd1.names.length === 0 && dd2.names.length === 0, `no opponent card name in the DOM during the duel (${JSON.stringify([dd1.names, dd2.names])})`);
     // Play the duel out: whichever page shows gestures presses Strike, result pages press Round N / Continue.
-    // Both Strike every round, so ties cost both fighters stamina until the defender survives the double knockout.
+    // Both Strike every round: each takes 2 (pawns have 7), so round 4 is a double knockout and the defender holds.
     let rounds = 0, sealedSeen = false;
     for (let i = 0; i < 120; i++) {
       const open = await Promise.all([p1, p2].map(p => p.eval('!!document.querySelector("dialog[open].mo-duel")')));

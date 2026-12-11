@@ -24,10 +24,11 @@
 // transform/opacity and is skipped (or opacity-only) under CM.motion.reduced().
 (function () {
   const PIECE = {p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King'};
+  // Duel picks (docs/design/chaos-engine.md section 6.3): Strike beats Guard, Guard beats Special, Special beats Strike.
   const GESTURES = [
-    {name: 'Strike', rule: 'beats Feint', icon: '<path d="M44 6h14v14L28 50l-6-6Z"/><path d="m14 40 10 10M10 54l8-8M17 37l10 10"/>'},
-    {name: 'Guard', rule: 'beats Strike', icon: '<path d="M32 6 52 13v15c0 13-8 23-20 30C20 51 12 41 12 28V13Z"/><path d="M32 14v36M20 26h24"/>'},
-    {name: 'Feint', rule: 'beats Guard', icon: '<path d="M12 44c0-16 10-26 24-26h8"/><path d="m38 10 10 8-10 8"/><path d="M52 22c0 16-10 26-24 26h-8"/><path d="m26 56-10-8 10-8"/>'}
+    {name: 'Strike', rule: 'beats Guard', icon: '<path d="M44 6h14v14L28 50l-6-6Z"/><path d="m14 40 10 10M10 54l8-8M17 37l10 10"/>'},
+    {name: 'Guard', rule: 'beats Special', icon: '<path d="M32 6 52 13v15c0 13-8 23-20 30C20 51 12 41 12 28V13Z"/><path d="M32 14v36M20 26h24"/>'},
+    {name: 'Special', rule: 'beats Strike', icon: '<path d="M36 4 20 34h12l-6 26 20-34H34Z"/><path d="M10 14l6 4M54 46l-6-4M8 42l7-2"/>'}
   ];
   const PIPS = {1: [5], 2: [3, 7], 3: [3, 5, 7], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9]};
   // Rotation that brings each face to the front (cube faces: 1 front, 6 back, 3 right, 4 left, 2 top, 5 bottom).
@@ -328,63 +329,114 @@
   }
 
   // ---------------------------------------------------------------- duel
-  function fighter(side, piece) {
-    const el = h('div', `mo-fighter mo-fighter--${side}`);
-    const art = h('div', 'mo-fighter__piece');
-    art.innerHTML = chessman(piece);
-    const name = h('p', 'mo-fighter__name');
-    const role = h('p', 'mo-fighter__role', side === 'a' ? 'Attacker' : 'Defender');
-    const pips = h('div', 'mo-pips');
-    const pick = h('p', 'mo-pick');
-    el.append(art, name, role, pips, pick);
-    return {el, art, name, pips, pick, max: 0};
+  // The fight screen (docs/design/chaos-engine.md section 6.6): HUD, side-view stage, bottom strip.
+  // Pass & Play duels are live (d.live): CM.fighter runs here and reports with CM.session.duelEnd. Online (and local
+  // picks mode on the test pages) the picks decide (engine duelRound); each round is acted out on the stage with the
+  // same sim, and the event's numbers are what the bars show.
+  const LIVE_KEYS = {
+    KeyA: [0, 'L'], KeyD: [0, 'R'], KeyW: [0, 'U'], KeyS: [0, 'D'], KeyF: [0, 'A'], KeyG: [0, 'B'],
+    ArrowLeft: [1, 'L'], ArrowRight: [1, 'R'], ArrowUp: [1, 'U'], ArrowDown: [1, 'D'], KeyK: [1, 'A'], KeyL: [1, 'B']
+  };
+  const FX_CUE = {hit: 'fight-hit', armour: 'fight-hit', block: 'fight-block', parry: 'fight-block', smash: 'fight-special'};
+  const touchPads = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
+  function hpBar(side, name, role) {
+    const el = h('div', `mo-hp mo-hp--${side}`);
+    const top = h('div', 'mo-hp__top');
+    top.append(h('span', 'mo-hp__name', name), h('small', null, role));
+    const track = h('div', 'mo-hp__track'), chunk = h('div', 'mo-hp__chunk'), fill = h('div', 'mo-hp__fill');
+    track.append(chunk, fill);
+    const num = h('span', 'mo-hp__num');
+    el.append(top, track, num);
+    el.setAttribute('role', 'img');
+    return {el, chunk, fill, num, shown: null};
   }
-  function setPips(f, now, max, animate) {
-    if (!f.max) {
-      f.max = max;
-      for (let i = 0; i < max; i++) f.pips.append(h('span', 'mo-pip'));
-      f.pips.setAttribute('role', 'img');
-    }
-    [...f.pips.children].forEach((pip, i) => {
-      const lost = i >= now;
-      if (lost && !pip.classList.contains('is-lost') && animate && !reduced()) {
-        pip.animate([{transform: 'scale(1.5)', opacity: 1}, {transform: 'scale(.8)', opacity: .35}], {duration: 420, delay: 280, easing: ease().exit, fill: 'backwards'});
-      }
-      pip.classList.toggle('is-lost', lost);
-    });
-    f.pips.setAttribute('aria-label', `Stamina ${now} of ${f.max}`);
+  function setHp(bar, hp, max, animate) {
+    const q = Math.max(0, Math.min(1, Math.max(0, hp) / max));
+    if (bar.shown === q && bar.num.textContent) return;
+    bar.shown = q;
+    bar.fill.style.transform = `scaleX(${q})`;
+    if (!animate || reduced()) { bar.chunk.style.transition = 'none'; bar.chunk.style.transform = `scaleX(${q})`; void bar.chunk.offsetWidth; bar.chunk.style.transition = ''; }
+    else bar.chunk.style.transform = `scaleX(${q})`;
+    bar.el.classList.toggle('is-low', q <= .3);
+    bar.num.textContent = `${Math.max(0, hp)} / ${max}`;
+    bar.el.setAttribute('aria-label', `Health ${Math.max(0, hp)} of ${max}`);
+  }
+  function stageFighter(piece, side) {
+    const el = h('div', `fl-f fl-f--${side}`);
+    const body = h('div', 'fl-f__body');
+    body.innerHTML = chessman(piece);
+    const pick = h('p', 'mo-pick');
+    el.append(h('div', 'fl-f__shadow'), h('div', 'fl-f__fx'), body, pick);
+    return {el, pick};
+  }
+  function keyLegend(side) {
+    const k = t => `<kbd>${t}</kbd>`;
+    const el = h('p', `fl-keys fl-keys--${side}`);
+    el.innerHTML = side === 'a'
+      ? `${k('A')}${k('D')} move ${k('W')} jump ${k('S')} guard<br>${k('F')} strike ${k('G')} special`
+      : `${k('\u2190')}${k('\u2192')} move ${k('\u2191')} jump ${k('\u2193')} guard<br>${k('K')} strike ${k('L')} special`;
+    return el;
+  }
+  function touchPad(side, D) {
+    const el = h('div', `fl-pad fl-pad--${side}`);
+    el.dataset.seat = side === 'a' ? D.d.attacker : D.d.defender;
+    const dpad = h('div', 'fl-dpad'), acts = h('div', 'fl-acts');
+    const btn = (label, key, cls, aria) => {
+      const b = button(`fl-btn ${cls || ''}`, label);
+      b.setAttribute('aria-label', aria || label);
+      const seat = side === 'a' ? 0 : 1, bit = CM.fighter.KEY[key];
+      const on = e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch {} D.pad[seat] |= bit; b.classList.add('is-down'); };
+      const off = () => { D.pad[seat] &= ~bit; b.classList.remove('is-down'); };
+      b.addEventListener('pointerdown', on);
+      for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, off);
+      b.addEventListener('contextmenu', e => e.preventDefault());
+      return b;
+    };
+    dpad.append(h('span'), btn('\u25b2', 'U', '', 'Jump'), h('span'), btn('\u25c0', 'L', '', 'Left'), btn('\u25bc', 'D', '', 'Guard'), btn('\u25b6', 'R', '', 'Right'));
+    acts.append(btn('Special', 'B', 'fl-btn--act fl-btn--sp'), btn('Strike', 'A', 'fl-btn--act'));
+    el.append(dpad, acts);
+    return el;
   }
   function openDuel(d) {
     const s = CM.match.s;
     const att = (s && s.b[d.from]) || (d.army === 'White' ? 'P' : 'p');
     const def = (s && s.b[d.to]) || (d.army === 'White' ? 'p' : 'P');
-    const body = h('div', 'mo-duel__content');
-    const head = h('div', 'mo-duel__head');
-    const round = h('p', 'mo-duel__round');
-    head.append(h('p', 'mo-kicker mo-kicker--chaos', 'Trial by Combat'), round);
-    const arena = h('div', 'mo-arena');
-    const A = fighter('a', att), B = fighter('b', def);
-    A.name.textContent = `${d.attacker} · ${PIECE[att.toLowerCase()]}`;
-    B.name.textContent = `${d.defender} · ${PIECE[def.toLowerCase()]}`;
-    const vs = h('div', 'mo-vs', 'vs');
-    arena.append(A.el, vs, B.el);
-    // Views: choose (secret pick), pass (sealed), result (round or done).
+    const live = !!d.live && !online();
+    const body = h('div', `mo-duel__content fl${live ? ' is-live' : ' is-picks'}${live && touchPads() ? ' fl-touch' : ''}`);
+    // HUD
+    const hud = h('div', 'mo-hud');
+    const A = hpBar('a', `${d.attacker} \u00b7 ${PIECE[att.toLowerCase()]}`, 'Attacker');
+    const B = hpBar('b', `${d.defender} \u00b7 ${PIECE[def.toLowerCase()]}`, 'Defender');
+    const badge = h('div', 'mo-hud__badge'), badgeN = h('span', 'mo-hud__n'), badgeK = h('small', null, live ? 'sec' : `of ${DUEL_ROUNDS}`);
+    badge.append(badgeN, badgeK);
+    hud.append(A.el, badge, B.el);
+    const head = h('p', 'mo-kicker mo-kicker--chaos mo-duel__kicker', 'Trial by Combat');
+    const round = h('p', 'mo-duel__round visually-hidden');
+    // Stage
+    const stage = h('div', 'fl-stage');
+    const FA = stageFighter(att, 'a'), FB = stageFighter(def, 'b');
+    const call = h('div', 'fl-call'), callText = h('span');
+    call.append(callText);
+    call.setAttribute('aria-live', 'polite');
+    stage.append(h('div', 'fl-floor'), FA.el, FB.el, call);
+    // Bottom strip
+    const foot = h('div', 'fl-foot');
+    const mid = h('div', 'fl-mid');
     const choose = h('div', 'mo-view mo-view--choose');
     const prompt = h('p', 'mo-view__title');
-    const hint = h('p', 'mo-view__hint', 'Choose in secret. Ties cost both fighters 1 stamina; the defender survives a double knockout.');
     const grid = h('div', 'mo-gestures');
     const gestureButtons = GESTURES.map((g, i) => {
-      const b = button('mo-gesture', null, () => {
+      const b = button(`mo-gesture${i === 2 ? ' mo-gesture--special' : ''}`, null, () => {
         if (!duel || duel.stage !== 'choose' || locked(duel)) return;
         CM.session.duelChoose(i, CM.match.seat || duel.seat);
       });
       b.dataset.g = i;
-      b.innerHTML = `<span class="mo-gesture__face">${svg(GESTURES[i].icon, 'mo-gesture__icon')}<span class="mo-gesture__name">${g.name}</span><span class="mo-gesture__rule">${g.rule}</span></span>`;
+      b.innerHTML = `<span class="mo-gesture__face">${svg(g.icon, 'mo-gesture__icon')}<span class="mo-gesture__name">${g.name}</span><span class="mo-gesture__rule">${g.rule}</span></span>`;
       b.setAttribute('aria-label', `${g.name}, ${g.rule}`);
       grid.append(b);
       return b;
     });
-    choose.append(prompt, grid, hint);
+    choose.append(prompt, grid, h('p', 'mo-view__hint', 'Strike hits 2, Special 4. Guard takes 1 from a Strike and stops a Special.'));
     const pass = h('div', 'mo-view mo-view--pass');
     const passTitle = h('p', 'mo-view__title');
     const passGo = button('btn btn--primary btn--large', '', () => { if (duel && duel.stage === 'sealed' && !locked(duel)) showChoose(); });
@@ -399,28 +451,189 @@
       else if (duel.stage === 'done' && (duel.pending || online())) finishDuel(); // online a non-final duel never gets 'pending'
     });
     result.append(line, sub, next);
-    body.append(head, arena, choose, pass, result);
+    const fight = h('div', 'mo-view mo-view--fight');
+    const pauseBtn = button('btn btn--quiet fl-pause', 'Pause', () => { if (duel && duel.live) setPaused(duel, !duel.paused); });
+    fight.append(pauseBtn);
+    mid.append(choose, pass, result, fight);
+    if (live) foot.append(keyLegend('a'), mid, keyLegend('b'));
+    else foot.append(mid);
+    body.append(head, round, hud, stage, foot);
     const handle = openDialog({title: 'Trial by Combat', body, actions: [], dismissible: false, className: 'mo-duel'});
     const t = handle.element.querySelector('.cm-dialog__title');
     if (t) t.classList.add('visually-hidden');
-    const D = duel = {handle, stage: '', seat: d.seat, d, A, B, round, prompt, gestureButtons, passTitle, passGo, passKicker, passHint, line, sub, next, views: {choose, pass, result}, arena, lockUntil: 0, pending: null};
+    const D = duel = {handle, stage: '', seat: d.seat, d, live, A, B, badgeN, round, prompt, gestureButtons, passTitle, passGo, passKicker, passHint,
+      line, sub, next, views: {choose, pass, result, fight}, stage$: stage, F: [FA, FB], call, callText, pauseBtn, body,
+      lockUntil: 0, pending: null, max: (d.max || d.h).slice(), sim: null, held: [0, 0], pad: [0, 0], raf: 0, paused: false, acting: false, queue: []};
+    if (live) {
+      const pads = [touchPad('a', D), touchPad('b', D)];
+      foot.prepend(pads[0]); foot.append(pads[1]);
+    }
+    D.sim = CM.fighter.init(D.max[0], D.max[1]);
+    D.sim.f[0].hp = d.h[0]; D.sim.f[1].hp = d.h[1];
     body.addEventListener('keydown', onRepeat, true);
     later(() => { if (duel === D) cover('duel', true); }, (reduced() ? CM.motion.dur.fade : CM.motion.dur.screen) + 60);
-    setPips(A, d.h[0], d.h[0]);
-    setPips(B, d.h[1], d.h[1]);
-    handle.closed.then(() => { if (duel && duel.handle === handle) duel = null; cover('duel', false); flush(); });
+    setHp(A, d.h[0], D.max[0]); setHp(B, d.h[1], D.max[1]);
+    badgeN.textContent = live ? String(CM.fighter.FIGHT.TIME / 60) : String(Math.min(d.round, DUEL_ROUNDS));
+    const onResize = () => { if (duel === D) drawStage(D); };
+    addEventListener('resize', onResize);
+    requestAnimationFrame(() => { if (duel === D) drawStage(D); });
+    handle.closed.then(() => {
+      stopLive(D); removeEventListener('resize', onResize);
+      if (duel && duel.handle === handle) duel = null; cover('duel', false); flush();
+    });
   }
   function showView(name) {
     for (const [k, v] of Object.entries(duel.views)) v.hidden = k !== name;
     duel.lockUntil = performance.now() + LOCK_MS;
   }
+  // ---- stage drawing (transform only) ----
+  function drawStage(D) {
+    const st = D.stage$, w = st.clientWidth, hgt = st.clientHeight;
+    if (!w || !hgt) return;
+    const fw = Math.round(Math.min(Math.max(170 * w / CM.fighter.FIGHT.W, 90), hgt * .5));
+    if (D.fw !== fw) { st.style.setProperty('--fw', fw + 'px'); D.fw = fw; }
+    D.sim.f.forEach((f, i) => {
+      const el = D.F[i].el, m = CM.fighter.FIGHT[f.act], p = place(D, f);
+      el.style.transform = `translate(${Math.round(p.x - fw / 2)}px, ${Math.round(-f.y * p.k)}px) scaleX(${f.dir})`;
+      const pose = f.act === 'ko' ? 'ko' : f.act === 'stun' ? 'stun' : f.act === 'guard' ? 'guard'
+        : f.act === 'special' ? (f.at < m.start ? 'wind' : f.at < m.start + m.active + 6 ? 'special' : '')
+        : f.act === 'strike' && f.at >= m.start && f.at < m.start + m.active + 4 ? 'strike' : f.y > 0 ? 'air' : '';
+      if (D.F[i].pose !== pose) { if (D.F[i].pose) el.classList.remove('is-' + D.F[i].pose); if (pose) el.classList.add('is-' + pose); D.F[i].pose = pose; }
+    });
+  }
+  // Sim x runs BODY..W-BODY; on screen the piece's centre runs fw/2..width-fw/2, so it never clips at a wall.
+  function place(D, f) {
+    const F = CM.fighter.FIGHT, w = D.stage$.clientWidth, fw = D.fw || 0, k = Math.max(0, w - fw) / (F.W - 2 * F.BODY);
+    return {x: fw / 2 + (f.x - F.BODY) * k, k};
+  }
+  function fightEvents(D, ev, numbers) {
+    for (const e of ev) {
+      if (!FX_CUE[e.k]) continue;
+      CM.fx.cue(FX_CUE[e.k]);
+      const f = D.sim.f[e.i], st = D.stage$, p = place(D, f);
+      const x = p.x, y = st.clientHeight * .58 - f.y * p.k;
+      const cls = e.k === 'smash' ? 'is-special' : e.k === 'block' || e.k === 'parry' ? 'is-block' : '';
+      if (!reduced()) {
+        const sp = h('div', `fl-spark ${cls}`);
+        sp.style.left = `${x - f.dir * 20}px`; sp.style.top = `${y}px`;
+        st.append(sp);
+        sp.animate([{transform: 'scale(.3)', opacity: 1}, {transform: 'scale(1.3)', opacity: 0}], {duration: 260, easing: 'ease-out'}).finished.then(() => sp.remove(), () => sp.remove());
+        if (e.k === 'smash' || e.k === 'parry') shake(D, e.k === 'smash' ? 9 : 5);
+      }
+      if (numbers) floatNum(D, x, y - 30, `\u2212${e.n}`, cls);
+      if (e.k === 'parry') floatNum(D, place(D, D.sim.f[1 - e.i]).x, y - 70, 'Parry!', 'is-block');
+    }
+  }
+  function floatNum(D, x, y, text, cls) {
+    const n = h('div', `fl-num ${cls || ''}`, text);
+    n.style.left = `${x}px`; n.style.top = `${y}px`;
+    D.stage$.append(n);
+    const a = reduced()
+      ? n.animate([{opacity: 0}, {opacity: 1, offset: .15}, {opacity: 1, offset: .8}, {opacity: 0}], {duration: 900})
+      : n.animate([{opacity: 0, transform: 'translateY(8px) scale(.6)'}, {opacity: 1, transform: 'translateY(-10px) scale(1.15)', offset: .2},
+        {opacity: 1, transform: 'translateY(-30px)', offset: .75}, {opacity: 0, transform: 'translateY(-44px)'}], {duration: 900, easing: ease().enter});
+    a.finished.then(() => n.remove(), () => n.remove());
+  }
+  function shake(D, px) {
+    if (reduced()) return;
+    D.stage$.animate([{transform: 'none'}, {transform: `translate(${-px}px,2px)`}, {transform: `translate(${px * .7}px,-2px)`}, {transform: `translate(${-px * .4}px,0)`}, {transform: 'none'}], {duration: 240, easing: 'linear'});
+  }
+  // A big call over the stage ("Ready", "Fight!", "K.O.", "Time", "Paused"); held stays up.
+  function callOut(D, text, cls, ms, held) {
+    D.call.className = 'fl-call' + (cls ? ' ' + cls : '');
+    D.callText.textContent = text;
+    const sp = D.callText;
+    sp.getAnimations().forEach(a => a.cancel());
+    const keep = held ? 1 : 0;
+    if (reduced()) sp.animate([{opacity: 0}, {opacity: 1, offset: .2}, {opacity: 1, offset: .8}, {opacity: keep}], {duration: ms, fill: 'forwards'});
+    else sp.animate([{opacity: 0, transform: 'scale(2)'}, {opacity: 1, transform: 'scale(.95)', offset: .3}, {opacity: 1, transform: 'none', offset: .8},
+      {opacity: keep, transform: held ? 'none' : 'scale(1.2)'}], {duration: ms, easing: ease().enter, fill: 'forwards'});
+  }
+  // ---- live fight (Pass & Play) ----
+  function startLive(D) {
+    D.stage = 'fight';
+    showView('fight');
+    D.pauseBtn.focus({preventScroll: true});
+    D.keyDown = e => {
+      if (duel !== D || D.stage !== 'fight') return;
+      if (e.key === 'Escape') { e.preventDefault(); setPaused(D, !D.paused); return; }
+      const k = LIVE_KEYS[e.code];
+      if (!k) return;
+      e.preventDefault();
+      D.held[k[0]] |= CM.fighter.KEY[k[1]];
+    };
+    D.keyUp = e => { const k = LIVE_KEYS[e.code]; if (k) D.held[k[0]] &= ~CM.fighter.KEY[k[1]]; };
+    D.blur = () => { D.held = [0, 0]; };
+    D.hidden = () => { if (document.hidden && D.stage === 'fight') setPaused(D, true); };
+    addEventListener('keydown', D.keyDown, true);
+    addEventListener('keyup', D.keyUp, true);
+    addEventListener('blur', D.blur);
+    document.addEventListener('visibilitychange', D.hidden);
+    D.running = false;
+    callOut(D, 'Ready', '', 700);
+    later(() => {
+      if (duel !== D || D.paused || D.running) return; // a pause during Ready: Resume starts the fight
+      callOut(D, 'Fight!', '', 700);
+      CM.fx.cue('fight-start');
+      later(() => { if (duel === D && !D.paused && !D.running) go(D); }, 300);
+    }, 700);
+  }
+  function go(D) {
+    if (D.running) return;
+    D.running = true; D.last = performance.now(); D.acc = 0;
+    const STEP = 1000 / 60;
+    const frame = now => {
+      if (duel !== D || !D.running) return;
+      D.raf = requestAnimationFrame(frame);
+      D.acc += Math.min(200, now - D.last); D.last = now;
+      let ev = [];
+      while (D.acc >= STEP && !D.sim.over) {
+        D.acc -= STEP;
+        CM.fighter.step(D.sim, [D.held[0] | D.pad[0], D.held[1] | D.pad[1]]);
+        if (D.sim.ev.length) ev = ev.concat(D.sim.ev);
+      }
+      drawStage(D);
+      if (ev.length) fightEvents(D, ev, true);
+      setHp(D.A, D.sim.f[0].hp, D.max[0], true); setHp(D.B, D.sim.f[1].hp, D.max[1], true);
+      const sec = Math.max(0, Math.ceil((CM.fighter.FIGHT.TIME - D.sim.t) / 60));
+      if (D.badgeN.textContent !== String(sec)) { D.badgeN.textContent = String(sec); D.badgeN.parentNode.classList.toggle('is-low', sec <= 5); }
+      if (D.sim.over) endLive(D);
+    };
+    D.raf = requestAnimationFrame(frame);
+  }
+  function setPaused(D, on) {
+    if (D.stage !== 'fight' || D.sim.over || D.paused === on) return;
+    D.paused = on;
+    D.held = [0, 0];
+    D.pauseBtn.textContent = on ? 'Resume' : 'Pause';
+    if (on) { D.running = false; cancelAnimationFrame(D.raf); callOut(D, 'Paused', 'is-paused', 300, true); }
+    else { D.callText.getAnimations().forEach(a => a.cancel()); D.callText.style.opacity = ''; go(D); }
+  }
+  function stopLive(D) {
+    D.running = false;
+    cancelAnimationFrame(D.raf);
+    if (D.keyDown) { removeEventListener('keydown', D.keyDown, true); removeEventListener('keyup', D.keyUp, true); removeEventListener('blur', D.blur); document.removeEventListener('visibilitychange', D.hidden); D.keyDown = null; }
+  }
+  function endLive(D) {
+    stopLive(D);
+    D.stage = 'ending';
+    drawStage(D);
+    const ko = D.sim.end === 'ko';
+    callOut(D, ko ? 'K.O.' : 'Time', ko ? 'is-ko' : 'is-time', 900, true);
+    CM.fx.cue(ko ? 'fight-ko' : 'fight-time');
+    shake(D, 10);
+    const h2 = D.sim.f.map(f => f.hp);
+    later(() => { if (duel === D) CM.session.duelEnd(D.sim.over, h2, D.sim.end); }, reduced() ? 300 : 900);
+  }
+  // ---- picks (online; local picks mode) ----
   function showChoose() {
     const D = duel;
     D.stage = 'choose';
-    D.A.pick.textContent = ''; D.B.pick.textContent = '';
-    D.arena.classList.remove('is-revealed');
+    D.F.forEach(f => { f.pick.textContent = ''; });
+    D.stage$.classList.remove('is-revealed');
     D.prompt.textContent = `${D.seat}, choose your move`;
-    D.round.textContent = `Round ${D.d.round}`;
+    D.round.textContent = `Round ${D.d.round} of ${DUEL_ROUNDS}`;
+    D.badgeN.textContent = String(Math.min(D.d.round, DUEL_ROUNDS));
     showView('choose');
     if (!reduced()) D.views.choose.animate([{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}], {duration: 240, easing: ease().enter});
     D.gestureButtons[0].focus({preventScroll: true});
@@ -429,34 +642,71 @@
   function showWaiting(seat, sealed) {
     const D = duel;
     D.stage = 'waiting';
-    D.round.textContent = `Round ${D.d.round}`;
+    D.round.textContent = `Round ${D.d.round} of ${DUEL_ROUNDS}`;
+    D.badgeN.textContent = String(Math.min(D.d.round, DUEL_ROUNDS));
     D.passKicker.textContent = sealed ? 'Choice sealed' : 'Choice pending';
     D.passTitle.textContent = `Waiting for ${seat}`;
     D.passHint.textContent = sealed ? 'Your choice stays hidden until both fighters have chosen.' : `${seat} is choosing in secret.`;
     D.passGo.hidden = true;
     showView('pass');
   }
-  function roundLine(a, b, d) {
-    const A = GESTURES[a].name, B = GESTURES[b].name;
-    if (a === b) return `Both chose ${A}. Both fighters lose 1 stamina.`;
-    if (b === (a + 1) % 3) return `${B} beats ${A}. ${d.attacker}'s attacker loses 1 stamina.`;
-    return `${A} beats ${B}. ${d.defender}'s defender loses 1 stamina.`;
+  function roundLine(a, b) {
+    if (a === b) return a === 1 ? 'Both guard. Nothing lands.' : `Both chose ${GESTURES[a].name}. Both take ${a === 2 ? 4 : 2}.`;
+    const win = b === (a + 1) % 3 ? a : b, lose = win === a ? b : a;
+    return `${GESTURES[win].name} beats ${GESTURES[lose].name}.`;
   }
-  function clash(D, a, b) {
-    D.A.pick.textContent = GESTURES[a].name;
-    D.B.pick.textContent = GESTURES[b].name;
-    D.arena.classList.add('is-revealed');
-    if (reduced()) return;
-    const lunge = (el, dir) => el.animate([
-      {transform: 'none'}, {transform: `translateX(${dir * 34}px) scale(1.06)`, offset: .4}, {transform: `translateX(${dir * -6}px)`, offset: .7}, {transform: 'none'}
-    ], {duration: 520, easing: ease().inPlace});
-    lunge(D.A.art, 1); lunge(D.B.art, -1);
-    for (const p of [D.A.pick, D.B.pick]) p.animate([{opacity: 0, transform: 'scale(.6)'}, {opacity: 1, transform: 'scale(1.1)', offset: .6}, {opacity: 1, transform: 'none'}], {duration: 360, delay: 160, easing: ease().enter, fill: 'backwards'});
+  // Act one round out: fighters close in, the sim plays both picks, then the event's numbers stand.
+  function actRound(D, a, b, before, d, done) {
+    const S = D.sim, FIGHT = CM.fighter.FIGHT, KEY = CM.fighter.KEY;
+    S.over = null; S.end = null; S.stop = 0; S.t = 0;
+    S.f.forEach((f, i) => { Object.assign(f, {x: 500 + (i ? 70 : -70), y: 0, vy: 0, vx: 0, dir: i ? -1 : 1, act: 'idle', at: 0, prev: 0, hit: false, hp: 99}); });
+    D.F[0].pick.textContent = GESTURES[a].name; D.F[1].pick.textContent = GESTURES[b].name;
+    D.stage$.classList.add('is-revealed');
+    const key = p => p === 1 ? KEY.D : p === 0 ? KEY.A : KEY.B;
+    const settleRound = () => {
+      S.f.forEach((f, i) => { f.hp = d.h[i]; f.act = d.h[i] <= 0 ? 'ko' : 'idle'; f.x = FIGHT.START[i]; f.dir = i ? -1 : 1; });
+      if (d.stage === 'done' && d.h[0] > 0 && d.h[1] > 0) S.f[d.outcome === 'defended' ? 0 : 1].act = 'ko';
+      drawStage(D);
+      [0, 1].forEach(i => { if (d.hit && d.hit[i]) floatNum(D, place(D, S.f[i]).x, D.stage$.clientHeight * .3, `\u2212${d.hit[i]}`, d.hit[i] >= 4 ? 'is-special' : ''); });
+      setHp(D.A, d.h[0], D.max[0], true); setHp(D.B, d.h[1], D.max[1], true);
+      done();
+    };
+    if (reduced()) { settleRound(); return; }
+    D.acting = true;
+    let tick = 0;
+    const run = () => {
+      if (duel !== D) return;
+      for (let n = 0; n < 2 && tick < 56; n++, tick++) {
+        CM.fighter.step(S, [a, b].map(p => (p === 1 || tick === 0) ? key(p) : 0));
+        if (S.ev.length) fightEvents(D, S.ev, false);
+      }
+      drawStage(D);
+      if (tick < 56) later(run, 33);
+      // Events that arrived while the round played (online, the other seat may already be choosing) replay after it.
+      else later(() => { D.acting = false; if (duel === D) { settleRound(); for (const q of D.queue.splice(0)) if (duel === D) onDuel(q); } }, 120);
+    };
+    drawStage(D);
+    later(run, 120);
   }
   function onDuel(d) {
     if (!duel) openDuel(d);
+    if (duel.acting && !duel.live) { duel.queue.push(d); return; }
     const D = duel;
     D.d = d; D.seat = d.seat;
+    if (D.live) {
+      if (d.stage === 'choose' && !D.stage) { startLive(D); return; }
+      if (d.stage !== 'done') return;
+      D.stage = 'done';
+      const won = d.outcome === 'capture won';
+      const pct = i => Math.round(100 * Math.max(0, d.h[i]) / D.max[i]);
+      D.line.textContent = d.end === 'time'
+        ? (won ? `Time. ${d.attacker} has more left (${pct(0)}% to ${pct(1)}%) and takes ${square(d.to)}.` : `Time. ${d.defender} holds ${square(d.to)} (${pct(1)}% to ${pct(0)}%).`)
+        : (won ? `${d.attacker} wins the duel and takes ${square(d.to)}.` : `${d.defender} holds ${square(d.to)}. The attacker falls.`);
+      D.sub.textContent = `Health ${Math.max(0, d.h[0])} \u2013 ${Math.max(0, d.h[1])}.`;
+      setContinue(D);
+      showView('result');
+      return;
+    }
     if (online() && (d.stage === 'choose' || d.stage === 'sealed')) {
       if (d.seat === CM.match.seat) showChoose(); else showWaiting(d.seat, d.stage === 'sealed');
       return;
@@ -468,34 +718,42 @@
       D.passGo.hidden = false;
       D.stage = 'sealed';
       D.passTitle.textContent = `Pass to ${d.seat}`;
-      D.passGo.textContent = `I'm ${d.seat} — choose`;
+      D.passGo.textContent = `I'm ${d.seat} \u2014 choose`;
       showView('pass');
       D.passGo.focus({preventScroll: true});
       return;
     }
     const [a, b] = d.last;
-    D.stage = d.stage;
-    D.round.textContent = d.stage === 'done' ? 'Final round' : `Round ${d.round - 1}`;
-    clash(D, a, b);
-    setPips(D.A, d.h[0], D.A.max, true);
-    setPips(D.B, d.h[1], D.B.max, true);
-    if (d.stage === 'round') {
-      D.line.textContent = roundLine(a, b, d);
-      D.sub.textContent = `Stamina ${d.h[0]} – ${d.h[1]}. ${d.seat} chooses first next round.`;
-      D.next.textContent = online() ? `Round ${d.round}` : `Round ${d.round}: pass to ${d.seat}`;
-    } else {
-      D.line.textContent = d.outcome === 'capture won'
-        ? `${d.attacker} wins the duel and takes ${square(d.to)}.`
-        : `${d.defender} holds ${square(d.to)}. The attacker falls.`;
-      D.sub.textContent = roundLine(a, b, d);
-      setContinue(D);
-      // Online the clock runs on, so the result does not wait for a tap forever.
-      if (online()) later(() => { if (duel === D && D.stage === 'done') finishDuel(); }, 6000);
-      D.A.el.classList.toggle('is-down', d.outcome === 'defended');
-      D.B.el.classList.toggle('is-down', d.outcome !== 'defended');
-    }
-    showView('result');
-    D.next.focus({preventScroll: true});
+    D.stage = d.stage === 'done' ? 'acting-done' : 'acting';
+    D.round.textContent = d.stage === 'done' ? (d.end === 'time' ? 'Time' : 'Final round') : `Round ${d.round - 1} of ${DUEL_ROUNDS}`;
+    D.prompt.textContent = '';
+    showView('fight');
+    D.pauseBtn.hidden = true;
+    const g = gen;
+    actRound(D, a, b, null, d, () => {
+      if (duel !== D || g !== gen) return;
+      D.stage = d.stage;
+      if (d.stage === 'round') {
+        D.line.textContent = roundLine(a, b);
+        D.sub.textContent = `${d.attacker} \u2212${d.hit ? d.hit[0] : 0} \u00b7 ${d.defender} \u2212${d.hit ? d.hit[1] : 0}. ${d.seat} chooses first next round.`;
+        D.next.textContent = online() ? `Round ${d.round}` : `Round ${d.round}: pass to ${d.seat}`;
+        D.next.disabled = false;
+      } else {
+        const won = d.outcome === 'capture won', ko = d.end !== 'time';
+        callOut(D, ko ? 'K.O.' : 'Time', ko ? 'is-ko' : 'is-time', 900, true);
+        CM.fx.cue(ko ? 'fight-ko' : 'fight-time');
+        const pct = i => Math.round(100 * Math.max(0, d.h[i]) / D.max[i]);
+        D.line.textContent = ko
+          ? (won ? `${d.attacker} wins the duel and takes ${square(d.to)}.` : `${d.defender} holds ${square(d.to)}. The attacker falls.`)
+          : (won ? `Time. ${d.attacker} has more left (${pct(0)}% to ${pct(1)}%) and takes ${square(d.to)}.` : `Time. ${d.defender} holds ${square(d.to)} (${pct(1)}% to ${pct(0)}%).`);
+        D.sub.textContent = roundLine(a, b);
+        setContinue(D);
+        // Online the clock runs on, so the result does not wait for a tap forever.
+        if (online()) later(() => { if (duel === D && D.stage === 'done') finishDuel(); }, 6000);
+      }
+      showView('result');
+      D.next.focus({preventScroll: true});
+    });
   }
   // After the result the duel stays up until the move has settled ('handoff' or 'over' arrived).
   function setContinue(D) {
@@ -810,7 +1068,9 @@
     {title: 'Play a card before moving', text: 'Pick a card, then move. Its rule bends chess for that one move, like a pawn stepping sideways. Gold diamonds mark squares only the card unlocks. Played cards are spent.',
       art: '<rect x="4" y="12" width="22" height="30" rx="3" fill="#fbf1d9" stroke="#e7a23b" stroke-width="2"/><path d="M9 20h12M9 25h8" stroke="#5c6a61" stroke-width="2" stroke-linecap="round"/><path d="M28 27h10" stroke="#f4c14f" stroke-width="3" stroke-linecap="round"/><path d="m35 22 5 5-5 5" fill="none" stroke="#f4c14f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="42" y="16" width="20" height="20" fill="#739552"/><path d="m52 19 7 7-7 7-7-7Z" fill="#f4c14f" stroke="#1b2420" stroke-width="1.5"/>'},
     {title: 'World cards and the die', text: 'World cards arrive dormant, each with its own number. After each of your moves, while you hold a dormant one, roll the die: the card whose number comes up wakes for both players. Playing a world sets how the game is won; a later world replaces it.',
-      art: '<path d="m40 8 3 8 8-3-4 8 8 3-8 3 4 8-8-3-3 8-3-8-8 3 4-8-8-3 8-3-4-8 8 3Z" fill="#e05a4a" opacity=".85"/><rect x="10" y="22" width="30" height="30" rx="6" fill="#fffaf0" stroke="#1b2420" stroke-width="2.5"/><g fill="#1b2420"><circle cx="18" cy="30" r="2.6"/><circle cx="32" cy="30" r="2.6"/><circle cx="18" cy="37" r="2.6"/><circle cx="32" cy="37" r="2.6"/><circle cx="18" cy="44" r="2.6"/><circle cx="32" cy="44" r="2.6"/></g>'}
+      art: '<path d="m40 8 3 8 8-3-4 8 8 3-8 3 4 8-8-3-3 8-3-8-8 3 4-8-8-3 8-3-4-8 8 3Z" fill="#e05a4a" opacity=".85"/><rect x="10" y="22" width="30" height="30" rx="6" fill="#fffaf0" stroke="#1b2420" stroke-width="2.5"/><g fill="#1b2420"><circle cx="18" cy="30" r="2.6"/><circle cx="32" cy="30" r="2.6"/><circle cx="18" cy="37" r="2.6"/><circle cx="32" cy="37" r="2.6"/><circle cx="18" cy="44" r="2.6"/><circle cx="32" cy="44" r="2.6"/></g>'},
+    {title: 'Trial by Combat', text: 'In this world a capture between non-kings is a fight. Pass and Play fights live on one screen: move, jump, Guard, Strike (2) and Special (4); Guard takes 1 from a Strike and parries a Special. Online, both pick in secret each round, up to 5. Bigger pieces have more health; a tie goes to the defender.',
+      art: '<path d="M4 50h56" stroke="#f4c14f" stroke-width="3" stroke-linecap="round"/><rect x="6" y="6" width="22" height="5" rx="1" fill="#f4c14f" transform="skewX(-14)"/><rect x="38" y="6" width="20" height="5" rx="1" fill="#f4c14f" transform="skewX(14)"/><path d="M14 48V34c0-6 4-10 9-10l3 4-5 3 3 4v13Z" fill="#fff5d9" stroke="#4c4636" stroke-width="2" stroke-linejoin="round"/><path d="M40 48V26h4v3h3v-3h4v3h3v-3h4v22Z" fill="#283a39" stroke="#182724" stroke-width="2" stroke-linejoin="round"/><path d="m30 30 6-4-2 6 5-1-7 7 1-5Z" fill="#e05a4a"/>'}
   ];
   function howToPlay(options) {
     const o = options || {};
@@ -859,7 +1119,7 @@
       closePromo(false);
       const g = gen;
       // Online a resignation can end the match mid-duel: nothing to wait for, drop the duel.
-      if (duel && online() && duel.stage !== 'done') { const D = duel; duel = null; cover('duel', false); D.handle.close(); }
+      if (duel && online() && duel.d.stage !== 'done' && !duel.queue.some(q => q.stage === 'done')) { const D = duel; duel = null; cover('duel', false); D.handle.close(); }
       if (duel) { settleDuel('over', d, g); return; }
       later(() => whenFree(() => showOver(d, g)), reduced() ? 0 : 420);
     },

@@ -128,6 +128,26 @@ async function main() {
     ok(await page.eval('CM.sound.level() === "low" && JSON.parse(localStorage.getItem("cm.sound")).level === "low" && document.querySelector(".mo-menu__sound [data-sound=low]").getAttribute("aria-pressed") === "true"'), 'menu Sound row sets and stores Low');
     clean(page, 'main run');
   });
+  // A live Pass & Play fight (docs/design/chaos-engine.md 6.4): the attacker walks in and lands Specials until
+  // the knockout. Sparks, numbers, shake and the K.O. call stay under 50 ms of main-thread work per frame.
+  await cdp.run(url, {width: 1366, height: 768}, async page => {
+    await toTable(page);
+    await page.eval(() => { const s = CM.match.s; s.mode = 'duel'; s.b[43] = 'p'; CM.session.select(52); CM.session.select(43); return true; });
+    await page.waitFor('document.querySelector("dialog[open].mo-duel .is-live")', 3000);
+    await page.wait(1700); // Ready, Fight!
+    const key = (code, type) => page.eval((c, t) => { dispatchEvent(new KeyboardEvent(t, {code: c, key: c})); return true; }, code, type);
+    const fj = await page.jank(async () => {
+      await key('KeyD', 'keydown'); await page.wait(700); await key('KeyD', 'keyup');
+      for (let i = 0; i < 6 && await page.eval('CM.match.phase === "duel"'); i++) { await key('KeyG', 'keydown'); await page.wait(60); await key('KeyG', 'keyup'); await page.wait(900); }
+      await page.wait(600);
+    });
+    console.log(`  live fight to K.O.: worst main-thread work ${fj.worstWork} ms, rAF max ${fj.rafMax} ms (info) over ${fj.frames} frames`);
+    ok(fj.worstWork < 50, `live fight: main-thread work per frame < 50 ms (worst ${fj.worstWork}; ${JSON.stringify(fj.entries)})`);
+    const played = await page.eval('CM.fx.played()');
+    ok(played.includes('fight-special') && played.includes('fight-ko') && await page.eval('CM.match.phase !== "duel" && /takes/.test(document.querySelector(".mo-result__line").textContent)'), 'Specials land, the K.O. sounds and the attacker takes the square: ' + played.join());
+    await page.screenshot(path.join(shots, 'fx-fight-ko-1366x768.png'));
+    clean(page, 'live fight');
+  });
 }
 
 async function titleRun() {
