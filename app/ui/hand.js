@@ -1,6 +1,7 @@
 'use strict';
 // CM.hand.mount(container) -> {unmount()}: the active seat's hand as a Hearthstone-style fan.
-// CM.inspect(id, {actions:[{label, kind, onClick}], extra, onClose}) -> dialog handle: a large card.
+// CM.inspect(id, {actions:[{label, kind, onClick}], extra, onClose}) -> dialog handle: the card with its
+// "How it plays" help (CM.cardHelp.panel), or a large card alone when card-help.js is not loaded.
 //
 // Structure (built once per card, never re-rendered while shown):
 //   .hand > .hand__scrim (spread backdrop) + .hand__more ("+N", compact) + .hand__fan > button.hand__slot xn
@@ -50,6 +51,15 @@
   function inspect(id, options) {
     if (!Object.prototype.hasOwnProperty.call(cards, id)) return null;
     const o = options || {};
+    // "How it plays" (docs/design/cards-v2.md section 4): the help panel keeps the .inspect class names, so the
+    // privacy wipe below and the audits find the same parts. Its player stops when the dialog closes.
+    if (CM.cardHelp) {
+      const help = CM.cardHelp.panel(id, {extra: o.extra});
+      const actions = o.actions && o.actions.length ? o.actions : [{label: 'Close', kind: 'primary'}];
+      inspectBody = help.el;
+      return CM.shell.dialog({title: cards[id][1], body: help.el, actions, className: 'cm-inspect', dismissible: true,
+        onClose: () => { help.destroy(); if (inspectBody === help.el) inspectBody = null; if (o.onClose) o.onClose(); }});
+    }
     const body = document.createElement('div');
     body.className = 'inspect';
     body.innerHTML = `<div class="inspect__card">${CM.card(id, {variant: 'full'})}</div>` +

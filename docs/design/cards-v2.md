@@ -57,9 +57,9 @@ Nine new cards (44 in all). Every text is at most 92 characters (counted with No
 | Blunderbuss | Mythic | Status | Move your king. For 5 turns it may also capture two squares away in a straight line. (84) | status layer, `threat()` |
 | Snare | Mythic | Status | Make a normal move, then hide a snare in your half. An enemy non-king that steps on it dies. (92) | status layer, **hidden info**, pick phase |
 | Love Potion | Jester | Status | Move your queen. For 5 turns, an enemy she ends beside joins you. If she checks, all defect. (91) | status layer, **side change**, pick phase |
-| Plague Rat | Jester | Status | Move, then infect a pawn, knight or rook. It spreads to neighbours; the sick die in 3 turns. (90) | status layer, end-of-ply step, pick phase |
+| Plague Rat | Jester | Status | Infect your pawn, knight or rook and move it. Neighbours catch it; the sick die in 3 turns. (91) | status layer, end-of-ply step |
 | Changeling | Jester | Board | Make a normal move, then a random piece of yours and one of theirs swap places. No kings. (89) | random effect |
-| Here Be Dragons | Jester | Board | Lose a bishop; your knights fuse into a Dragon that burns pawns. Enemy pawns gain Cold Feet. (92) | **new piece type**, side-scoped law, pick phase |
+| Here Be Dragons | Jester | Board | Lose a bishop; your knights fuse into a Dragon that burns pawns. Enemy pawns gain Cold Feet. (92) | **new piece type**, side-scoped law, pick phase, rook fireballs |
 
 **Shared definitions** (all new cards):
 - A **turn** is one of the card owner's turns. "For 5 turns" counts the turn the card is played as turn 1, so the status ends after the owner's fifth move. Stored as plies in `s.status[].plies` (section 7 of the engine design: `{kind, at, owner, plies}`).
@@ -101,7 +101,8 @@ Nine new cards (44 in all). Every text is at most 92 characters (counted with No
 - **Engine:** a new board operation, changing a piece's side (`b[i]` case flip), with its statuses. `ending()` must see the picked conversion, so the pick runs before the end check, as Drummer Boy's place does.
 
 ### 2.7 Plague Rat (Jester, Status): the friends' virus
-- **Rule:** make a normal move, then pick any pawn, knight or rook (either side) to infect. Kings, bishops and queens are immune ("holy"). At the end of every ply, in this order:
+*Changed by the user on 2026-12-12: the rat infects one of your own pieces, which you then carry into the enemy. Before, the mover infected any piece after a normal move.*
+- **Rule:** play it on one of your own pawns, knights or rooks. That piece is infected and makes a normal move (captures allowed); the spread runs from where it lands. So the carrier is a plague you aim: walk it into their pawn chain, but a careless move infects your own army, and an unlucky game leaves only bishops, queens and kings standing. Kings, bishops and queens are immune ("holy"). No pick phase: the infected piece is the moved piece. At the end of every ply, in this order:
   1. every infected piece counts down one ply; a piece reaching 0 dies (removed; nobody gets material credit);
   2. every pawn, knight or rook beside (8 neighbours) a surviving infected piece becomes infected with a fresh count.
   A fresh infection lasts 6 plies: 3 turns of each side.
@@ -116,6 +117,9 @@ Nine new cards (44 in all). Every text is at most 92 characters (counted with No
 ### 2.9 Here Be Dragons (Jester, Board): the friends' dragon, **new piece type**
 - **Rule:** play it on one of your two knights. That knight makes a normal knight move and becomes a **Dragon**; your other knight and one of your bishops (you pick, if you have two) are removed. Needs both knights and a bishop.
 - **The Dragon** moves and captures like a knight. As its move it may instead **burn** an enemy pawn a knight's jump away: the pawn is removed and the Dragon stays.
+- **Hard to kill** (user, 2026-12-12): a fresh Dragon can be captured only by a knight. Each **fireball** that hits it adds a scorch mark; with two marks any piece can capture it.
+- **Fireballs** (user, 2026-12-12): while a Dragon is on the board, the other side's rooks gain a fireball. A fireball is the rook's whole move: aimed along the rook's line (orthogonal, every square between empty) at the enemy Dragon, and only at a Dragon. The rook stays where it is and the Dragon gets one scorch mark (at most two; marks never fade). Decisions I made, open to change: only the Dragon's opponent fires (a side never burns its own Dragon); the line must be clear, like a rook capture; a fireball is a normal move of the rook, so it needs no card, is not a law and can't be played as a card's move; a fireball never gives check by itself.
+- **Check-safety for the Dragon:** while it has fewer than two marks, a king or any non-knight can't capture it, so a Dragon check can only be answered by a knight capture, a block (impossible against a knight jump) or a king move. `threat()` is unchanged (the Dragon attacks like a knight); `targets()` drops non-knight captures of a Dragon with fewer than two marks. A fireball removes nothing, so it can't expose the mover's king.
 - **The curse:** while your Dragon is on the board, every enemy pawn has Cold Feet (may step back one empty square). That includes Cold Feet's home-rank promotion (`tests/engine.cjs` line 21, user's ruling of 2026-12-11), so the curse can hand the opponent a queen. It is a side-scoped law computed from the board (an enemy Dragon exists), not stored in `s.laws`, and it ends when the Dragon is captured.
 - **Check-safety:** removing your own knight and bishop can expose your king, so `legal()` simulates the removal (the bishop pick offers only safe bishops). Burning removes an enemy pawn, which can't expose your king, and resolves a pawn check.
 - **What it costs to build** (flag): a new piece letter (`d`/`D`) through `targets()`, `threat()`, notation, `chessman()` art, the board view, `server/src/view.js` validation, the fighter's `HEALTH` (proposal 15), promotion lists (never promote to a Dragon), Understudy, Ugly Duckling, Changeling, FX and every audit with piece lists. Merging was parked in M3; this is a narrow version (one recipe, one new piece). Balance flag: you give up about 6 points of material (a bishop and a knight) for a knight that snipes pawns; playtest before tuning.
@@ -124,7 +128,7 @@ Nine new cards (44 in all). Every text is at most 92 characters (counted with No
 | Flag | Cards |
 |---|---|
 | Needs the status layer (stage 5) | Tin Soldier, Red Cloak, Ugly Duckling, Blunderbuss, Snare, Love Potion, Plague Rat |
-| New mechanic beyond statuses | Red Cloak (forced capture filter), Love Potion (side change), Plague Rat (end-of-ply step), Here Be Dragons (new piece, side-scoped law), pick phase (Snare, Love Potion, Plague Rat, Here Be Dragons) |
+| New mechanic beyond statuses | Red Cloak (forced capture filter), Love Potion (side change), Plague Rat (end-of-ply step), Here Be Dragons (new piece, side-scoped law, rook fireballs, knight-only capture until scorched twice), pick phase (Snare, Love Potion, Here Be Dragons) |
 | Hidden information online | **Snare** only. The random results (Ugly Duckling, Changeling) are made by the server and public. |
 | Engine hash change, server tests, redeploy with your yes | all nine |
 | CPU risk (Workers 10 ms) | Plague Rat and Love Potion make `legal()` simulate more; Blunderbuss and statuses grow `threat()`. Measure with the int CPU case, as stage 2 did. |
@@ -237,13 +241,13 @@ Short form: **Why** (the panel's "Why it matters") · **Fine** (fine print rows)
 - **Blunderbuss** (M). Why: for 5 turns your king shoots two squares in a line, so attackers must keep their distance. Fine: only with the square between empty; never into check; the reach counts as attack (it guards squares); never a law. Demo: king on e1 shoots a knight on e3.
 - **Snare** (M). Why: a hidden trap your opponent can't see. Fine: your half only; enemy non-kings die on it; a king clears it; your pieces are safe on it; it doesn't spring if that would expose their own king; never a law; hidden online. Demo: snare hidden on d3 (shown only on your view), an enemy knight lands, it's gone.
 - **Love Potion** (J). Why: your queen wins pieces by standing beside them, but if she gives check she falls for the king and takes them all to the other side. Fine: one enemy (not king or queen) per move, your pick; 5 turns; a check that would expose your king after the switch is illegal; discovered checks by others don't count; never a law. Demo: (mockup) she wins a knight, then checks and everything changes colour.
-- **Plague Rat** (J). Why: infect a pawn chain, theirs or yours; it spreads and the sick die. Fine: kings, bishops and queens are immune; spreads to neighbours each ply; dies 3 turns after catching it; deaths are part of the move, so a move whose plague death exposes your king is illegal; never a law. Demo: (mockup) one pawn infected, the chain catches it, three pawns fall.
+- **Plague Rat** (J). Why: infect one of your own pieces and march it into their army; a careless step infects yours instead. Fine: only your own pawn, knight or rook carries it, and it is the piece that moves; kings, bishops and queens are immune; spreads to neighbours (both sides) each ply; dies 3 turns after catching it; deaths are part of the move, so a move whose plague death exposes your king is illegal; never a law. Demo: your knight is infected, jumps into their pawn chain, the chain catches it, the pawns fall. (The mockup still shows the old version.)
 
 #### Board
 - **Drummer Boy** (E). Why: a free pawn on your second rank, to plug a hole or block a check. Fine: you pick the square; in check only blocking squares; the pawn can give check; never a law. Demo: a pawn appears on f2, blocking a bishop check.
 - **Ashen Foal** (L). Why: a knight that captures leaves a pawn behind where it started. Fine: only if the knight wins the capture (a won duel counts); not on rank 1 or 8; Unhinged knight slot, not a Pandemonium law. Demo: knight takes on e5 and a pawn rises on d3.
 - **Changeling** (J). Why: one of your pieces and one of theirs trade places at random. Fine: no kings; a pawn never lands on an end rank; only swaps that keep your king safe; can give check or mate; never a law. Demo: your knight and their rook swap.
-- **Here Be Dragons** (J). Why: fuse your knights into a Dragon that burns pawns from afar, but their pawns learn to run backwards. Fine: costs your other knight and a bishop; the Dragon moves like a knight; burning a pawn a knight's jump away is its move; while it lives their pawns have Cold Feet, home-rank promotion included; never a law. Demo: two knights fuse, the Dragon burns a pawn, an enemy pawn retreats.
+- **Here Be Dragons** (J). Why: fuse your knights into a Dragon that burns pawns from afar, but their pawns learn to run backwards. Fine: costs your other knight and a bishop; the Dragon moves like a knight; burning a pawn a knight's jump away is its move; only a knight can capture it until it has taken two fireballs; while it lives their pawns have Cold Feet, home-rank promotion included, and their rooks can throw fireballs at it along a clear line (the rook stays put); never a law. Demo: two knights fuse, the Dragon burns a pawn, an enemy rook scorches it twice, then a bishop takes it.
 
 #### Hand
 - **Second Post** (N). Why: a normal move plus a card: pure value. Fine: any normal move; with an empty deck you draw nothing; online your opponent sees that you drew, not what; never a law. Demo: (mockup) a pawn move, then a card slides into the hand.
@@ -274,5 +278,6 @@ Plates for the nine new cards follow `docs/review/plate-brief.md`; the mockup us
 ## 6. Open points
 - Jester quota (1 up to 10 cards, 2 from 15) is a guess until Playtest 3.
 - Plague spread speed (every ply vs every round).
+- Fireballs (user, 2026-12-12): whether the Dragon's own side may also fire, and whether a fireball needs a clear line; my defaults are "no" and "yes" (section 2.9).
 - Status badges on the table board are a new component (the mockup shows them on the mini board); the table version needs its own look check at stage 3.
 - Not verified: how any new card plays in practice (no engine code exists); CPU cost of the new `legal()` simulations.

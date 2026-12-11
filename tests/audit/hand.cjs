@@ -171,6 +171,8 @@ async function wideRun() {
     ok(seal.text === 'Dormant' && seal.die && seal.band === 'World number 1', 'dormant world card: seal with its die face, number on the band ' + JSON.stringify(seal));
     ok(insp.lifted === 0, 'the card goes back down while inspect is open');
     ok(insp.title.includes('inset') && insp.chip, 'inspect: dialog title visually hidden; name, rarity and rule beside the card');
+    ok(await page.eval('!!document.querySelector("#dialog .ch__stage .mb") && /Worlds/.test(document.querySelector("#dialog .ch__kind").textContent) && document.querySelectorAll("#dialog .ch__fine li").length >= 4'),
+      'inspect shows How it plays: kind, mini board and fine print');
     await page.screenshot(path.join(shots, 'hand-1440-inspect.png'));
     await page.key('Escape');
     await page.waitFor('!document.getElementById("dialog").open', 2000);
@@ -343,15 +345,20 @@ async function sizedRun(width, height, label, options) {
       }
       await page.waitFor('document.getElementById("dialog").open && document.getElementById("dialog").classList.contains("cm-inspect")', 2000);
       await page.wait(420);
-      const fits = await page.eval(() => { const d = document.getElementById('dialog').getBoundingClientRect(), c = document.querySelector('#dialog .cm-card').getBoundingClientRect();
-        return {d: [d.top, d.bottom, d.left, d.right], c: c.width, ih: innerHeight, iw: innerWidth, lifted: document.querySelectorAll('.hand__slot.is-hover').length}; });
-      ok(fits.d[0] >= 0 && fits.d[1] <= fits.ih && fits.d[2] >= 0 && fits.d[3] <= fits.iw && fits.c >= 200, `${label}: inspect fits with a large card (${JSON.stringify(fits)})`);
+      // Cards v2 (docs/design/cards-v2.md 4.2): the How it plays panel. The card is large beside the help on wide
+      // screens and a small head under 720 px; the 16 px rule, the mini board and the buttons are always visible.
+      const fits = await page.eval(() => { const dl = document.getElementById('dialog'), d = dl.getBoundingClientRect(), big = dl.querySelector('.inspect__card .cm-card').getBoundingClientRect(),
+        head = dl.querySelector('.ch__thumb .cm-card').getBoundingClientRect(), a = dl.querySelector('.cm-dialog__actions').getBoundingClientRect();
+        return {d: [d.top, d.bottom, d.left, d.right], c: Math.round(big.width || head.width), small: !big.width, ih: innerHeight, iw: innerWidth, board: !!dl.querySelector('.ch__stage .mb'),
+          rulePx: parseFloat(getComputedStyle(dl.querySelector('.inspect__rule')).fontSize), act: a.bottom <= d.bottom + .5 && a.height > 0, lifted: document.querySelectorAll('.hand__slot.is-hover').length}; });
+      ok(fits.d[0] >= 0 && fits.d[1] <= fits.ih && fits.d[2] >= 0 && fits.d[3] <= fits.iw && fits.board && fits.rulePx >= 16 && fits.act &&
+        (fits.iw < 720 ? fits.small && fits.c >= 56 : !fits.small && fits.c >= 150), `${label}: inspect fits with its card, 16 px rule, board and buttons (${JSON.stringify(fits)})`);
       ok(fits.lifted === 0, `${label}: no card stays lifted under inspect`);
       if (kind === 'compact') {
         const side = await page.eval(() => { const d = document.getElementById('dialog'), c = d.querySelector('.inspect__card .cm-card').getBoundingClientRect(), n = d.querySelector('.inspect__name').getBoundingClientRect(),
           rule = d.querySelector('.inspect__rule'), a = d.querySelector('.cm-dialog__actions').getBoundingClientRect(), w = d.getBoundingClientRect().width;
           return {w: Math.round(w), card: Math.round(c.width), nameRight: n.left > c.right, nameTop: Math.round(n.top - c.top), rulePx: parseFloat(getComputedStyle(rule).fontSize), gap: Math.round(a.top - rule.getBoundingClientRect().bottom)}; });
-        ok(side.nameRight && side.nameTop < 40 && side.rulePx >= 16 && side.gap < 40 && Math.abs(side.w - side.card - 300) < 60, `${label}: inspect puts name, rarity, 16 px rule and buttons top-right, width ~ card + 300 (${JSON.stringify(side)})`);
+        ok(side.nameRight && side.nameTop < 40 && side.rulePx >= 16 && side.w <= 880, `${label}: inspect puts name, rarity and the 16 px rule beside the card (${JSON.stringify(side)})`);
       }
       await page.screenshot(path.join(shots, `hand-${label}-inspect.png`));
       await page.screenshot(path.join(shots, `hand-${label}-hover.png`));

@@ -6,6 +6,8 @@
 (function () {
   const SEATS = ['White', 'Black'];
   const LONG_PRESS = 450;
+  const PIECES = [['p', 'P', 'Pawn'], ['n', 'N', 'Knight'], ['b', 'B', 'Bishop'], ['r', 'R', 'Rook'], ['q', 'Q', 'Queen'], ['k', 'K', 'King'], ['*', null, 'Any piece']];
+  const kindOf = id => CM.cardHelp ? CM.cardHelp.kindOf(id) : null;
   let st = null;
 
   const esc = s => CM.esc(s);
@@ -36,6 +38,13 @@
   function build(root) {
     const chips = ['<button type="button" class="chip cl-chip" data-filter="-1" aria-pressed="true">All</button>']
       .concat(ranks.map((label, r) => `<button type="button" class="chip cl-chip rarity-${rarity(r)}" data-filter="${r}" aria-pressed="false"><span class="cl-chip__dot" aria-hidden="true"></span>${esc(label)}</button>`));
+    // Kind chips (docs/design/cards-v2.md section 3): All plus the six kinds, each with its count; Movement opens a piece
+    // row built from SLOT (the piece each move card moves). Compact landscape folds both rows into a "Kind" popover.
+    const help = CM.cardHelp, kinds = help ? help.KINDS : [];
+    const kindChips = ['<button type="button" class="chip cl-chip" data-kind="" aria-pressed="true">All</button>']
+      .concat(kinds.map(k => `<button type="button" class="chip cl-chip" data-kind="${k}" aria-pressed="false">${help.icon(k)}${k} <span class="cl-chip__n">${Object.keys(cards).filter(id => help.kindOf(id) === k).length}</span></button>`));
+    const pieceChips = ['<button type="button" class="chip cl-chip" data-piece="" aria-pressed="true">All</button>']
+      .concat(PIECES.map(([k, p, label]) => `<button type="button" class="chip cl-chip cl-piece" data-piece="${k}" aria-pressed="false" aria-label="${label}" title="${label}">${p ? chessman(p) : '<span class="cl-piece__any">Any</span>'}</button>`));
     const quotas = ranks.map((label, r) => `<li class="cl-quota__item rarity-${rarity(r)}" data-quota="${r}">` +
       `<span class="cl-quota__name">${esc(label)}</span><span class="cl-quota__num tabular">0/0</span>` +
       `<span class="cl-quota__bar" aria-hidden="true"><span class="cl-quota__fill"></span></span></li>`).join('');
@@ -50,9 +59,14 @@
       <section class="cl-main" aria-label="Cards">
         <div class="cl-tools">
           <div class="cl-chips" role="group" aria-label="Filter by rarity">${chips.join('')}</div>
+          <button type="button" class="btn btn--quiet cl-kind-toggle" data-kind-toggle aria-expanded="false" aria-controls="cl-kindbar"${help ? '' : ' hidden'}>Kind<span class="cl-kind-toggle__now" data-kind-now></span></button>
           <button type="button" class="btn btn--quiet btn--icon cl-search-toggle" data-search-toggle aria-label="Search cards" aria-expanded="false" aria-controls="cl-search">${ICON.search}</button>
           <label class="cl-search" id="cl-search">${ICON.search}<span class="visually-hidden">Search cards</span>
             <input type="search" placeholder="Search cards" autocomplete="off" spellcheck="false" data-search></label>
+        </div>
+        <div class="cl-kindbar" id="cl-kindbar" data-kindbar${help ? '' : ' hidden'}>
+          <div class="cl-chips cl-kinds" role="group" aria-label="Filter by kind">${kindChips.join('')}</div>
+          <div class="cl-chips cl-pieces" role="group" aria-label="Movement cards by piece" data-pieces hidden>${pieceChips.join('')}</div>
         </div>
         <div class="cl-grid" role="list" aria-label="Card collection">
           <h2 class="cl-group" data-group="out" role="presentation">Not allowed in this table <span class="cl-group__note">Change the table rules in setup to use these</span></h2>
@@ -89,7 +103,8 @@
     const q = s => root.querySelector(s);
     st.el = {
       shell: q('.cl'), grid: q('.cl-grid'), groupOut: q('[data-group="out"]'), empty: q('.cl-empty'),
-      search: q('[data-search]'), searchToggle: q('[data-search-toggle]'), chips: [...root.querySelectorAll('[data-filter]')], seats: [...root.querySelectorAll('[data-seat]')],
+      search: q('[data-search]'), searchToggle: q('[data-search-toggle]'), chips: [...root.querySelectorAll('[data-filter]')], kinds: [...root.querySelectorAll('[data-kind]')],
+      pieceChips: [...root.querySelectorAll('[data-piece]')], pieces: q('[data-pieces]'), kindToggle: q('[data-kind-toggle]'), kindNow: q('[data-kind-now]'), kindbar: q('[data-kindbar]'), seats: [...root.querySelectorAll('[data-seat]')],
       back: q('[data-back]'), backLabel: q('.cl-back__label'), summary: q('.cl-summary__text'), setupLink: q('[data-setup]'),
       deck: q('.cl-deck'), body: q('.cl-deck__body'), handle: q('[data-handle]'), handleCount: q('[data-handle-count]'),
       handleFill: q('.cl-deck__handle-fill'), handleStatus: q('[data-handle-status]'), scrim: q('[data-scrim]'),
@@ -190,15 +205,23 @@
     let shown = 0, shownOut = 0;
     for (const [id, t] of st.tiles) {
       const [r, name, rule] = cards[id];
-      const ok = (st.filter < 0 || r === st.filter) && (!words || name.toLowerCase().includes(words) || rule.toLowerCase().includes(words));
+      const ok = (st.filter < 0 || r === st.filter) && (!st.kind || kindOf(id) === st.kind) && (!st.piece || st.kind !== 'Movement' || SLOT[id] === st.piece) &&
+        (!words || name.toLowerCase().includes(words) || rule.toLowerCase().includes(words));
       t.tile.hidden = !ok;
       if (ok) { shown++; if (t.tile.classList.contains('is-out')) shownOut++; }
     }
     E.groupOut.hidden = shownOut === 0;
     E.empty.hidden = shown > 0;
     E.empty.style.order = '2000';
-    E.empty.textContent = words ? `No cards match "${st.query.trim()}".` : 'No cards of this rarity.';
+    // Empty text names both filters: "No Epic Hand cards."; a piece narrows Movement: "No Rare pawn Movement cards."
+    const piece = st.kind === 'Movement' && st.piece ? (PIECES.find(p => p[0] === st.piece) || [])[2] : '';
+    const named = [st.filter >= 0 ? ranks[st.filter] : '', piece && piece !== 'Any piece' ? piece.toLowerCase() : piece ? 'any-piece' : '', st.kind].filter(Boolean).join(' ');
+    E.empty.textContent = words ? `No ${named ? named + ' ' : ''}cards match "${st.query.trim()}".` : `No ${named ? named + ' ' : ''}cards.`;
     for (const c of E.chips) c.setAttribute('aria-pressed', String(Number(c.dataset.filter) === st.filter));
+    for (const c of E.kinds) c.setAttribute('aria-pressed', String(c.dataset.kind === st.kind));
+    for (const c of E.pieceChips) c.setAttribute('aria-pressed', String(c.dataset.piece === st.piece));
+    E.pieces.hidden = st.kind !== 'Movement';
+    E.kindNow.textContent = st.kind ? `: ${st.kind}` : '';
   }
 
   // ---------- deck rows (keyed, FLIP) ----------
@@ -341,7 +364,8 @@
     const why = CM.decks.reason(CM.decks.get(st.seat), id);
     if (!why) actions.push({label: `Add to ${st.seat}'s deck`, kind: 'primary', onClick: () => { if (st) add(id); }});
     if (opener && typeof opener.focus === 'function' && document.activeElement !== opener) opener.focus({preventScroll: true});
-    if (typeof CM.inspect === 'function') return CM.inspect(id, {actions});
+    const note = why ? why : `${count(CM.decks.get(st.seat), id)} of ${CM.decks.cap(id)} copies in ${st.seat}'s deck`;
+    if (typeof CM.inspect === 'function') return CM.inspect(id, {actions, extra: CM.cardHelp ? note : ''});
     const body = document.createElement('div');
     body.className = 'cl-inspect';
     body.innerHTML = `<div class="cl-inspect__card">${CM.card(id, {variant: 'full'})}</div>` +
@@ -376,8 +400,16 @@
     if (isSheet() && !st.sheetOpen) E.body.setAttribute('inert', ''); else E.body.removeAttribute('inert');
   }
 
+  // Compact landscape: the Kind and piece rows open as a popover under the tools.
+  function setKindbar(open) {
+    const E = st.el;
+    st.kindOpen = !!open;
+    E.shell.classList.toggle('is-kind-open', st.kindOpen);
+    E.kindToggle.setAttribute('aria-expanded', String(st.kindOpen));
+  }
   function onClick(e) {
     const T = e.target.closest.bind(e.target);
+    if (st.kindOpen && !T('[data-kindbar], [data-kind-toggle]')) setKindbar(false);
     let b;
     if ((b = T('[data-add]'))) {
       if (st.suppressClick) { st.suppressClick = false; return; }
@@ -385,6 +417,9 @@
     } else if ((b = T('[data-info]'))) inspect(b.dataset.info, b);
     else if ((b = T('[data-remove]'))) CM.decks.remove(st.seat, b.dataset.remove);
     else if ((b = T('[data-filter]'))) { st.filter = Number(b.dataset.filter); applyFilterSoftly(); }
+    else if ((b = T('[data-kind]'))) { st.kind = b.dataset.kind; if (st.kind !== 'Movement') st.piece = ''; applyFilterSoftly(); if (st.kind !== 'Movement') setKindbar(false); }
+    else if ((b = T('[data-piece]'))) { st.piece = b.dataset.piece; applyFilterSoftly(); }
+    else if (T('[data-kind-toggle]')) setKindbar(!st.kindOpen);
     else if ((b = T('[data-seat]'))) { if (b.dataset.seat !== st.seat) { st.seat = b.dataset.seat; for (const t of st.tiles.values()) t.told = ''; update(); } }
     else if (T('[data-back]')) { if (st.back === 'online') CM.shell.go('online', {mode: 'lobby'}); else CM.shell.go(st.back === 'setup' ? 'setup' : 'title'); }
     else if (T('[data-setup]')) CM.shell.go('setup');
@@ -394,6 +429,12 @@
     else if (T('[data-scrim]')) setSheet(false);
   }
   function onKey(e) {
+    if (e.key === 'Escape' && st.kindOpen && !document.querySelector('dialog[open]')) {
+      e.preventDefault();
+      setKindbar(false);
+      st.el.kindToggle.focus({preventScroll: true});
+      return;
+    }
     if (e.key === 'Escape' && st.sheetOpen && !document.querySelector('dialog[open]')) {
       e.preventDefault();
       setSheet(false);
@@ -428,7 +469,7 @@
     mount(root, params) {
       const p = params || {};
       st = {root, seat: SEATS.includes(p.seat) ? p.seat : 'White', back: p.back === 'setup' || p.back === 'online' ? p.back : 'title',
-        filter: -1, query: '', tiles: new Map(), rows: new Map(), offs: [], timers: new Set(), sheetOpen: false, press: null, flying: false};
+        filter: -1, kind: '', piece: '', kindOpen: false, query: '', tiles: new Map(), rows: new Map(), offs: [], timers: new Set(), sheetOpen: false, press: null, flying: false};
       build(root);
       update();
       setSheet(false);

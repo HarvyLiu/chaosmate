@@ -389,3 +389,19 @@
 @media (hover: hover) and (pointer: fine) {
   .cl-tile__hit:hover .cl-tile__visual, .cl-tile__hit:hover ~ .cl-tile__info .cl-tile__i { transition: transform var(--dur-lift) var(--ease-lift), opacity var(--dur-lift) var(--ease-lift); }
 }
+
+/* ---------- Kind and piece rows (docs/design/cards-v2.md section 3) ---------- */
+.cl-kindbar { display: grid; gap: var(--space-2); min-width: 0; }
+.cl-kindbar[hidden], .cl-pieces[hidden], .cl-kind-toggle[hidden] { display: none !important; }
+.cl-kind-toggle { display: none; flex: none; min-height: 36px; padding: 0 var(--space-3); font-size: .85rem; white-space: nowrap; }
+.cl-kind-toggle[aria-expanded="true"] { background: var(--cream-1); color: var(--ink-0); }
+.is-portrait .cl-kindbar .cl-chips { margin: 0 calc(var(--space-4) * -1); padding-inline: var(--space-4) 24px; }
+/* Compact landscape: one "Kind" button; the rows open as a popover over the grid. */
+.is-compact .cl-main { position: relative; }
+.is-compact .cl-kind-toggle { display: inline-flex; }
+.is-compact .cl-kindbar { display: none; position: absolute; z-index: 40; max-height: calc(100dvh - 150px); overflow: auto; top: 44px; right: 0; width: min(560px, 100%); padding: var(--space-3);
+  border-radius: var(--radius-panel); background: var(--felt-2); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .12), var(--elevation); }
+.is-compact .cl.is-kind-open .cl-kindbar { display: grid; }
+.is-compact .cl-kindbar .cl-chips { flex-wrap: wrap; overflow: visible; padding: 2px; -webkit-mask-image: none; mask-image: none; }
+.cl-kind-toggle { gap: 0; }
+.cl-piece[aria-pressed="true"] .chessman.ivory { --edge: #1b2420; }

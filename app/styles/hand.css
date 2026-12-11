@@ -217,31 +217,18 @@
 }
 
 /* ---------- Inspect dialog (CM.inspect) ----------
-   Landscape: the card on the left, name, rarity, rule (16 px) and the buttons top-right (~300 px column).
-   Portrait: the card alone (it carries name and rarity), then any extra line and the buttons.
-   The dialog title is visually hidden; it stays as the accessible name. */
-.cm-dialog.cm-inspect {
-  --inspect-w: min(260px, calc((100dvh - 96px) / 1.4));
-  width: fit-content;
-  max-width: calc(100vw - 32px);
-  overflow: auto;
-}
-.cm-dialog.cm-inspect[open] {
-  display: grid;
-  grid-template-columns: auto 276px;
-  grid-template-rows: auto auto 1fr;
-  grid-template-areas: "card info" "card actions" "card .";
-  column-gap: var(--space-6);
-}
+   The body is the "How it plays" panel (CM.cardHelp.panel, card-help.css): the card on the left, then name, rank and
+   kind, the rule (16 px), any extra line, the mini board, Why it matters and Fine print. Under 720 px the big card gives
+   way to a compact head. The body scrolls; the buttons stay at the bottom. The dialog title is visually hidden. */
+.cm-dialog.cm-inspect { width: min(880px, calc(100vw - 24px)); padding: var(--space-5); overflow: hidden; }
+.cm-dialog.cm-inspect[open] { display: flex; flex-direction: column; }
 .cm-inspect .cm-dialog__title {
   position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
-.cm-inspect .cm-dialog__body, .cm-inspect .inspect { display: contents; }
-.cm-inspect .inspect__card { grid-area: card; --card-w: var(--inspect-w); }
-.cm-inspect .inspect__card .cm-card { box-shadow: inset 0 0 0 max(1px, calc(var(--u) * 1.5)) var(--rarity), 0 4px 0 rgba(0, 0, 0, .35), 0 16px 32px rgba(0, 0, 0, .45); }
-.cm-inspect .inspect__info { grid-area: info; display: grid; gap: var(--space-2); align-content: start; }
-.cm-inspect .cm-dialog__actions { grid-area: actions; flex-direction: row; justify-content: flex-start; margin-top: var(--space-5); }
+.cm-inspect .cm-dialog__body { display: block; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 2px var(--space-5);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+.cm-inspect .cm-dialog__actions { flex: none; flex-direction: row; justify-content: flex-end; margin-top: var(--space-4); }
 .inspect__name { font: var(--display-weight) 1.75rem/1.1 var(--font-display); letter-spacing: var(--display-tracking); color: var(--cream-0); }
 .inspect__rarity {
   display: flex; align-items: center; gap: var(--space-2);
@@ -262,14 +249,6 @@
   font-size: .95rem;
   line-height: 1.4;
 }
-.is-portrait .cm-dialog.cm-inspect[open] {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto;
-  grid-template-areas: "card" "info" "actions";
-  justify-items: center;
-  text-align: center;
+@media (max-width: 719px) {
+  .cm-dialog.cm-inspect { padding: var(--space-4); }
 }
-.is-portrait .cm-inspect .inspect__name, .is-portrait .cm-inspect .inspect__rarity, .is-portrait .cm-inspect .inspect__rule { display: none; }
-.is-portrait .cm-inspect .inspect__card { --card-w: min(260px, calc(100vw - 96px), calc((100dvh - 240px) / 1.4)); }
-.is-portrait .cm-inspect .inspect__info { margin-top: var(--space-2); }
-.is-portrait .cm-inspect .cm-dialog__actions { justify-content: center; }

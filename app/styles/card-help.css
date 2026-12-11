@@ -1,0 +1,109 @@
+/* "How it plays" panel (CM.cardHelp.panel) and the mini board (CM.miniBoard). docs/design/cards-v2.md section 4,
+   look from docs/review/card-help-mockup.html. The panel is the body of the inspect dialog (hand.css .cm-inspect). */
+.kind-ico { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- panel ---------- */
+.ch { --ch-card: min(240px, calc((100dvh - 150px) / 1.4)); display: grid; grid-template-columns: var(--ch-card) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.ch__card { --card-w: var(--ch-card); position: sticky; top: 0; }
+.ch__card .cm-card { box-shadow: inset 0 0 0 max(1px, calc(var(--u) * 1.5)) var(--rarity), 0 4px 0 rgba(0, 0, 0, .35), 0 16px 32px rgba(0, 0, 0, .45); }
+.ch__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; align-content: start; }
+.ch__head { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-items: center; }
+.ch__thumb { display: none; --card-w: 64px; }
+.ch__thumb .cm-card__rank, .ch__thumb .cm-card__no { visibility: hidden; }
+.ch__titles { display: grid; gap: var(--space-2); min-width: 0; }
+.ch .inspect__name { overflow-wrap: anywhere; }
+.ch__meta { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; }
+.ch__kind { display: inline-flex; align-items: center; gap: 6px; color: var(--cream-2); font: 800 .78rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; }
+.ch .inspect__rule { margin-top: 0; }
+.ch .inspect__extra { margin-top: 0; }
+.ch__stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); justify-items: center; padding: var(--space-4); border-radius: var(--radius-panel);
+  background: var(--felt-0); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .06); }
+.ch__board { width: 100%; display: grid; justify-items: center; gap: var(--space-2); min-width: 0; }
+.ch__say { min-height: 2.6em; max-width: 34ch; text-align: center; font: 600 .95rem/1.3 var(--font-display); color: var(--cream-0); }
+.ch__ctrl { display: flex; gap: var(--space-3); align-items: center; }
+.ch__btn { width: 40px; height: 40px; border: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 250, 240, .1); color: var(--cream-1); cursor: pointer; }
+.ch__btn:hover { background: rgba(255, 250, 240, .18); }
+.ch__btn:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.ch__btn svg { width: 16px; height: 16px; fill: currentColor; }
+.ch__dots { display: flex; gap: 6px; }
+.ch__dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 250, 240, .22);
+  transition: background-color var(--dur-glide) var(--ease-glide), transform var(--dur-glide) var(--ease-glide); }
+.ch__dots i.is-on { background: var(--gold); transform: scale(1.25); }
+.ch__sec { min-width: 0; }
+.ch__h { font: 800 .72rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--gold); margin: 0 0 var(--space-2); }
+.ch__why { line-height: 1.5; color: var(--cream-1); }
+.ch__fine { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ch__fine li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: var(--space-2); align-items: start; line-height: 1.4; color: var(--cream-2); }
+.ch__fine li b { color: var(--cream-0); font-weight: 700; }
+.ch__fine svg { width: 18px; height: 18px; margin-top: 1px; fill: none; stroke: var(--gold); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+/* Reduced motion: still boards and the captions as a list. */
+.ch__stills { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: var(--space-3); align-items: center; width: 100%; }
+.ch__stills figure { margin: 0; display: grid; gap: 6px; justify-items: center; min-width: 0; }
+.ch__stills [data-b], .ch__stills [data-a] { display: grid; justify-items: center; width: 100%; min-width: 0; }
+.ch__stills figcaption { font: 800 .7rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--cream-2); }
+.ch__arrow { color: var(--gold); font: 800 1.4rem/1 var(--font-ui); }
+.ch__steps { margin: 0; padding-left: 1.4em; color: var(--cream-1); line-height: 1.45; font-family: var(--font-display); justify-self: stretch; }
+
+/* Phone: a compact head (small card, name, rank and kind) instead of the big card. */
+@media (max-width: 719px) {
+  .ch { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  .ch__card { display: none; }
+  .ch__head { grid-template-columns: auto minmax(0, 1fr); }
+  .ch__thumb { display: block; }
+  .ch .inspect__name { font-size: 1.35rem; }
+  .ch__stage { padding: var(--space-3); }
+  .ch__stills { grid-template-columns: minmax(0, 1fr); }
+  .ch__arrow { transform: rotate(90deg); justify-self: center; }
+}
+
+/* ---------- mini board ---------- */
+.mb-wrap { display: grid; gap: var(--space-3); justify-items: center; width: 100%; cursor: pointer; }
+.mb { position: relative; width: min(260px, 100%, calc((100dvh - 200px) * var(--cols) / var(--rows))); aspect-ratio: var(--cols) / var(--rows); max-height: 300px; border-radius: var(--radius-board); overflow: hidden;
+  box-shadow: 0 0 0 2px var(--felt-0), 0 6px 18px rgba(0, 0, 0, .35); }
+.mb--wide { width: min(300px, 100%, calc((100dvh - 200px) * var(--cols) / var(--rows))); }
+.mb--still { width: min(200px, 100%) !important; }
+.mb > div, .mb > svg { position: absolute; inset: 0; }
+.mb__sq { display: grid; grid-template-columns: repeat(var(--cols), 1fr); grid-template-rows: repeat(var(--rows), 1fr); }
+.mb__sq > span { position: relative; background: var(--board-dark); }
+.mb__sq > span.is-light { background: var(--board-light); }
+.mb__sq > span.is-sel::after { content: ''; position: absolute; inset: 0; background: var(--hl-selected); }
+.mb__sq > span.is-last::after { content: ''; position: absolute; inset: 0; background: var(--hl-last); }
+.mb__sq em { position: absolute; font: 800 9px/1 var(--font-ui); font-style: normal; color: var(--board-light); opacity: .9; }
+.mb__sq span.is-light em { color: var(--board-dark); }
+.mb__sq em.f { right: 3px; bottom: 2px; }
+.mb__sq em.r { left: 3px; top: 3px; }
+.mb__path { pointer-events: none; overflow: visible; width: 100%; height: 100%; }
+.mb__path line { stroke: var(--gold); stroke-width: .07; stroke-dasharray: .16 .12; stroke-linecap: round; }
+.mb__mark { position: absolute; left: 0; top: 0; width: calc(100% / var(--cols)); height: calc(100% / var(--rows)); display: grid; place-items: center; }
+.mb__mark::before { content: ''; width: 30%; height: 30%; transform: rotate(45deg); background: var(--gold); box-shadow: 0 0 0 2px rgba(11, 32, 25, .55); }
+.mb__mark.is-hit::before { width: 78%; height: 78%; background: transparent; box-shadow: inset 0 0 0 3px var(--gold); transform: rotate(45deg) scale(.72); }
+.mb__pc { position: absolute; left: 0; top: 0; width: calc(100% / var(--cols)); height: calc(100% / var(--rows)); display: grid; place-items: center; will-change: transform; }
+.mb__pc[hidden] { display: none; }
+.mb__pc .chessman { width: 88%; height: 88%; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .22)); }
+.mb__fly { pointer-events: none; display: grid; place-items: center; }
+.mb__fly .cm-card { --card-w: 64px; }
+.mb__banner { padding: 6px 12px; border-radius: 999px; background: var(--ink-0); color: var(--gold); font: 800 .8rem/1.2 var(--font-ui); letter-spacing: .06em;
+  text-align: center; max-width: 90%; box-shadow: 0 0 0 2px var(--gold), 0 6px 18px rgba(0, 0, 0, .45); }
+.mb__banner--result { color: var(--cream-0); font-size: .85rem; }
+/* Hand cards: deck, hand and used pile (or the opponent's hand). */
+.mb-hand { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: center; align-items: end; --card-w: 40px; max-width: 100%; }
+.mb-hand__group { display: grid; gap: 4px; justify-items: center; }
+.mb-hand__cards { display: flex; gap: 4px; min-height: 56px; min-width: 40px; align-items: end; }
+.mb-hand__card { display: block; }
+.mb-hand__card .cm-card__name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-hand__card .cm-card { box-shadow: inset 0 0 0 1px var(--rarity, var(--cream-2)), 0 2px 0 rgba(0, 0, 0, .28); }
+.mb-hand__label { font: 700 .62rem/1 var(--font-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--cream-2); }
+/* Pocket Watch: the clock and its banked-time pill. */
+.mb-clock { position: relative; display: inline-grid; place-items: center; min-width: 88px; padding: 8px 14px; border-radius: 10px; background: var(--felt-2);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .12); margin-top: 8px; }
+.mb-clock__time { font: 800 1.1rem/1 var(--font-ui); color: var(--cream-0); }
+.mb-clock__bank { position: absolute; top: -10px; left: 50%; translate: -50% 0; white-space: nowrap; padding: 2px 8px; border-radius: 999px; background: var(--gold);
+  color: var(--ink-0); font: 800 .62rem/1.3 var(--font-ui); }
+.mb-clock__bank[hidden] { display: none; }
+
+/* ---------- deck builder: kind and piece chips ---------- */
+.cl-kinds .kind-ico { width: 14px; height: 14px; }
+.cl-chip__n { opacity: .6; font-weight: 600; }
+.cl-pieces .chessman { width: 22px; height: 22px; }
+.cl-piece { padding: 0 var(--space-2) !important; }
+.cl-piece__any { padding: 0 4px; }
