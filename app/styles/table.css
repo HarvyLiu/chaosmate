@@ -199,6 +199,10 @@
 .bar.is-low.is-running .bar__clock { color: #fff; }
 .bar.is-low .bar__clock::before { background: var(--chaos-dark); }
 .bar.is-low.is-running .bar__time { animation: tbl-pulse 1s ease-in-out infinite; }
+/* Pocket Watch in Standard: banked time waits for the seat's next turn (table.js clock). */
+.bar__bank { position: absolute; top: 0; right: 8px; translate: 0 -55%; padding: 2px 7px; border-radius: var(--radius-pill);
+  background: var(--gold); color: var(--ink-0); font: 800 .66rem/1.2 var(--font-ui); white-space: nowrap; pointer-events: none; }
+.bar__bank:empty { display: none; }
 @keyframes tbl-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 .bar.is-winner { box-shadow: inset 0 0 0 2px var(--gold); }
 .bar.is-winner .bar__name::after { content: " - Winner"; color: var(--gold); font-size: .85em; }

@@ -241,6 +241,11 @@ async function cardRun() {
     await page.wait(1000);
     ok(await page.eval('getComputedStyle(document.querySelector(".tbl__played")).visibility === "visible" && !!document.querySelector(".tbl__played .cm-card")'), 'Last played shows the played card');
     await page.screenshot(path.join(shots, 'table-card-1366x768.png'));
+    // Pocket Watch: Standard shows the banked 5 s as a pill for White's next turn (White's clock reads the usual
+    // budget meanwhile); Classic adds it to the game clock at once, so no pill.
+    const bank = await page.eval(() => ({clock: CM.match.clock, sec: CM.match.moveSec, notes: [...document.querySelectorAll('[data-bank]')].map(b => b.textContent).filter(Boolean),
+      white: [...document.querySelectorAll('.bar')].find(b => b.querySelector('[data-bank]').textContent) ? [...document.querySelectorAll('.bar')].find(b => b.querySelector('[data-bank]').textContent).querySelector('[data-time]').textContent : null}));
+    ok(bank.clock === 'move' ? bank.notes.join() === '+5 s next turn' && bank.white === `${Math.floor(bank.sec / 60)}:${String(bank.sec % 60).padStart(2, "0")}` : bank.notes.length === 0, 'Pocket Watch bank shown for the next turn: ' + JSON.stringify(bank));
     await page.eval(() => CM.session.resign());
     await page.wait(800);
     const txt = await page.eval('document.querySelector("[data-obj]").textContent');

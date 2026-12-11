@@ -95,7 +95,7 @@
     return '<span class="bar__disc" data-disc></span>' +
       '<span class="bar__who"><span class="bar__name" data-name></span><span class="bar__army" data-army></span></span>' +
       '<span class="bar__pts" data-pts></span>' +
-      '<span class="bar__clock clock" data-clock><span class="bar__time" data-time></span></span>';
+      '<span class="bar__clock clock" data-clock><span class="bar__time" data-time></span><span class="bar__bank" data-bank></span></span>';
   }
 
   function mount(root) {
@@ -128,7 +128,7 @@
       const bar = el[pos];
       bar.innerHTML = barHTML();
       st.bars[pos] = {bar, disc: bar.querySelector('[data-disc]'), name: bar.querySelector('[data-name]'), army: bar.querySelector('[data-army]'),
-        pts: bar.querySelector('[data-pts]'), time: bar.querySelector('[data-time]'), seat: null};
+        pts: bar.querySelector('[data-pts]'), time: bar.querySelector('[data-time]'), bank: bar.querySelector('[data-bank]'), seat: null};
     }
     st.bars.top.bar.insertBefore(el.handStack, st.bars.top.pts);
     st.bars.bottom.bar.insertBefore(el.deckStack, st.bars.bottom.pts);
@@ -305,9 +305,14 @@
     function clock(pos) {
       const B = st.bars[pos], seat = B.seat;
       if (!seat) return;
-      const ms = M.clocks[seat] || 0, txt = fmt(ms);
+      const ms = M.clocks[seat] || 0, run = running() && CM.session.activeSeat() === seat;
+      // Standard: time banked by Pocket Watch belongs to the seat's next turn, so a waiting clock shows the usual
+      // budget plus a "+5 s next turn" pill; the turn itself then starts from the larger budget.
+      const base = M.clock === 'move' && M.moveSec ? M.moveSec * 1000 : 0;
+      const banked = base && !run && M.phase !== 'over' && ms > base ? ms - base : 0;
+      const txt = fmt(banked ? base : ms), note = banked ? `+${Math.round(banked / 1000)} s next turn` : '';
       if (B.time.textContent !== txt) B.time.textContent = txt;
-      const run = running() && CM.session.activeSeat() === seat;
+      if (B.bank.textContent !== note) B.bank.textContent = note;
       B.bar.classList.toggle('is-running', run);
       // Standard (per-move budget): only the running seat's last 10 s are low; Classic: under 20 s.
       B.bar.classList.toggle('is-low', !!M.s && (M.clock === 'move' ? run && ms < 10000 : ms < 20000));
