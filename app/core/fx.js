@@ -334,11 +334,15 @@
   // An online welcome or rejoin re-emits 'over' or 'duel' right after 'start' in the same task: those restore a
   // match, they are not new moments, so they stay silent.
   let restoring = false;
-  on('start', () => { clear(); lawKey = lawsKey(); restoring = true; queueMicrotask(() => { restoring = false; }); });
+  on('start', () => { clear(); held = []; underDuel = false; lawKey = lawsKey(); restoring = true; queueMicrotask(() => { restoring = false; }); });
   on('reveal', () => { lawKey = lawsKey(); });
   // A microtask: the table has applied the move to its DOM by then (its listener runs in the same emit).
-  on('move', d => { if (d && d.from != null) queueMicrotask(() => safe(onMove, d)); });
-  on('effect', e => { if (e) queueMicrotask(() => safe(onEffect, e)); });
+  // A duel commits its move under the fight layer: hold that move's effects and play them on the board once the
+  // layer has gone (moments.js shows the board for a beat before the curtain), so both players see what happened.
+  let underDuel = false, held = [];
+  const play = (fn, arg) => { if (underDuel) held.push([fn, arg]); else queueMicrotask(() => safe(fn, arg)); };
+  on('move', d => { if (d && d.from != null) play(onMove, d); });
+  on('effect', e => { if (e) play(onEffect, e); });
   on('world', d => { if (!d || !cards[d.id]) return; note('world'); sound('world'); later(world, d.opening ? 0 : (reduced() ? 0 : LAND)); });
   // Online there is no curtain: the die is a toast, so it sounds here. Pass & Play sounds in the curtain's tumble.
   on('draw', d => { if (d && d.roll && CM.match.seat) cue(d.roll.woke ? 'wake' : 'roll'); });
@@ -348,8 +352,14 @@
     if (d.stage === 'round' || d.stage === 'done') note('duel');
   });
   on('over', () => { if (!restoring) queueMicrotask(() => safe(onOver)); });
-  CM.bus.on('cover', d => { if (d && d.covered) clear(); });
-  CM.bus.on('quit', clear);
+  CM.bus.on('cover', d => {
+    if (d && d.kind === 'duel') {
+      underDuel = !!d.covered;
+      if (!underDuel) { const list = held; held = []; for (const [fn, arg] of list) queueMicrotask(() => safe(fn, arg)); }
+    }
+    if (d && d.covered) clear();
+  });
+  CM.bus.on('quit', () => { held = []; underDuel = false; clear(); });
   // The fight screen (moments.js duel) cues each impact; the jolt on a duel result stays with the move.
   const FIGHT_SOUND = {'fight-start': 'clash', 'fight-hit': 'clash', 'fight-block': 'clank', 'fight-special': 'special', 'fight-ko': 'ko', 'fight-time': 'clank'};
   // A named moment from another screen (the curtain's die tumble): sound plus a small visual.

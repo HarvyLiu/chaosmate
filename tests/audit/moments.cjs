@@ -232,12 +232,16 @@ async function suite(page, tag, o) {
   await page.waitFor('CM.match.phase === "handoff" && !document.querySelector(".mo-view--result .btn--primary").disabled', 3000);
   ok(await page.eval(dialogOpen('mo-duel')), 'duel still up after handoff until Continue');
   await page.wait(330);
+  const flipBefore = await page.eval('document.querySelector(".board").classList.contains("is-flipped")');
   await page.click('.mo-view--result .btn--primary'); // fast Continue
-  ok(await page.eval(curtainOpen + ' && new DOMMatrix(getComputedStyle(document.getElementById("dialog")).transform).m42 === 0'), 'swap straight to a settled curtain');
-  await page.wait(500);
+  await page.waitFor('!document.querySelector("dialog[open].mo-duel")', 1500);
+  const beat = await page.eval(() => ({curtain: !!document.querySelector('dialog[open].mo-curtain'), flipped: document.querySelector('.board').classList.contains('is-flipped'), phase: CM.match.phase}));
+  ok(!beat.curtain && beat.flipped === flipBefore && beat.phase === 'handoff', 'after Continue the board shows the result in the mover\'s view before the curtain: ' + JSON.stringify(beat));
+  await page.waitFor(curtainOpen, 3000);
+  await page.wait(800);
   const expo = await page.eval(exposeStop);
-  ok(expo.frames > 10 && expo.exposed === 0, 'no visible hand face during duel, fast Continue and swap: ' + JSON.stringify(expo));
-  ok((await page.eval(privacyLeaks)).length === 0, 'privacy on the swapped curtain');
+  ok(expo.frames > 10 && expo.exposed === 0, 'no visible hand face during duel, the result beat and the curtain: ' + JSON.stringify(expo));
+  ok((await page.eval(privacyLeaks)).length === 0, 'privacy on the curtain after a duel');
   await reveal(page);
   await page.wait(500);
   const covers = await page.eval('window.__covers.slice(window.__covers.lastIndexOf("duel:true"))');
@@ -272,10 +276,27 @@ async function suite(page, tag, o) {
   await page.waitFor('!document.querySelector(".mo-view--result").hidden && /takes/.test(document.querySelector(".mo-result__line").textContent)', 2000);
   await page.waitFor('CM.match.phase === "handoff" && !document.querySelector(".mo-view--result .btn--primary").disabled', 3000);
   await tap(page, '.mo-view--result .btn--primary');
-  await page.waitFor(curtainOpen, 2000);
+  await page.waitFor(curtainOpen, 3500);
   ok(await page.eval('CM.match.scores.White === 1 && !document.querySelector(".fl-stage")'), 'live duel credited; fight layer gone');
   await reveal(page);
   await page.eval(() => CM.session.duelMode('live'));
+  // Black attacks: White still fights on the left with the left keys (user, 2026-12-12), Black on the right.
+  await restart(page);
+  await play(page, 52, 36); await reveal(page);
+  await page.eval('(() => { const s = CM.match.s; s.mode = "duel"; s.b[19] = "P"; CM.session.select(10); CM.session.select(19); return true; })()');
+  await page.waitFor(dialogOpen('mo-duel'), 2000);
+  await page.wait(o.reduced ? 1400 : 1600);
+  const sides = await page.eval(() => ({hud: [...document.querySelectorAll('.mo-hp__name')].map(n => n.textContent.split(' ')[0]), x: [...document.querySelectorAll('.fl-f')].map(f => new DOMMatrix(f.style.transform).m41)}));
+  ok(sides.hud.join() === 'White,Black' && sides.x[0] > sides.x[1], 'Black attacks: White bar and fighter on the left, Black on the right: ' + JSON.stringify(sides));
+  await page.eval('dispatchEvent(new KeyboardEvent("keydown", {code: "KeyD", key: "d"})); true'); await page.wait(400);
+  await page.eval('dispatchEvent(new KeyboardEvent("keyup", {code: "KeyD", key: "d"})); true');
+  const wx = await page.eval('new DOMMatrix(document.querySelectorAll(".fl-f")[1].style.transform).m41');
+  ok(wx > sides.x[1], 'the left keys walk White (the defender) to the right: ' + sides.x[1] + ' -> ' + wx);
+  ok(await page.eval(() => CM.session.duelEnd('defended', [7, 7], 'time')), 'mirrored fight ends through duelEnd');
+  await page.waitFor('CM.match.phase === "handoff" && !document.querySelector(".mo-view--result .btn--primary").disabled', 3000);
+  await tap(page, '.mo-view--result .btn--primary');
+  await page.waitFor(curtainOpen, 3500);
+  await reveal(page);
 
   // ---- promotion strip
   await restart(page, null, 'const s = CM.match.s; s.b[14] = "P"; s.b[6] = "";');
@@ -389,7 +410,7 @@ async function reducedRun() {
     ok(seen.size === 0, 'reduced motion: duel without transform animations: ' + [...seen].join(', '));
     await page.waitFor('!document.querySelector(".mo-view--result .btn--primary").disabled', 3000);
     await tap(page, '.mo-view--result .btn--primary');
-    await page.waitFor(curtainOpen, 2000);
+    await page.waitFor(curtainOpen, 3500);
     const expo = await page.eval(exposeStop);
     ok(expo.exposed === 0, 'reduced motion: no visible hand face across the duel: ' + JSON.stringify(expo));
     await reveal(page);

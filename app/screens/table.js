@@ -693,13 +693,14 @@
     on('handoff', () => {
       hidePlayed(true);
       paint(); bars(); status();
-      if (st.covered) { adoptView(); paint(); }
+      // Under the duel layer the board keeps the mover's view: it shows the result before the curtain flips it.
+      if (st.covered && st.coverKind !== 'duel') { adoptView(); paint(); }
     });
     // Moments emits 'cover' when an opaque layer fully covers the table and when it has gone.
     // The board flips only while covered; otherwise the flip happens on 'reveal' (curtain still up).
     on('cover', d => {
-      st.covered = !!(d && d.covered);
-      if (st.covered && M.phase === 'handoff') { adoptView(); paint(); }
+      st.covered = !!(d && d.covered); st.coverKind = st.covered ? d.kind : null;
+      if (st.covered && M.phase === 'handoff' && d.kind !== 'duel') { adoptView(); paint(); }
     });
     on('reveal', () => {
       adoptView(); reconcile(null, false); paint(); objective(true); laws(false); status();

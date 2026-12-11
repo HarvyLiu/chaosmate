@@ -146,6 +146,17 @@ async function main() {
     const played = await page.eval('CM.fx.played()');
     ok(played.includes('fight-special') && played.includes('fight-ko') && await page.eval('CM.match.phase !== "duel" && /takes/.test(document.querySelector(".mo-result__line").textContent)'), 'Specials land, the K.O. sounds and the attacker takes the square: ' + played.join());
     await page.screenshot(path.join(shots, 'fx-fight-ko-1366x768.png'));
+    // Continue: the capture plays on the board (held while the fight covered it), then the curtain rises.
+    await page.waitFor('CM.match.phase === "handoff" && !document.querySelector(".mo-view--result .btn--primary").disabled', 3000);
+    const n0 = await page.eval('CM.fx.played().length');
+    await page.wait(320);
+    await page.click('.mo-view--result .btn--primary');
+    await page.waitFor('!document.querySelector("dialog[open].mo-duel")', 1500);
+    await page.wait(350);
+    const beat = await page.eval(n => ({played: CM.fx.played().slice(n), curtain: !!document.querySelector('dialog[open].mo-curtain'), shards: window.__fxOnly().length}), n0);
+    ok(beat.played.includes('capture') && !beat.curtain, 'after the fight the capture plays on the board before the curtain: ' + JSON.stringify(beat));
+    await page.screenshot(path.join(shots, 'fx-fight-result-1366x768.png'));
+    await page.waitFor('!!document.querySelector("dialog[open].mo-curtain")', 3000);
     clean(page, 'live fight');
   });
 }

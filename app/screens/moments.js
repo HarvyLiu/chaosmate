@@ -8,11 +8,11 @@
 // (dialog, class mo-duel), promotion strip (#overlay, anchored to CM.table.squareRect(to) or centred),
 // game over, pause menu and how-to-play dialogs.
 // Cover signal: emits bus 'cover' {covered:true, kind:'curtain'|'duel'} once the opaque layer fully
-// covers the table and {covered:false, kind} once it has completely gone. Duel → curtain is a swap
-// on the same dialog: 'cover' duel false and curtain true are emitted back to back in one task.
+// covers the table and {covered:false, kind} once it has completely gone. After a Pass & Play duel
+// the board shows the result for 1.5 s (DUEL_RESULT_MS), then the curtain rises.
 // Timing: the curtain starts rising 180 ms after 'handoff' (the hand has dropped by then) and waits
 // for a running world banner. A duel stays up after its result (Continue shows "Resolving…" while
-// the move settles) until 'handoff' (swap straight to the curtain) or 'over'.
+// the move settles) until 'handoff' (Continue: the board, then the curtain) or 'over'.
 // Input: every duel view ignores clicks for 300 ms after it appears; held Enter/Space repeats are
 // swallowed while the curtain or duel is up.
 // Privacy: nothing here renders a card face; the curtain shows only card backs, the public move
@@ -379,12 +379,12 @@
   }
   function touchPad(side, D) {
     const el = h('div', `fl-pad fl-pad--${side}`);
-    el.dataset.seat = side === 'a' ? D.d.attacker : D.d.defender;
+    el.dataset.seat = (side === 'a') !== D.flip ? D.d.attacker : D.d.defender;
     const dpad = h('div', 'fl-dpad'), acts = h('div', 'fl-acts');
     const btn = (label, key, cls, aria) => {
       const b = button(`fl-btn ${cls || ''}`, label);
       b.setAttribute('aria-label', aria || label);
-      const seat = side === 'a' ? 0 : 1, bit = CM.fighter.KEY[key];
+      const [seat, k] = control(D, side === 'a' ? 0 : 1, key), bit = CM.fighter.KEY[k];
       const on = e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch {} D.pad[seat] |= bit; b.classList.add('is-down'); };
       const off = () => { D.pad[seat] &= ~bit; b.classList.remove('is-down'); };
       b.addEventListener('pointerdown', on);
@@ -405,16 +405,19 @@
     const body = h('div', `mo-duel__content fl${live ? ' is-live' : ' is-picks'}${live && touchPads() ? ' fl-touch' : ''}`);
     // HUD
     const hud = h('div', 'mo-hud');
-    const A = hpBar('a', `${d.attacker} \u00b7 ${PIECE[att.toLowerCase()]}`, 'Attacker');
-    const B = hpBar('b', `${d.defender} \u00b7 ${PIECE[def.toLowerCase()]}`, 'Defender');
+    // White always fights on the left (A D W S F G), Black on the right (arrows K L), whoever attacks: when Black
+    // attacks, the sim (attacker 0, defender 1) is drawn mirrored and the controls are mapped to match.
+    const flip = att !== att.toUpperCase();
+    const A = hpBar(flip ? 'b' : 'a', `${d.attacker} \u00b7 ${PIECE[att.toLowerCase()]}`, 'Attacker');
+    const B = hpBar(flip ? 'a' : 'b', `${d.defender} \u00b7 ${PIECE[def.toLowerCase()]}`, 'Defender');
     const badge = h('div', 'mo-hud__badge'), badgeN = h('span', 'mo-hud__n'), badgeK = h('small', null, live ? 'sec' : `of ${DUEL_ROUNDS}`);
     badge.append(badgeN, badgeK);
-    hud.append(A.el, badge, B.el);
+    hud.append(flip ? B.el : A.el, badge, flip ? A.el : B.el);
     const head = h('p', 'mo-kicker mo-kicker--chaos mo-duel__kicker', 'Trial by Combat');
     const round = h('p', 'mo-duel__round visually-hidden');
     // Stage
     const stage = h('div', 'fl-stage');
-    const FA = stageFighter(att, 'a'), FB = stageFighter(def, 'b');
+    const FA = stageFighter(att, flip ? 'b' : 'a'), FB = stageFighter(def, flip ? 'a' : 'b');
     const call = h('div', 'fl-call'), callText = h('span');
     call.append(callText);
     call.setAttribute('aria-live', 'polite');
@@ -461,7 +464,7 @@
     const handle = openDialog({title: 'Trial by Combat', body, actions: [], dismissible: false, className: 'mo-duel'});
     const t = handle.element.querySelector('.cm-dialog__title');
     if (t) t.classList.add('visually-hidden');
-    const D = duel = {handle, stage: '', seat: d.seat, d, live, A, B, badgeN, round, prompt, gestureButtons, passTitle, passGo, passKicker, passHint,
+    const D = duel = {handle, stage: '', seat: d.seat, d, live, flip, A, B, badgeN, round, prompt, gestureButtons, passTitle, passGo, passKicker, passHint,
       line, sub, next, views: {choose, pass, result, fight}, stage$: stage, F: [FA, FB], call, callText, pauseBtn, body,
       lockUntil: 0, pending: null, max: (d.max || d.h).slice(), sim: null, held: [0, 0], pad: [0, 0], raf: 0, paused: false, acting: false, queue: []};
     if (live) {
@@ -494,7 +497,7 @@
     if (D.fw !== fw) { st.style.setProperty('--fw', fw + 'px'); D.fw = fw; }
     D.sim.f.forEach((f, i) => {
       const el = D.F[i].el, m = CM.fighter.FIGHT[f.act], p = place(D, f);
-      el.style.transform = `translate(${Math.round(p.x - fw / 2)}px, ${Math.round(-f.y * p.k)}px) scaleX(${f.dir})`;
+      el.style.transform = `translate(${Math.round(p.x - fw / 2)}px, ${Math.round(-f.y * p.k)}px) scaleX(${p.dir})`;
       const pose = f.act === 'ko' ? 'ko' : f.act === 'stun' ? 'stun' : f.act === 'guard' ? 'guard'
         : f.act === 'special' ? (f.at < m.start ? 'wind' : f.at < m.start + m.active + 6 ? 'special' : '')
         : f.act === 'strike' && f.at >= m.start && f.at < m.start + m.active + 4 ? 'strike' : f.y > 0 ? 'air' : '';
@@ -502,9 +505,16 @@
     });
   }
   // Sim x runs BODY..W-BODY; on screen the piece's centre runs fw/2..width-fw/2, so it never clips at a wall.
+  // Screen side (0 left) and key -> sim fighter and key. Mirrored, the left player drives the defender and
+  // left on screen is right in the sim.
+  function control(D, side, key) {
+    if (!D.flip) return [side, key];
+    return [1 - side, key === 'L' ? 'R' : key === 'R' ? 'L' : key];
+  }
   function place(D, f) {
     const F = CM.fighter.FIGHT, w = D.stage$.clientWidth, fw = D.fw || 0, k = Math.max(0, w - fw) / (F.W - 2 * F.BODY);
-    return {x: fw / 2 + (f.x - F.BODY) * k, k};
+    const x = D.flip ? F.W - f.x : f.x;
+    return {x: fw / 2 + (x - F.BODY) * k, k, dir: D.flip ? -f.dir : f.dir};
   }
   function fightEvents(D, ev, numbers) {
     for (const e of ev) {
@@ -515,7 +525,7 @@
       const cls = e.k === 'smash' ? 'is-special' : e.k === 'block' || e.k === 'parry' ? 'is-block' : '';
       if (!reduced()) {
         const sp = h('div', `fl-spark ${cls}`);
-        sp.style.left = `${x - f.dir * 20}px`; sp.style.top = `${y}px`;
+        sp.style.left = `${x - p.dir * 20}px`; sp.style.top = `${y}px`;
         st.append(sp);
         sp.animate([{transform: 'scale(.3)', opacity: 1}, {transform: 'scale(1.3)', opacity: 0}], {duration: 260, easing: 'ease-out'}).finished.then(() => sp.remove(), () => sp.remove());
         if (e.k === 'smash' || e.k === 'parry') shake(D, e.k === 'smash' ? 9 : 5);
@@ -560,9 +570,10 @@
       const k = LIVE_KEYS[e.code];
       if (!k) return;
       e.preventDefault();
-      D.held[k[0]] |= CM.fighter.KEY[k[1]];
+      const [seat, key] = control(D, k[0], k[1]);
+      D.held[seat] |= CM.fighter.KEY[key];
     };
-    D.keyUp = e => { const k = LIVE_KEYS[e.code]; if (k) D.held[k[0]] &= ~CM.fighter.KEY[k[1]]; };
+    D.keyUp = e => { const k = LIVE_KEYS[e.code]; if (!k) return; const [seat, key] = control(D, k[0], k[1]); D.held[seat] &= ~CM.fighter.KEY[key]; };
     D.blur = () => { D.held = [0, 0]; };
     D.hidden = () => { if (document.hidden && D.stage === 'fight') setPaused(D, true); };
     addEventListener('keydown', D.keyDown, true);
@@ -767,15 +778,20 @@
     duel.pending = {kind, d, g};
     if (duel.stage === 'done') setContinue(duel);
   }
-  // Swap straight to the curtain (same dialog, already opaque) or to the game-over dialog.
+  // Pass & Play: the fight closes onto the board, which shows the capture (or the repelled attacker) and any card
+  // effect for a beat (fx.js holds them until the fight layer has gone), then the curtain rises as after any move.
+  // The hand has already dropped on 'handoff' and the board keeps the mover's view until the curtain covers it.
+  // Game over swaps straight to its dialog.
+  const DUEL_RESULT_MS = 1500;
   function finishDuel() {
     const D = duel, p = D && D.pending;
     if (!p && D && online() && D.stage === 'done') { duel = null; cover('duel', false); D.handle.close(); flush(); return; }
     if (!p) return;
     duel = null;
     cover('duel', false);
-    if (p.kind === 'handoff') openCurtain(p.d, p.g, true);
-    else { D.handle.close(); showOver(p.d, p.g); }
+    D.handle.close();
+    if (p.kind === 'handoff') later(() => whenFree(() => openCurtain(p.d, p.g)), DUEL_RESULT_MS);
+    else showOver(p.d, p.g);
     flush();
   }
 
