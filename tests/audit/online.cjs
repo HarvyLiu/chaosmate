@@ -7,7 +7,7 @@
 //   classic   : setup Online, create, code from the DOM, join, ready, 1.e4 e5, off-turn click ignored, a card
 //               move (seeded: White's first draw is Rain Boots), privacy over every received WebSocket frame
 //               and the DOM, reload of page 2 mid-match, resign by the waiting seat, rematch swaps colours
-//   duel      : seeded Chaos draw (die 6 awakens), Trial by Combat played, a duel with sealed picks
+//   duel      : seeded Chaos draw (die 1, its world number, wakes it), Trial by Combat played, a duel with sealed picks
 //   reduced   : the opening and a card move under prefers-reduced-motion
 //   phone     : setup, create, join (with a bad code first) and the lobby at 390 px, no overflow
 // Not exercised by this audit (out of scope): lobby error copy, the Leave confirm,
@@ -70,8 +70,8 @@ const DECKS = {
 };
 const SEEDS = {
   classic: findSeed(DECKS.classic.White, DECKS.classic.Black, r => r.w[r.w.length - 1] === 'boots'),
-  // White's first draw is the Chaos card and its die is a six
-  duel: findSeed(DECKS.duel.White, DECKS.duel.Black, r => r.w[r.w.length - 1] === 'duel' && r.die === 6)
+  // White's first draw is the Chaos card and the world die shows its number, 1 (docs/design/chaos-activation.md)
+  duel: findSeed(DECKS.duel.White, DECKS.duel.Black, r => r.w[r.w.length - 1] === 'duel' && r.die === 1)
 };
 const sq = name => 'abcdefgh'.indexOf(name[0]) + 8 * (8 - Number(name[1]));
 
@@ -262,7 +262,7 @@ async function startMatch(p1, p2, scenario, seed) {
   for (const p of [p1, p2]) await idle(p);
   return code;
 }
-const state = page => page.eval(() => ({turn: CM.match.s.turn, b: CM.match.s.b.join(','), seat: CM.match.seat, phase: CM.match.phase, hands: CM.match.hands, result: CM.match.result, mode: CM.match.s.mode, awake: CM.match.s.awake}));
+const state = page => page.eval(() => ({turn: CM.match.s.turn, b: CM.match.s.b.join(','), seat: CM.match.seat, phase: CM.match.phase, hands: CM.match.hands, result: CM.match.result, mode: CM.match.s.mode, woken: CM.match.s.woken}));
 const boardFree = page => page.waitFor(`(() => { if (document.querySelector('.mo-banner')) return false; const b = document.querySelector('[data-board]').getBoundingClientRect();
   return [[.5, .5], [.06, .06], [.94, .94]].every(([x, y]) => { const e = document.elementFromPoint(b.left + b.width * x, b.top + b.height * y); return !!e && !!e.closest('[data-board]'); }); })()`, 6000);
 // Real-mouse chess move for the seat on the page: wait for its turn, select, click the target.
@@ -303,9 +303,11 @@ async function synced(p1, p2, tag) {
 
 // ---- privacy: every received frame, parsed as JSON ----
 // view.used: both seats' spent cards, public since chaos-engine stage 1 (design 3.5).
-const PUBLIC = ['view.s.mode', 'view.s.lastMove.card', 'view.lastMove.card', 'view.lastMove.world', 'view.world', 'view.fight.card', 'events[].detail.card',
+const PUBLIC = ['view.s.woken[]', 'view.lastMove.roll.woke', 'events[].detail.roll.woke', 'view.lastMove.replaced', 'events[].detail.replaced', 'view.s.mode', 'view.s.lastMove.card', 'view.lastMove.card', 'view.lastMove.world', 'view.world', 'view.fight.card', 'events[].detail.card',
   'view.used.White[]', 'view.used.Black[]'];
 const NOT_CARD = ['events[].name', 't', 'view.phase'];
+// Public world die fields (docs/design/chaos-activation.md): a woken id is no secret.
+const WORLD_DIE = ['view.s.woken[]', 'view.lastMove.roll.woke', 'events[].detail.roll.woke'];
 function walk(v, p, out) {
   if (typeof v === 'string') out.push([p, v]);
   else if (Array.isArray(v)) v.forEach(x => walk(x, p + '[]', out));
@@ -481,9 +483,11 @@ async function duel() {
     await play(p1, 'e2', 'e4');
     await p1.waitFor('CM.session.activeSeat() === "Black"', 8000);
     ok(await p1.eval('CM.match.hands.White.join()') === 'duel', 'seeded draw: White drew Trial by Combat');
-    ok(await p1.eval('CM.match.lastMove.roll') === 6 && await p1.eval('CM.match.s.awake') === true, 'seeded Chaos die is a six: Chaos is awake');
-    await p2.waitFor('CM.match.s.awake === true && CM.session.activeSeat() === "Black"', 8000);
-    ok(await p2.eval('CM.match.lastMove.roll') === 6, 'the opponent sees the die roll (public)');
+    ok(await p1.eval('JSON.stringify(CM.match.lastMove.roll)') === '{"die":1,"sides":6,"woke":"duel"}' && await p1.eval('CM.match.s.woken.join()') === 'duel', 'seeded world die is a 1: Trial by Combat wakes');
+    await p2.waitFor('(CM.match.s.woken || []).includes("duel") && CM.session.activeSeat() === "Black"', 8000);
+    ok(await p2.eval('CM.match.lastMove.roll && CM.match.lastMove.roll.woke') === 'duel', 'the opponent sees the die roll (public)');
+    await p2.waitFor('/White rolled 1: Trial by Combat wakes for both players/.test(document.getElementById("toast").textContent)', 4000);
+    ok(true, 'the opponent gets the roll as a toast');
     const hidden = await p2.net.frames.some(f => (f.events || []).some(e => e.name === 'draw' && e.detail.seat === 'White' && e.detail.id !== null));
     ok(!hidden, 'the Chaos card id is not in the draw event sent to the other seat');
     await play(p2, 'd7', 'd5');
@@ -550,7 +554,8 @@ async function duel() {
     ok(played > 0, 'the world event reached Black');
     for (const f of p2.net.frames.slice(0, played)) {
       const hits = []; walk(f, '', hits);
-      ok(hits.every(([p, v]) => v !== 'duel' || p === 'view.world' || NOT_CARD.includes(p)), `Black was sent White's unplayed Chaos card (${f.t})`);
+      // The world die is public (docs/design/chaos-activation.md): a woken id may appear in s.woken and roll.woke.
+      ok(hits.every(([p, v]) => v !== 'duel' || p === 'view.world' || NOT_CARD.includes(p) || WORLD_DIE.includes(p)), `Black was sent White's unplayed Chaos card (${f.t})`);
     }
     await auditFrames(p1, new Set(DECKS.duel.White), new Set(), 'duel p1 frames');
     await auditFrames(p2, new Set(DECKS.duel.Black), new Set(), 'duel p2 frames');

@@ -31,8 +31,9 @@
     if (id === 'found') return 'No used card yet, so there is nothing to shuffle back.';
     if (why === 'loan') return 'A loan is already running.';
     if (why === 'twice') return 'You also made the last move, so this card must wait a turn.';
-    if (cards[id][0] === 5 && s && s.awake && s.mode) return 'A world rule is already in force, so this Chaos card cannot be played.';
-    return 'Dormant. Chaos cards wake for both hands when a drawn Chaos card rolls a 6.';
+    // docs/design/chaos-activation.md: a woken world card waits only while its own world is in force.
+    if (cards[id][0] === 5 && s && (s.woken || []).includes(id)) return `${cards[id][1]} is already in force.`;
+    return `Dormant. Wakes for both players when its number, ${worldNo(id)}, is rolled. You roll after each move while you hold a dormant world card.`;
   }
 
   // Unhinged (docs/design/table-rules.md): what playing a law card does to the laws, for inspect.
@@ -296,8 +297,11 @@
         const [rank, name] = cards[it.id];
         const locked = !!lockReason(it.id), armed = live && i === M.held;
         // Chaos cards sleep until the die wakes them; Banners, Treaty and Lost and Found only wait.
-        const seal = rank === 5 ? 'dormant' : 'waiting';
-        it.anim.lastChild.textContent = seal === 'dormant' ? 'Dormant' : 'Waiting';
+        // A dormant world card's seal shows its number as a die face; a woken one waiting on its own world reads Waiting.
+        const woken = rank === 5 && !!CM.match.s && (CM.match.s.woken || []).includes(it.id);
+        const seal = rank === 5 && !woken ? 'dormant' : 'waiting', sealHtml = seal === 'dormant' ? 'Dormant' + CM.worldDie(worldNo(it.id)) : 'Waiting';
+        const sealEl = it.anim.lastChild;
+        if (sealEl.dataset.seal !== seal) { sealEl.dataset.seal = seal; sealEl.innerHTML = sealHtml; }
         it.slot.classList.toggle('is-locked', locked);
         it.slot.classList.toggle('is-armed', armed);
         it.slot.setAttribute('aria-pressed', String(armed));

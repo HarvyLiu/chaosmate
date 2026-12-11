@@ -684,7 +684,11 @@
       if (e.kind === 'discard' && e.seat === M.seat && e.id) CM.shell.toast(`Pickpocket: you lost ${cards[e.id][1]}.`);
       else if (mover && mover !== M.seat) { const t = CM.moments.effectText(e); if (t) CM.shell.toast(`${mover}: ${t}.`); }
     });
-    on('draw', counts);
+    // Online there is no curtain: every world die roll is a toast for both seats (docs/design/chaos-activation.md).
+    on('draw', d => {
+      counts();
+      if (M.seat && d && d.roll) CM.shell.toast(`${d.seat} rolled ${d.roll.die}: ${d.roll.woke && cards[d.roll.woke] ? cards[d.roll.woke][1] + ' wakes for both players' : 'no world card wakes'}.`);
+    });
     on('duel', () => { endPreview(true); ask(false); paint(); bars(); });
     on('handoff', () => {
       hidePlayed(true);

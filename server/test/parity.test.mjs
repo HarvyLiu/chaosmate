@@ -81,7 +81,7 @@ function step(p, a0) {
   for (const e of roomEvents) {
     if (e.name === 'duel' && e.detail.stage === 'choose') p.seen.duel++;
     if (e.name === 'world') p.seen.world++;
-    if (e.name === 'draw' && e.detail.roll != null) p.seen[e.detail.awakened ? 'awakened' : 'dormant']++;
+    if (e.name === 'draw' && e.detail.roll != null) p.seen[e.detail.roll.woke ? 'awakened' : 'dormant']++;
   }
   compare(p, label, sessionEvents, roomEvents);
   return roomEvents;
@@ -157,8 +157,8 @@ for (const [name, picks, outcome] of [
   ['tie then double knockout', [0, 0, 2, 2], 'defended']
 ]) {
   test(`Trial by Combat duel: ${name}`, () => {
-    // White's first draw is Trial by Combat with a 6: both hands awaken.
-    const p = pair({decks: decks(['duel', 'watch', 'watch'], QUIET), rng: () => scripted(SKIP, [die(6)])});
+    // White's first draw is Trial by Combat and the die shows its number, 1: it wakes for both seats.
+    const p = pair({decks: decks(['duel', 'watch', 'watch'], QUIET), rng: () => scripted(SKIP, [die(1)])});
     play(p, [mv(52, 36), mv(11, 27), mv(36, 27, 'duel')]);
     assert.equal(p.room.m.phase, 'duel');
     let last;
@@ -191,7 +191,7 @@ test('Trial by Combat: capturing the checking piece opens no duel (D6)', () => {
 test('Crown Run', () => {
   const p = pair({decks: decks(), rng: () => scripted(SKIP)});
   inject(p, st => {
-    st.s = {...start(), rights: '', awake: true, b: Array(64).fill('')};
+    st.s = {...start(), rights: '', woken: ['race'], b: Array(64).fill('')};
     Object.assign(st.s.b, {0: 'k', 12: 'K', 55: 'p'});
     st.hands = {White: ['race'], Black: []};
   });
@@ -199,9 +199,9 @@ test('Crown Run', () => {
   assert.equal(p.room.m.result, 'White seat wins (White army) \u00b7 Crown Run');
 });
 
-test('Claim the Throne from the opening, Chaos die 6', () => {
+test('Claim the Throne from the opening, Chaos die 3 (its number)', () => {
   const p = pair({decks: decks(['hill', 'watch', 'tiptoe', 'tiptoe'], ['watch', 'watch', 'boots', 'boots']),
-    rng: () => scripted(SKIP, [die(6)])});
+    rng: () => scripted(SKIP, [die(3)])});
   play(p, [mv(52, 36), mv(6, 21), mv(60, 52, 'hill'), mv(21, 6), mv(52, 44), mv(6, 21), mv(44, 35)]);
   assert.equal(p.seen.awakened, 1);
   assert.equal(p.room.m.result, '', 'D7: landing on the throne does not win yet');
@@ -209,14 +209,19 @@ test('Claim the Throne from the opening, Chaos die 6', () => {
   assert.equal(p.room.m.result, 'White seat wins (White army) \u00b7 Claim the Throne');
 });
 
-test('Chaos dormant, then awakened; a later Chaos draw rolls nothing', () => {
-  const p = pair({decks: decks(['race', 'hill', 'watch'], ['watch', 'duel', 'watch']),
-    rng: () => scripted(SKIP, [die(3), die(6)])});
+test('World die: a dormant card rolls each turn; only the roller\'s own card wakes; rolling stops when none is dormant', () => {
+  // White draws Crown Run, then Claim the Throne; Black draws Trial by Combat on its second move.
+  const p = pair({decks: decks(['race', 'hill', 'watch', 'watch'], ['watch', 'duel', 'watch']),
+    rng: () => scripted(SKIP, [die(5), die(3), die(3), die(2), die(6)])});
   play(p, [mv(52, 36), mv(12, 28), mv(62, 45), mv(1, 18), mv(61, 34)]);
-  assert.equal(p.seen.dormant, 1);
-  assert.equal(p.seen.awakened, 1);
-  assert.equal(p.room.m.s.awake, true);
-  assert.equal(p.room.m.lastMove.roll, null);
+  assert.equal(p.seen.dormant, 2, 'White misses with 5; Black rolls 3, but Claim the Throne is not in its hand');
+  assert.equal(p.seen.awakened, 2, 'Claim the Throne, then Crown Run');
+  assert.deepStrictEqual(p.room.m.s.woken, ['race', 'hill']);
+  assert.deepStrictEqual(p.room.m.lastMove.roll, {die: 2, sides: 6, woke: 'race'});
+  play(p, [mv(11, 19)]);
+  assert.deepStrictEqual(p.room.m.lastMove.roll, {die: 6, sides: 6, woke: null}, 'Black still rolls for its dormant Trial by Combat');
+  play(p, [mv(60, 61)]);
+  assert.deepStrictEqual(p.room.m.lastMove.roll, null, 'nothing dormant in White\'s hand: no roll');
 });
 
 test('Borrowed Banners: the other seat moves each army for two plies', () => {

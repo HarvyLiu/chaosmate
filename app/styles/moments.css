@@ -125,7 +125,7 @@
 .mo-die__face--5 { transform: rotateX(-90deg) translateZ(calc(var(--mo-die) / 2)); }
 .mo-die__pip { width: 11px; height: 11px; border-radius: 50%; }
 .mo-die__pip.is-on { background: var(--ink-0); }
-.mo-roll.is-six .mo-die__face--6 .mo-die__pip.is-on { background: var(--chaos); }
+.mo-roll.is-woke .mo-die__pip.is-on { background: var(--chaos); }
 .mo-die__burst {
   position: absolute; inset: -34px; border-radius: 50%; opacity: 0;
   background:
@@ -133,7 +133,7 @@
   -webkit-mask: radial-gradient(circle, transparent 0 34%, #000 36% 62%, transparent 70%);
           mask: radial-gradient(circle, transparent 0 34%, #000 36% 62%, transparent 70%);
 }
-.mo-roll.is-six .mo-die::after { /* steady coral glow once the six has landed */
+.mo-roll.is-woke .mo-die::after { /* steady coral glow once a waking number has landed */
   content: ""; position: absolute; inset: -14px; z-index: -1; border-radius: 50%;
   background: radial-gradient(circle, rgba(224, 90, 74, .55), rgba(224, 90, 74, 0) 70%);
 }
@@ -192,6 +192,7 @@
 .mo-banner__text .mo-kicker--chaos { color: var(--cream-0); }
 .mo-banner__name { font: 900 clamp(1.8rem, 4.5vw, 2.8rem)/1.05 var(--font-display); letter-spacing: var(--display-tracking); text-shadow: 0 3px 0 rgba(11, 32, 25, .5); }
 .mo-banner__rule { font-weight: 600; color: var(--cream-1); }
+.mo-banner__replaces { margin-top: var(--space-1); font-size: .9em; font-style: italic; color: var(--cream-2); }
 /* Reduced motion: a static band that lets clicks through everywhere except its Dismiss button. */
 #overlay.mo-layer > .mo-banner.is-static, .mo-banner.is-static .mo-banner__band { pointer-events: none; cursor: default; }
 .mo-banner.is-static .mo-banner__close { pointer-events: auto; }

@@ -12,7 +12,9 @@ const isCard = x => typeof x === 'string' && Object.hasOwn(cards, x);
 // Paths ('#' = any index) where a card id may legitimately appear for seat X.
 const PUBLIC_PATHS = new Set(['view.world', 'view.s.mode', 'view.s.laws.#', 'view.s.lastMove.law.replaces', 'view.lastMove.card', 'view.lastMove.world',
   'view.fight.card', 'view.phase', 'events.#.name', 'events.#.detail.card',
-  'events.#.detail.id', 'view.used.White.#', 'view.used.Black.#', 'view.lastMove.effects.#.id']); // world ids; draw ids are checked per event below;
+  'events.#.detail.id', 'view.used.White.#', 'view.used.Black.#', 'view.lastMove.effects.#.id',
+  // docs/design/chaos-activation.md: woken worlds, world die results and a replaced world are public
+  'view.s.woken.#', 'view.lastMove.roll.woke', 'events.#.detail.roll.woke', 'view.lastMove.replaced', 'events.#.detail.replaced']); // world ids; draw ids are checked per event below;
   // used piles are public (chaos-engine design 3.5): both seats saw every card played
 
 function audit(msg, seat, room) {
@@ -41,7 +43,7 @@ function audit(msg, seat, room) {
   }
   for (const e of msg.events || []) {
     if (e.name === 'draw') {
-      if (e.detail.seat === seat) assert.ok(isCard(e.detail.id));
+      if (e.detail.seat === seat) assert.ok(isCard(e.detail.id) || (e.detail.id === null && !!e.detail.roll), 'own draw: a card, or only a world die roll on an empty deck');
       else assert.equal(e.detail.id, null, 'opponent draw redacted');
     }
     if (e.name === 'effect' && e.detail.kind === 'draw') {
@@ -60,12 +62,13 @@ test('redact: draw id hidden from the other seat; local UI events never leave', 
     {name: 'promote', detail: {from: 9, to: 1}}, {name: 'clock', detail: {seat: 'White', ms: 1}},
     {name: 'handoff', detail: {}}, {name: 'reveal', detail: {seat: 'White', newest: 'boots'}},
     {name: 'move', detail: {from: 52, to: 36, card: null}}, {name: 'world', detail: {id: 'hill'}},
-    {name: 'draw', detail: {seat: 'White', id: 'boots', roll: null, text: '', awakened: false}},
+    {name: 'draw', detail: {seat: 'White', id: 'boots', roll: {die: 2, sides: 6, woke: 'race'}}},
     {name: 'over', detail: {result: 'x'}}
   ];
   const w = redact(events, 'White'), b = redact(events, 'Black');
   assert.deepStrictEqual(w.map(e => e.name), ['move', 'world', 'draw', 'over']);
   assert.equal(w[2].detail.id, 'boots'); assert.equal(b[2].detail.id, null);
+  assert.deepStrictEqual(b[2].detail.roll, {die: 2, sides: 6, woke: 'race'}, 'the world die is public');
   assert.equal(events[8].detail.id, 'boots', 'input not mutated');
 });
 
@@ -109,7 +112,7 @@ test('every message of seeded games is redacted for its seat', () => {
         if (m.phase === 'duel') { seat = m.fight.chooser; msg = {t: 'duel', v: room.v, pick: Math.floor(choose() * 3)}; duels++; }
         else {
           seat = controller(m.s, m.s.turn);
-          const moves = moveList(m.s, m.hands[seat], id => cards[id][0] !== 5 || (m.s.awake && !m.s.mode));
+          const moves = moveList(m.s, m.hands[seat], id => cards[id][0] !== 5 || ((m.s.woken || []).includes(id) && m.s.mode !== id));
           const a = moves[Math.floor(choose() * moves.length)];
           msg = {t: 'move', v: room.v, from: a.from, to: a.to, card: a.card, promo: promoting(m.s, a.from, a.to) ? 'q' : null};
         }

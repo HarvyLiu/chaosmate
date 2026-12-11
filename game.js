@@ -39,6 +39,9 @@ const cards={
  chaos:[5,'Pandemonium','How to win: checkmate. Every move card played from now on becomes a law for both sides.']};
 // Pandemonium: cards that only generate moves become laws; effect cards, control cards and worlds never do.
 const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket'].includes(k)));
+// World activation (docs/design/chaos-activation.md): world cards are numbered in catalogue order; the die has one side per
+// world, at least six. s.woken lists the awake world ids, for both players and for good (a missing list reads as none).
+const WORLDS=Object.keys(cards).filter(k=>cards[k][0]===5),DIE_SIDES=Math.max(6,WORLDS.length),worldNo=id=>WORLDS.indexOf(id)+1;
 // Unhinged table (docs/design/table-rules.md): law cards and the piece slot each one holds. A slot holds one law;
 // a card of equal or higher rarity replaces it. 'phoenix' (Ashen Foal) is the one law card outside LAWFUL.
 const SLOT={boots:'p',retreat:'p',leap:'p',lance:'p',ram:'p',escort:'p',compass:'p',relay:'n',feint:'n',echo:'n',ferryman:'n',phoenix:'n',
@@ -49,7 +52,7 @@ const CLOCKS=['move','game'],MOVE_SECS=[15,30,45,60,90],DECK_SIZES=[6,10,15,20,2
 const side=p=>p&& (p===p.toUpperCase()?'White':'Black'), enemy=s=>s==='White'?'Black':'White';
 const xy=(x,y)=>x>=0&&x<8&&y>=0&&y<8?8*y+x:-1, square=i=>'abcdefgh'[i%8]+(8-(i>>3));
 // opts.mode: a world in force from move 1 (the Chaos table); opts.table 'unhinged': slot laws from move 1.
-function start(o={}){const s={b:('rnbqkbnrpppppppp' + '.'.repeat(32)+'PPPPPPPPRNBQKBNR').split('').map(p=>p==='.'?'':p),turn:'White',rights:'KQkq',ep:-1,mode:null,awake:false};
+function start(o={}){const s={b:('rnbqkbnrpppppppp' + '.'.repeat(32)+'PPPPPPPPRNBQKBNR').split('').map(p=>p==='.'?'':p),turn:'White',rights:'KQkq',ep:-1,mode:null,woken:[]};
  if(o&&o.table==='unhinged'){s.table='unhinged';s.laws=[];}if(o&&cards[o.mode]&&cards[o.mode][0]===5){s.mode=o.mode;if(o.mode==='chaos')s.laws=[];}return s;}
 // Unhinged: what playing `card` does to the laws, or null when it cannot become one (another table, not a law card).
 // {law, replaces, held}: held is the slot's law now; law false = it plays once; replaces null with held === card = already in force.
@@ -107,8 +110,8 @@ function advance(s,i,j,prom='q'){const b=s.b.slice(),p=b[i],k=p.toLowerCase(),w=
  return {...s,b,rights,ep:k==='p'&&Math.abs(i-j)===16&&!b[(i+j)/2]?(i+j)/2:-1,turn:enemy(s.turn)};}
 function contested(s,i,j){return s.mode==='duel'&&s.b[i].toLowerCase()!=='k'&&side(s.b[j])!==side(s.b[i])&&(s.b[j]||s.b[i].toLowerCase()==='p'&&j===s.ep&&Math.abs(i%8-j%8)===1);}
 // D6: a capture opens a Trial by Combat duel only if losing it (outcome 'defended') would leave the
-// mover's king safe; otherwise the capture resolves at once as won. `card` 'duel' puts the world in force.
-function duelOpens(s,i,j,card,place){if(!contested(card==='duel'&&!s.mode?{...s,mode:'duel'}:s,i,j))return false;
+// mover's king safe; otherwise the capture resolves at once as won. A world card's own move follows that world.
+function duelOpens(s,i,j,card,place){if(!contested(cards[card]?.[0]===5?{...s,mode:card}:s,i,j))return false;
  const n=resolveMove(s,i,j,undefined,card,'defended',place);return !threat(n,n.b.indexOf(s.turn==='White'?'K':'k'),s.turn);}
 // Duel stamina by piece; fight.h is [attacker, defender].
 const STAMINA={p:2,n:3,b:3,r:4,q:5};
@@ -132,7 +135,8 @@ function resolveMove(s,i,j,p,card,outcome,place){
  if(cards[card]?.[0]===5)n.mode=card;
  const fate=lawFate(s,card);
  if(fate){if(fate.law&&fate.held!==card)n.laws=[...s.laws.filter(k=>k!==fate.replaces),card];}
- else if(card==='chaos')n.laws=[];else if(s.mode==='chaos'&&LAWFUL.has(card)&&!(s.laws||[]).includes(card))n.laws=[...(s.laws||[]),card];
+ else if(card==='chaos'||s.mode==='chaos'&&cards[card]?.[0]===5)n.laws=[]; // a world replacing Pandemonium ends its laws
+ else if(s.mode==='chaos'&&LAWFUL.has(card)&&!(s.laws||[]).includes(card))n.laws=[...(s.laws||[]),card];
  const placed=card==='drummer'&&Number.isInteger(place)&&!n.b[place];if(placed)n.b[place]=s.turn==='White'?'P':'p';
  const effects=card==='post'?[{kind:'draw'}]:card==='found'?[{kind:'return'}]:card==='pickpocket'?[{kind:'discard'}]:placed?[{kind:'place',at:place}]:[];
  n.loanMask=card==='swap'?0:(s.loanMask>>>1)^(card==='borrow'?3:0);
@@ -151,9 +155,9 @@ function locked(s,card){if(card!=='borrow'&&card!=='swap')return '';if(card==='b
 function placements(s,i,j,p,outcome){const n=resolveMove(s,i,j,p,undefined,outcome),key=s.turn==='White'?'K':'k',lo=s.turn==='White'?48:8,out=[];
  for(let q=lo;q<lo+8;q++)if(!n.b[q])out.push(q);if(!out.length||!threat(n,n.b.indexOf(key),s.turn))return out;
  return out.filter(q=>{const b=n.b.slice();b[q]=s.turn==='White'?'P':'p';return !threat({...n,b},b.indexOf(key),s.turn);});}
-// Whether a card in hand can be played now: Chaos cards need an awake table and no world in force, Banners and
+// Whether a card in hand can be played now: a world card needs its id woken and another (or no) world in force, Banners and
 // Treaty follow locked(), and Lost and Found needs a used card to return (used = the seat's used pile).
-function cardReady(s,id,used=[]){return !!cards[id]&&(cards[id][0]!==5||(!!s&&!!s.awake&&!s.mode))&&!(s&&locked(s,id))&&(id!=='found'||used.length>0);}
+function cardReady(s,id,used=[]){return !!cards[id]&&(cards[id][0]!==5||(!!s&&(s.woken||[]).includes(id)&&s.mode!==id))&&!(s&&locked(s,id))&&(id!=='found'||used.length>0);}
 // A move is legal when its won outcome leaves the mover's king safe (a duel that could expose it never opens: duelOpens).
 function legal(s,i,card){if(side(s.b[i])!==s.turn||locked(s,card))return [];const key=s.turn==='White'?'K':'k';return targets(s,i,card).filter(j=>{
   if(s.b[j].toLowerCase()==='k')return false;
@@ -162,9 +166,10 @@ function legal(s,i,card){if(side(s.b[i])!==s.turn||locked(s,card))return [];cons
  });}
 // CPU (design R1): a card whose moves the no-card scan already covers adds nothing to "is there a legal move":
 // a law already in force, or a card that only makes a normal move (its effect, world or loan never changes
-// which moves are legal). Pandemonium is never skipped: playing it clears the laws.
+// which moves are legal). Pandemonium is never skipped: playing it clears the laws; nor is any world card while
+// Pandemonium rules with laws in force, since replacing it clears them too.
 const PLAIN=new Set(['watch','post','found','pickpocket','borrow','swap','duel','race','hill']);
-const adds=(s,card)=>!PLAIN.has(card)&&!(s.laws||[]).includes(card);
+const adds=(s,card)=>(!PLAIN.has(card)||cards[card][0]===5&&s.mode==='chaos'&&!!(s.laws||[]).length)&&!(s.laws||[]).includes(card);
 // Order: 1. Claim the Throne for the side to move (its king held a centre square through the other side's ply
 // and is not in check); 2. Crown Run for the side that just moved; 3. mate or stalemate over the hand.
 // withNull false: the caller already knows the no-card scan has no move (the server's later end-check chunks).
@@ -174,17 +179,24 @@ function ending(s,hand=[],withNull=true){const prev=enemy(s.turn),own=s.b.indexO
  if([...(withNull?[null]:[]),...new Set(hand)].some(card=>(card===null||adds(s,card))&&s.b.some((_,i)=>legal(s,i,card).length)))return '';return threat(s,s.b.indexOf(s.turn==='White'?'K':'k'),s.turn)?prev+' wins · checkmate':'Draw · stalemate';}
 // Applies a move's lastMove.effects to seat-owned state m = {s, hands, decks, used, fresh?} for the mover's seat,
 // after the played card is on m.used[seat]. Random choices happen here, never in s. Returns what happened, per
-// effect: draw {seat, id, text} (id hidden from the other seat), return {seat, id}, discard {seat: the victim, id},
+// effect: draw {seat, id} (id hidden from the other seat; no die: the turn rolls once, after its draw), return {seat, id}, discard {seat: the victim, id},
 // place {seat, at}. id is null when there was nothing to take. An unknown kind is a bug.
 function applyEffects(m,seat,effects=[],random=Math.random){const out=[];for(const e of effects){switch(e.kind){
- case 'draw':{const deck=m.decks[seat],hand=m.hands[seat],id=deck.length?deck[deck.length-1]:null,text=draw(m.s,deck,hand,random);out.push({kind:'draw',seat,id,text});break;}
+ case 'draw':out.push({kind:'draw',seat,id:draw(m.decks[seat],m.hands[seat])});break;
  case 'return':{const used=m.used[seat],n=used.length-1;if(n<1){out.push({kind:'return',seat,id:null});break;}
   const [id]=used.splice(Math.floor(random()*n),1),deck=m.decks[seat];deck.splice(Math.floor(random()*(deck.length+1)),0,id);out.push({kind:'return',seat,id});break;}
  case 'discard':{const other=enemy(seat),hand=m.hands[other];if(!hand.length){out.push({kind:'discard',seat:other,id:null});break;}
   const k=Math.floor(random()*hand.length),[id]=hand.splice(k,1);m.used[other].push(id);if(m.fresh&&k===hand.length)m.fresh[other]=false;out.push({kind:'discard',seat:other,id});break;}
  case 'place':out.push({kind:'place',seat,at:e.at});break;
  default:throw new Error('Unknown effect '+e.kind);}}return out;}
-function draw(s,deck,hand,random=Math.random){if(!deck.length)return '';const id=deck.pop();hand.push(id);if(cards[id][0]!==5||s.awake)return '';const die=1+Math.floor(random()*6);s.awake=die===6;return `Chaos die: ${die}. `+(s.awake?'Both hands awaken!':'Dormant until the next Chaos draw.');}
+// Draws the top card into hand; returns its id, or null when the deck is empty.
+function draw(deck,hand){if(!deck.length)return null;const id=deck.pop();hand.push(id);return id;}
+// The distinct world ids in a hand that are still dormant, in catalogue order.
+function dormant(s,hand){const w=s.woken||[];return WORLDS.filter(id=>hand.includes(id)&&!w.includes(id));}
+// Once per turn, after the mover's draw: null when the hand holds no dormant world card; otherwise one die. The roller's
+// dormant card with the number that came up wakes (s.woken becomes a new array). Returns {die, sides, woke: id or null}.
+function rollWorlds(s,hand,random=Math.random){const d=dormant(s,hand);if(!d.length)return null;const die=1+Math.floor(random()*DIE_SIDES),woke=d.find(id=>worldNo(id)===die)||null;
+ if(woke)s.woken=WORLDS.filter(id=>id===woke||(s.woken||[]).includes(id));return {die,sides:DIE_SIDES,woke};}
 // Standard timeout: a uniformly random legal move with no card; only when there is none, a random move over the
 // given (already playable) hand cards. A promotion becomes a queen; Drummer Boy places at a random square. null if none.
 function randomMove(s,random=Math.random,hand=[]){for(const pool of [[null],[...new Set(hand)]]){const moves=[];

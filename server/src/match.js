@@ -91,7 +91,7 @@
 // randomMove, lastMove.timeout true) or a random duel pick. Only entry points that receive `random` do this
 // (hello, intent, alarm); join and dropped leave a fallen Standard flag to the alarm, which fires at once.
 
-import {cards, formats, enemy, start as newGame, legal, resolveMove, controller, ending, draw,
+import {cards, formats, enemy, start as newGame, legal, resolveMove, controller, ending, draw, rollWorlds,
   side, makeDecks, duelOpens, duelRound, STAMINA, applyEffects, cardReady, placements, randomMove} from './gen/engine.js';
 import {view, redact, lobby as lobbyOf, startsIn, clockLeft} from './view.js';
 
@@ -588,11 +588,11 @@ function commit(room, from, to, promo, card, outcome, now, random, lead = [], ch
     : m.clocks[seat] + formats[m.format][1] * 1000 + s.lastMove.clockBonusMs;
   const timeout = !!m.auto;
   delete m.auto;
-  const wasAwake = !!s.awake, dealt = m.decks[seat].length > 0;
-  const rollText = draw(s, m.decks[seat], m.hands[seat], random);
+  const dealt = m.decks[seat].length > 0;
+  const drawn = draw(m.decks[seat], m.hands[seat]);
+  // docs/design/chaos-activation.md: one world die per turn, after the draw, rolled here (public).
+  const roll = rollWorlds(s, m.hands[seat], random);
   m.fresh[seat] = dealt;
-  const drawn = dealt ? m.hands[seat][m.hands[seat].length - 1] : null;
-  const awakened = !wasAwake && !!s.awake;
   const next = activeSeat(m);
   // End check, chunked (see "End check" above): the first CHUNK distinct playable cards now.
   const hand = [...new Set(m.hands[next].filter(id => playable(id, m, next)))];
@@ -604,15 +604,14 @@ function commit(room, from, to, promo, card, outcome, now, random, lead = [], ch
   m.result = left.length ? '' : named;
   m.fight = null;
   const promoted = outcome !== 'defended' && piece.toLowerCase() === 'p' && (to < 8 || to > 55);
-  const world = card && cards[card][0] === 5 ? card : null;
-  const roll = rollText ? Number(rollText.match(/\d/)[0]) : null;
+  const world = card && cards[card][0] === 5 ? card : null, replaced = world ? s0.mode || null : null;
   m.lastMove = {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
     promo: promoted ? (promo || 'q') : null, army, seat, scorer: gain ? scorer : null,
-    world, dealt, roll, rollText, awakened, bonusMs: s.lastMove.clockBonusMs, effects, timeout};
+    world, replaced, dealt, roll, bonusMs: s.lastMove.clockBonusMs, effects, timeout};
   const events = [...lead, {name: 'move', detail: {from, to, piece, captured: s.lastMove.captured, gain, card,
     outcome: outcome || null, promo: m.lastMove.promo, army, seat}}, ...effects.map(detail => ({name: 'effect', detail}))];
-  if (world) events.push({name: 'world', detail: {id: world}});
-  if (dealt) events.push({name: 'draw', detail: {seat, id: drawn, roll, text: rollText, awakened}});
+  if (world) events.push({name: 'world', detail: {id: world, replaced}});
+  if (dealt || roll) events.push({name: 'draw', detail: {seat, id: drawn, roll}});
   if (m.result) {
     events.push(finish(room, m.result, now));
     return updates(room, events, now);
@@ -672,7 +671,7 @@ export function debugClocks(input, {clocks, now}) {
 export function debugBoard(input, {board, now}) {
   const room = clone(input), m = room.m;
   if (m && m.phase === 'play') {
-    m.s = {...m.s, b: board.b.slice(), turn: board.turn, rights: '', ep: -1, mode: 'chaos', laws: board.laws.slice(), awake: true, loanMask: 0, swapped: false};
+    m.s = {...m.s, b: board.b.slice(), turn: board.turn, rights: '', ep: -1, mode: 'chaos', laws: board.laws.slice(), woken: [], loanMask: 0, swapped: false};
     m.running = controller(m.s, m.s.turn); m.since = now;
   }
   return {room, out: []};

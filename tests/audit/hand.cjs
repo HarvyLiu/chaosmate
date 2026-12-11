@@ -166,7 +166,9 @@ async function wideRun() {
     await page.wait(400);
     const insp = await page.eval(() => ({held: CM.match.held, text: document.getElementById('dialog').textContent, lifted: document.querySelectorAll('.hand__slot.is-hover').length,
       title: getComputedStyle(document.getElementById('dialog-title')).clipPath, chip: !!document.querySelector('#dialog .inspect__rarity')}));
-    ok(insp.held === -1 && insp.text.includes('Dormant'), 'locked card opens inspect with its reason');
+    ok(insp.held === -1 && insp.text.includes('Dormant') && insp.text.includes('its number, 1,'), 'locked card opens inspect with its reason and world number');
+    const seal = await page.eval(() => { const s = document.querySelector('.hand__slot [data-card="duel"]').closest('.hand__slot'); return {text: s.querySelector('.hand__seal').textContent, die: !!s.querySelector('.hand__seal .cm-die'), band: s.querySelector('.cm-card__die') && s.querySelector('.cm-card__die').getAttribute('aria-label')}; });
+    ok(seal.text === 'Dormant' && seal.die && seal.band === 'World number 1', 'dormant world card: seal with its die face, number on the band ' + JSON.stringify(seal));
     ok(insp.lifted === 0, 'the card goes back down while inspect is open');
     ok(insp.title.includes('inset') && insp.chip, 'inspect: dialog title visually hidden; name, rarity and rule beside the card');
     await page.screenshot(path.join(shots, 'hand-1440-inspect.png'));
@@ -287,7 +289,7 @@ async function duelPrivacy(page, label) {
   // A real Trial by Combat: e2 takes a black pawn on d3; once Black chooses, White's faces turn to backs.
   const r = await page.eval(() => {
     const M = CM.match;
-    M.s.awake = true; M.s.mode = 'duel'; M.s.b[43] = 'p';
+    M.s.mode = 'duel'; M.s.b[43] = 'p';
     CM.session.select(52); CM.session.select(43);
     const atChoose = {phase: M.phase, faces: document.querySelectorAll('.hand .cm-card:not(.cm-card--back)').length};
     CM.session.duelChoose(0, 'White');

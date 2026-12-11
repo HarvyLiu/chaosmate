@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'), assert=require('node:assert/strict');
 const src=require('node:fs').readFileSync(require.resolve('../game.js'),'utf8');
-const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested}')();
+const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw}')();
 function board(extra){const s=start();s.rights='';s.b.fill('');Object.assign(s.b,{0:'k',63:'K'},extra);return s;}
 function move(s,i,j,card,p,outcome){assert.ok(legal(s,i,card).includes(j),`${card||'chess'}: ${i} → ${j}`);return resolveMove(s,i,j,p,card,outcome);}
 test('35 distinct cards',()=>assert.equal(Object.keys(cards).length,35));
@@ -84,15 +84,15 @@ test('4 royal holiday as a law escapes a back-rank mate',()=>{const s=board({54:
 test('4 effects: post draws, found returns, pickpocket discards, drummer places (no hidden data in s)',()=>{const s=board({52:'P'});
  for(const [card,kind] of [['post','draw'],['found','return'],['pickpocket','discard']])assert.deepEqual(resolveMove(s,52,44,undefined,card).lastMove.effects,[{kind}]);
  assert.deepEqual(resolveMove(s,52,44,undefined,'drummer',undefined,50).lastMove.effects,[{kind:'place',at:50}]);assert.deepEqual(resolveMove(s,52,44).lastMove.effects,[]);});
-test('4 applyEffects draw: one extra card, with the Chaos die only for a Chaos card',()=>{const m=seatState();m.decks.White=['hill','boots'];
- let r=applyEffects(m,'White',[{kind:'draw'}],fixed(0.99));assert.deepEqual(m.hands.White,['boots']);assert.deepEqual(r,[{kind:'draw',seat:'White',id:'boots',text:''}]);
- r=applyEffects(m,'White',[{kind:'draw'}],fixed(0.99));assert.deepEqual(m.hands.White,['boots','hill']);assert.match(r[0].text,/Chaos die: 6/);assert.equal(m.s.awake,true);
- r=applyEffects(m,'White',[{kind:'draw'}]);assert.deepEqual(r,[{kind:'draw',seat:'White',id:null,text:''}],'an empty deck draws nothing');});
+test('4 applyEffects draw: one extra card and never a die (the turn rolls once, after its draw)',()=>{const m=seatState();m.decks.White=['hill','boots'];
+ let r=applyEffects(m,'White',[{kind:'draw'}],fixed(0.99));assert.deepEqual(m.hands.White,['boots']);assert.deepEqual(r,[{kind:'draw',seat:'White',id:'boots'}]);
+ r=applyEffects(m,'White',[{kind:'draw'}],fixed(0.3));assert.deepEqual(m.hands.White,['boots','hill']);assert.deepEqual(r,[{kind:'draw',seat:'White',id:'hill'}]);assert.deepEqual(m.s.woken,[]);
+ r=applyEffects(m,'White',[{kind:'draw'}]);assert.deepEqual(r,[{kind:'draw',seat:'White',id:null}],'an empty deck draws nothing');});
 test('4 applyEffects return: a random used card (not the one just played) goes to a random deck position',()=>{const m=seatState();m.used.White=['boots','tiptoe','found'];m.decks.White=['a','b'];
  const r=applyEffects(m,'White',[{kind:'return'}],fixed(0.6,0));assert.deepEqual(m.used.White,['boots','found']);assert.deepEqual(m.decks.White,['tiptoe','a','b']);assert.deepEqual(r,[{kind:'return',seat:'White',id:'tiptoe'}]);
  m.used.White=['found'];assert.deepEqual(applyEffects(m,'White',[{kind:'return'}]),[{kind:'return',seat:'White',id:null}]);});
 test('4 found is unplayable with an empty used pile; other cards ignore the pile',()=>{const s=start();assert.equal(cardReady(s,'found',[]),false);assert.equal(cardReady(s,'found',['boots']),true);assert.equal(cardReady(s,'boots',[]),true);
- assert.equal(cardReady(s,'chaos',[]),false,'Chaos cards still need an awake table');s.awake=true;assert.equal(cardReady(s,'chaos',[]),true);s.mode='duel';assert.equal(cardReady(s,'chaos',[]),false);});
+ assert.equal(cardReady(s,'chaos',[]),false,'a world card needs its number rolled');s.woken=['chaos'];assert.equal(cardReady(s,'chaos',[]),true);s.mode='duel';assert.equal(cardReady(s,'chaos',[]),true,'a world replaces another');s.mode='chaos';assert.equal(cardReady(s,'chaos',[]),false,'not while its own world rules');});
 test('4 applyEffects discard: the opponent loses a random card to their used pile',()=>{const m=seatState();m.hands.Black=['boots','tiptoe','relay'];m.fresh.Black=true;
  let r=applyEffects(m,'White',[{kind:'discard'}],fixed(0.9));assert.deepEqual(m.hands.Black,['boots','tiptoe']);assert.deepEqual(m.used.Black,['relay']);assert.deepEqual(r,[{kind:'discard',seat:'Black',id:'relay'}]);assert.equal(m.fresh.Black,false,'the newest card left');
  m.hands.Black=[];assert.deepEqual(applyEffects(m,'White',[{kind:'discard'}]),[{kind:'discard',seat:'Black',id:null}]);
@@ -108,7 +108,7 @@ test('4 drummer: the placed pawn may give check',()=>{const s=board({0:'',11:'k'
  const t=board({0:'',43:'k',44:'N'});assert.equal(threat(resolveMove(t,44,29,undefined,'drummer',undefined,52),43,'Black'),true);});
 test('4 pandemonium: a world with laws that only move cards become, once each',()=>{assert.deepEqual([...LAWFUL].sort(),Object.keys(cards).filter(k=>cards[k][0]<5&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket'].includes(k)).sort());
  assert.equal(LAWFUL.size,23);
- let s=board({52:'P',51:'P'});s.awake=true;s=move(s,52,44,'chaos');assert.equal(s.mode,'chaos');assert.deepEqual(s.laws,[]);
+ let s=board({52:'P',51:'P'});s.woken=['chaos'];s=move(s,52,44,'chaos');assert.equal(s.mode,'chaos');assert.deepEqual(s.laws,[]);
  s=move(s,0,1);s=move(s,51,50,'boots');assert.deepEqual(s.laws,['boots']);s=move(s,1,0);s=move(s,50,49,'boots');assert.deepEqual(s.laws,['boots'],'no duplicates');
  for(const c of ['watch','drummer','post','found','pickpocket','phoenix','borrow','swap'])assert.deepEqual(resolveMove(s,0,1,undefined,c).laws,['boots'],c+' is not a law');
  s=move(s,0,1,'mask');assert.deepEqual(s.laws,['boots','mask'],'either side adds laws');
@@ -153,10 +153,10 @@ test('tc randomMove: hand cards only when no plain move exists; drummer gets a p
 // ---- Table rules: Chaos and Unhinged presets (docs/design/table-rules.md) ----
 const playAll=(s,line)=>line.reduce((n,[i,j,c])=>move(n,i,j,c),s);
 test('tr start() with no options is the ordinary opening; an unknown or non-world mode is ignored',()=>{
- const plain={b:start().b,turn:'White',rights:'KQkq',ep:-1,mode:null,awake:false};assert.deepEqual(start(),plain);assert.deepEqual(start({}),plain);
+ const plain={b:start().b,turn:'White',rights:'KQkq',ep:-1,mode:null,woken:[]};assert.deepEqual(start(),plain);assert.deepEqual(start({}),plain);
  assert.deepEqual(start({mode:'boots'}),plain);assert.deepEqual(start({mode:'nope',table:'quiet'}),plain);});
 test('tr Chaos: each world is in force from move 1',()=>{for(const w of ['duel','race','hill','chaos']){const s=start({mode:w});assert.equal(s.mode,w);assert.equal(s.table,undefined);
-  assert.deepEqual(s.laws,w==='chaos'?[]:undefined);assert.equal(cardReady({...s,awake:true},'race'),false,'no second world can be played');}});
+  assert.deepEqual(s.laws,w==='chaos'?[]:undefined);assert.equal(cardReady({...s,woken:[w]},w),false,'the world in force cannot be played again');}});
 test('tr Chaos: Trial by Combat duels from move 1',()=>{const s=playAll(start({mode:'duel'}),[[52,36],[11,27]]);assert.ok(contested(s,36,27));assert.ok(!contested(playAll(start(),[[52,36],[11,27]]),36,27));});
 test('tr Chaos: Crown Run and Claim the Throne win from move 1',()=>{
  const r=board({63:'',14:'K'});Object.assign(r,start({mode:'race'}),{b:r.b,rights:''});const n=move(r,14,6);assert.equal(ending(n),'White wins · Crown Run');
@@ -214,3 +214,36 @@ test('tr invariant and law bound under Unhinged and Chaos worlds (random games)'
 test('tr Unhinged lastMove.law names a replaced law; other tables leave it out',()=>{let s=move(start({table:'unhinged'}),52,44,'boots');assert.deepEqual(s.lastMove.law,{replaces:null});
  s=move(s,12,20);s=move(s,51,43,'leap');assert.deepEqual(s.lastMove.law,{replaces:'boots'});s=move(s,11,19,'boots');assert.equal(s.lastMove.law,null);s=move(s,53,45);assert.equal('law' in s.lastMove,false);
  assert.equal('law' in move(start(),52,44,'boots').lastMove,false);});
+// ---- Chaos activation: numbered worlds, per-turn rolls, replacement (docs/design/chaos-activation.md) ----
+test('ca world numbers follow the catalogue; a d6 while there are six worlds or fewer',()=>{assert.deepEqual(WORLDS,['duel','race','hill','chaos']);
+ assert.deepEqual(WORLDS.map(worldNo),[1,2,3,4]);assert.equal(worldNo('boots'),0);assert.equal(DIE_SIDES,6);});
+test('ca draw only draws',()=>{const deck=['boots','race'],hand=[];assert.equal(draw(deck,hand),'race');assert.deepEqual(hand,['race']);assert.equal(draw([],hand),null);});
+test('ca rollWorlds: one die, the roller\'s matching dormant card wakes for good',()=>{const s=start();
+ assert.equal(rollWorlds(s,['boots','post'],fixed(0)),null,'no dormant world card, no roll');assert.deepEqual(dormant(s,['hill','race','hill','boots']),['race','hill']);
+ assert.deepEqual(rollWorlds(s,['race','hill'],fixed(0.7)),{die:5,sides:6,woke:null});assert.deepEqual(s.woken,[]);
+ assert.deepEqual(rollWorlds(s,['race','hill'],fixed(0)),{die:1,sides:6,woke:null},'1 is Trial by Combat, which the roller does not hold');assert.deepEqual(s.woken,[]);
+ const before=s.woken;assert.deepEqual(rollWorlds(s,['race','hill'],fixed(0.2)),{die:2,sides:6,woke:'race'});assert.deepEqual(s.woken,['race']);assert.notEqual(s.woken,before,'a new array');
+ assert.equal(rollWorlds(s,['race','boots'],fixed(0.2)),null,'an awake id never rolls');assert.deepEqual(dormant(s,['race','hill']),['hill']);
+ rollWorlds(s,['hill','duel'],fixed(0.4));assert.deepEqual(s.woken,['race','hill']);rollWorlds(s,['duel'],fixed(0));assert.deepEqual(s.woken,['duel','race','hill'],'catalogue order');
+ const old={...start()};delete old.woken;assert.deepEqual(dormant(old,['race']),['race'],'a state from before woken reads as all dormant');});
+test('ca cardReady: woken per id; a world replaces another but not itself',()=>{const s=start();for(const w of WORLDS)assert.equal(cardReady(s,w),false);
+ s.woken=['race'];assert.equal(cardReady(s,'race'),true);assert.equal(cardReady(s,'hill'),false);s.mode='hill';assert.equal(cardReady(s,'race'),true);s.mode='race';assert.equal(cardReady(s,'race'),false);
+ const old={...start()};delete old.woken;assert.equal(cardReady(old,'race'),false);});
+test('ca worlds replace each other; replacing Pandemonium ends its laws',()=>{let s=board({52:'P',51:'P',50:'P'});s.woken=[...WORLDS];
+ s=move(s,52,44,'hill');assert.equal(s.mode,'hill');s=move(s,0,1);s=move(s,51,43,'race');assert.equal(s.mode,'race');assert.equal(s.laws,undefined);
+ s=move(s,1,0);s=move(s,50,42,'chaos');assert.equal(s.mode,'chaos');assert.deepEqual(s.laws,[]);s=move(s,0,1);s=move(s,44,45,'boots');assert.deepEqual(s.laws,['boots']);
+ s=move(s,1,0);s=move(s,43,35,'duel');assert.equal(s.mode,'duel');assert.deepEqual(s.laws,[],'Pandemonium replaced: no laws');s=move(s,0,1);assert.equal(legal(s,45).includes(46),false,'Rain Boots is no longer a law');});
+test('ca Unhinged slot laws survive a world change',()=>{let s=start({table:'unhinged'});s.woken=[...WORLDS];s=move(s,52,44,'boots');assert.deepEqual(s.laws,['boots']);
+ s=move(s,12,20);s=move(s,51,43,'hill');assert.equal(s.mode,'hill');assert.deepEqual(s.laws,['boots']);s=move(s,11,19);s=move(s,43,35,'race');assert.equal(s.mode,'race');assert.deepEqual(s.laws,['boots']);});
+test('ca a world card\'s own move follows that world (duels)',()=>{const s=board({35:'P',26:'p'});s.mode='race';assert.equal(duelOpens(s,35,26,'duel'),true);assert.equal(duelOpens(s,35,26),false);
+ s.mode='duel';assert.equal(duelOpens(s,35,26),true);assert.equal(duelOpens(s,35,26,'race'),false,'Crown Run ends the duels on its own move');assert.equal(duelOpens(s,35,26,'hill'),false);});
+test('ca each world wins; a replaced world no longer does',()=>{
+ let s=board({63:'',14:'K'});s.mode='race';s.woken=[...WORLDS];assert.equal(ending(move(s,14,6)),'White wins · Crown Run');
+ let n=move(s,14,6,'hill');assert.equal(n.mode,'hill');assert.equal(ending(n),'','Claim the Throne replaced Crown Run');
+ s=board({63:'',35:'K',7:'r'});s.mode='hill';s.turn='Black';s.woken=[...WORLDS];assert.equal(ending(move(s,7,6)),'White wins · Claim the Throne');
+ n=move(s,7,6,'race');assert.equal(n.mode,'race');assert.equal(ending(n),'','Crown Run replaced Claim the Throne');
+ s=board({63:'',17:'K',55:'R'});s.mode='duel';s.woken=[...WORLDS];for(const w of [undefined,'race','hill','chaos']){n=move(s,55,7,w);assert.equal(ending(n),'White wins · checkmate',String(w));}
+ assert.equal(ending(move(board({63:'',17:'K',55:'R'}),55,7)),'White wins · checkmate','ordinary chess');});
+test('ca ending() scans a world card under Pandemonium laws: replacing it clears them',()=>{const s=board({17:'P',11:'N',27:'N'});s.turn='Black';s.mode='chaos';s.laws=['echo'];
+ assert.equal(ending(s,[]),'Draw · stalemate');assert.ok(legal(s,0,'hill').includes(9),'without the law b7 is safe');assert.equal(ending(s,['hill']),'');assert.equal(ending(s,['boots']),'Draw · stalemate');
+ assert.equal(ending({...s,mode:null,table:'unhinged'},['hill']),'Draw · stalemate','Unhinged laws stay when a world is played');});

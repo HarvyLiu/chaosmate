@@ -29,6 +29,7 @@ const text = [
   game,
   '// ---- end game.js ----',
   'export {ranks, cards, formats, side, enemy, start, legal, resolveMove, controller, contested, ending, draw,',
+  '  WORLDS, worldNo, DIE_SIDES, dormant, rollWorlds,',
   '  duelOpens, duelRound, STAMINA, applyEffects, locked, threat, placements, cardReady, LAWFUL,',
   '  CLOCKS, MOVE_SECS, DECK_SIZES, randomMove, SLOT, lawFate};',
   'export const ENGINE_HASH = ' + JSON.stringify(engineHash(game, decks)) + ';',

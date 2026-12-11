@@ -22,6 +22,9 @@ function privacyLeaks() {
     for (const n of el.querySelectorAll('[aria-label],[title]')) text += ' ' + (n.getAttribute('aria-label') || '') + ' ' + (n.getAttribute('title') || '');
   }
   if (played) text = text.split(played).join(' ');
+  // A woken world card is public too: the world die names it (docs/design/chaos-activation.md).
+  const woke = M.lastMove && M.lastMove.roll && M.lastMove.roll.woke ? cards[M.lastMove.roll.woke][1] : null;
+  if (woke) text = text.split(woke).join(' ');
   const faces = document.querySelectorAll('.cm-card:not(.cm-card--back), .cm-face, [data-card]').length;
   const names = [...new Set([...M.hands.White, ...M.hands.Black])].map(id => cards[id][1]).filter(n => text.includes(n));
   return faces ? [faces + ' card faces', ...names] : names;
@@ -133,15 +136,15 @@ async function suite(page, tag, o) {
   });
   ok(await boardHit(), 'board receives input once the curtain is gone (closed dialog is not displayed)');
 
-  // ---- seeded Chaos roll: a six awakens Chaos
-  await restart(page, .99, 'CM.match.decks.White.push("duel")');
+  // ---- seeded world die (docs/design/chaos-activation.md): a 1 wakes Trial by Combat (world number 1)
+  await restart(page, 0, 'CM.match.decks.White.push("duel")');
   budget('curtain with card draw and die', await page.jank(async () => {
     await play(page, 52, 36);
     await page.eval('new Promise(r => { const t = setInterval(() => { if (document.getElementById("dialog").open) { clearInterval(t); r(true); } }, 4); })');
     await page.wait(o.reduced ? 300 : 1900);
   }));
-  const die = await page.eval(() => { const d = document.querySelector('#dialog .mo-die'); return d && {v: d.dataset.value, text: document.querySelector('#dialog .mo-roll').textContent, six: document.querySelector('#dialog .mo-roll').classList.contains('is-six'), backs: document.querySelectorAll('#dialog .cm-card--back').length}; });
-  ok(die && die.v === '6' && die.six && /Chaos die: 6/.test(die.text) && /Chaos awakens for both players/.test(die.text), 'die shows the seeded six: ' + JSON.stringify(die));
+  const die = await page.eval(() => { const d = document.querySelector('#dialog .mo-die'); return d && {v: d.dataset.value, text: document.querySelector('#dialog .mo-roll').textContent, six: document.querySelector('#dialog .mo-roll').classList.contains('is-woke'), backs: document.querySelectorAll('#dialog .cm-card--back').length}; });
+  ok(die && die.v === '1' && die.six && /Chaos die: 1/.test(die.text) && /Trial by Combat wakes for both players/.test(die.text), 'die shows the seeded 1 and wakes Trial by Combat: ' + JSON.stringify(die));
   ok(die.backs === 3, 'drawn card shown face-down (deck + drawn back)');
   ok((await page.eval(privacyLeaks)).length === 0, 'privacy with a Chaos card in hand');
   await shot('die');
@@ -149,17 +152,18 @@ async function suite(page, tag, o) {
   await restart(page, .5, 'CM.match.decks.White.push("race")');
   await play(page, 52, 36);
   await page.waitFor(curtainOpen, 3000);
-  ok(await page.eval('document.querySelector("#dialog .mo-die").dataset.value === "4" && /stays dormant/.test(document.querySelector("#dialog .mo-roll").textContent)'), 'seeded four keeps Chaos dormant');
+  ok(await page.eval('document.querySelector("#dialog .mo-die").dataset.value === "4" && /No match/.test(document.querySelector("#dialog .mo-roll").textContent) && !document.querySelector("#dialog .mo-roll").classList.contains("is-woke")'), 'seeded four misses Crown Run (2): it stays dormant');
   await reveal(page);
 
   // ---- world banner: play an awake Chaos card; the curtain waits for the sweep
-  await restart(page, .99, 'CM.match.decks.White.push("duel")');
+  await restart(page, 0, 'CM.match.decks.White.push("duel")');
   await play(page, 52, 36); await reveal(page);
   await play(page, 12, 28); await reveal(page);
   ok(await page.eval(() => CM.session.arm(CM.match.hands.White.indexOf('duel'))), 'awake Chaos card armed');
   await play(page, 51, 35);
   await page.waitFor('document.querySelector("#overlay .mo-banner")', 2000);
   ok(await page.eval('/Trial by Combat/.test(document.querySelector(".mo-banner").textContent) && /How to win/.test(document.querySelector(".mo-banner").textContent)'), 'banner names the card and the new win condition');
+  ok(await page.eval('!document.querySelector(".mo-banner__replaces")'), 'no world was replaced: no Replaces line');
   if (!o.reduced) {
     await page.wait(500);
     await shot('banner');
@@ -173,6 +177,11 @@ async function suite(page, tag, o) {
   await page.waitFor(curtainOpen, 2000);
   ok(await page.eval('/Trial by Combat/.test(document.querySelector("#dialog .mo-slip").textContent)'), 'curtain repeats the world change');
   await reveal(page);
+  // A world that replaces another names it on the banner (docs/design/chaos-activation.md).
+  await page.eval(() => { CM.bus.emit('world', {id: 'race', replaced: 'duel'}); return true; });
+  await page.waitFor('document.querySelector("#overlay .mo-banner__replaces")', 2000);
+  ok(await page.eval('/Crown Run/.test(document.querySelector(".mo-banner").textContent) && document.querySelector(".mo-banner__replaces").textContent === "Replaces Trial by Combat"'), 'banner: Replaces Trial by Combat');
+  if (o.reduced) await page.click('.mo-banner__close'); else await page.waitFor('!document.querySelector("#overlay .mo-banner")', 3000);
 
   // ---- duel: both hands hold cards; the first pick never reaches the second chooser; no hand face is
   // ever visible while the duel or the duel -> curtain swap is up; cover events in order.
@@ -327,11 +336,11 @@ async function reducedRun() {
     ok(seen.size === 0, 'reduced motion: no transform animations during the curtain: ' + [...seen].join(', '));
     ok((await page.eval(privacyLeaks)).length === 0, 'reduced motion: privacy');
     await reveal(page, 'key');
-    await restart(page, .99, 'CM.match.decks.White.push("duel")');
+    await restart(page, 0, 'CM.match.decks.White.push("duel")');
     await play(page, 12 + 40, 36);
     await page.waitFor(curtainOpen, 3000);
     (await page.eval(transformAnimations)).forEach(a => seen.add(a));
-    ok(seen.size === 0 && await page.eval('document.querySelector("#dialog .mo-die").dataset.value === "6"'), 'reduced motion: static die, no tumble: ' + [...seen].join(', '));
+    ok(seen.size === 0 && await page.eval('document.querySelector("#dialog .mo-die").dataset.value === "1"'), 'reduced motion: static die, no tumble: ' + [...seen].join(', '));
     await reveal(page);
     await duelSetup(page);
     await play(page, 35, 28);
@@ -352,7 +361,7 @@ async function reducedRun() {
     await reveal(page);
     ok(await page.eval('CM.match.s.turn === "Black"'), 'reduced motion: duel flow completes');
     // reduced-motion world banner: static, clicks pass outside its button, closes on handoff
-    await restart(page, .99, 'CM.match.decks.White.push("duel")');
+    await restart(page, 0, 'CM.match.decks.White.push("duel")');
     await play(page, 52, 36); await reveal(page);
     await play(page, 12, 28); await reveal(page);
     ok(await page.eval(() => CM.session.arm(CM.match.hands.White.indexOf('duel'))), 'reduced motion: awake Chaos card armed');

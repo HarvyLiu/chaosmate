@@ -179,7 +179,7 @@ function duelRoom(settings = SETTINGS) {
   let {room} = start(settings);
   room = go(room, 'White', mv(room, 52, 36), T0 + 1000).room;
   room = go(room, 'Black', mv(room, 11, 27), T0 + 2000).room;
-  room = json(room); room.m.s.mode = 'duel'; room.m.s.awake = true;
+  room = json(room); room.m.s.mode = 'duel'; room.m.s.woken = ['duel', 'race', 'hill', 'chaos'];
   return room;
 }
 
@@ -392,7 +392,7 @@ const NO_ESCAPE = ['watch', 'watch', 'tiptoe', 'relay', 'slip', 'leap', 'feint',
 const DISTINCT = [...new Set(NO_ESCAPE)];
 const LAST_ESCAPES = [...DISTINCT, 'compass']; // compass (f3-f2 blocks) is the only escape, in the last chunk
 const MATED = 'Black seat wins (Black army) \u00b7 checkmate';
-const playableIn = s => id => !!cards[id] && (cards[id][0] !== 5 || (!!s.awake && !s.mode));
+const playableIn = s => id => !!cards[id] && (cards[id][0] !== 5 || ((s.woken || []).includes(id) && s.mode !== id));
 const unname = result => result.replace(/^(White|Black) seat wins \((White|Black) army\)/, '$2 wins');
 
 // Fool's mate one ply before 2...Qh4#, White holding `hand`.
@@ -401,7 +401,7 @@ function beforeMate(hand) {
   let t = T0 + 1000;
   for (const [seat, from, to] of [['White', 53, 45], ['Black', 12, 28], ['White', 54, 38]]) room = go(room, seat, mv(room, from, to), t += 1000).room;
   room = json(room);
-  room.m.hands.White = hand.slice(); room.m.s.awake = true;
+  room.m.hands.White = hand.slice(); room.m.s.woken = ['duel', 'race', 'hill', 'chaos'];
   return {room, t: t + 1000};
 }
 const mate = (b, chunk) => R.intent(b.room, {seat: 'Black', msg: mv(b.room, 3, 39), now: b.t, random: mulberry32(2), chunk});
@@ -474,7 +474,7 @@ test('end check: stalemate with a hand goes pending; a world win is final at onc
   let d = drain(r.room, {now: T0 + 1001, random: mulberry32(3)});
   assert.equal(d.room.m.result, 'Draw \u00b7 stalemate');
   assert.deepStrictEqual(eventsOf(d.out), [{name: 'over', detail: {result: 'Draw \u00b7 stalemate'}}]);
-  room = placed({0: 'k', 12: 'K', 55: 'p'}, {White: ['race'], Black: NO_ESCAPE.slice()}, {awake: true});
+  room = placed({0: 'k', 12: 'K', 55: 'p'}, {White: ['race'], Black: NO_ESCAPE.slice()}, {woken: ['duel', 'race', 'hill', 'chaos']});
   r = go(room, 'White', mv(room, 12, 4, 'race'), T0 + 1000);
   assert.equal(r.room.pending, undefined);
   assert.equal(r.room.m.result, 'White seat wins (White army) \u00b7 Crown Run');
@@ -793,7 +793,7 @@ test('Cards A: Lost and Found is refused with an empty used pile; otherwise a us
 
 test('Cards A: Pandemonium makes later move cards laws for both seats; the server refuses a law move only if illegal', () => {
   let room = cardsA({White: ['chaos', 'boots'], Black: ['tiptoe']});
-  room.m.s.awake = true;
+  room.m.s.woken = ['duel', 'race', 'hill', 'chaos'];
   let r = go(room, 'White', mvA(room, 52, 36, 'chaos'), T0 + 1000);
   assert.equal(r.room.m.s.mode, 'chaos'); assert.deepStrictEqual(r.room.m.s.laws, []);
   room = r.room;

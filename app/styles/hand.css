@@ -127,11 +127,14 @@
 .hand__slot:focus-visible .hand__anim { outline: var(--focus-ring); outline-offset: 5px; border-radius: max(8px, calc(var(--card-w) / 14)); }
 .hand__slot.is-armed .hand__lift { --ty: var(--ty-armed, 0px); }
 
-/* Locked (dormant) cards: dimmed face and a small seal. */
+/* Locked (dormant) cards: dimmed face and a small seal; a dormant world card's seal adds its number as a die face. */
+.hand__seal .cm-die { flex: none; width: 13px; height: 13px; }
 .hand__seal { display: none; }
 .hand__slot.is-locked .hand__face { filter: saturate(.3) brightness(.62); }
 .hand__slot.is-locked .hand__seal {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   position: absolute;
   left: 50%;
   top: calc(var(--card-w) * .5);

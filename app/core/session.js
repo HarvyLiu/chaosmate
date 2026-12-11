@@ -38,7 +38,7 @@
 
   const activeSeat = () => M.s ? controller(M.s, M.s.turn) : null;
   const armyOf = seat => M.s ? SEATS.find(army => controller(M.s, army) === seat) : null;
-  // Engine cardReady(): Chaos cards need an awake table and no world in force; Banners and Treaty follow
+  // Engine cardReady(): a world card needs its id woken and another (or no) world in force; Banners and Treaty follow
   // locked(); Lost and Found needs a used card. `seat` defaults to the seat to move.
   const playable = (id, seat) => cardReady(M.s, id, M.used[seat || activeSeat()] || []);
   const armed = () => M.s && M.held >= 0 ? M.hands[activeSeat()][M.held] : undefined;
@@ -288,30 +288,29 @@
       : M.clocks[seat] + formats[M.format][1] * 1000 + s.lastMove.clockBonusMs;
     const wasTimeout = timedOut;
     timedOut = false;
-    const wasAwake = !!s.awake, dealt = M.decks[seat].length > 0;
-    const rollText = draw(s, M.decks[seat], M.hands[seat], random);
+    const dealt = M.decks[seat].length > 0;
+    const drawn = draw(M.decks[seat], M.hands[seat]);
+    // docs/design/chaos-activation.md: one world die per turn, after the draw, while the mover holds a dormant world card.
+    const roll = rollWorlds(s, M.hands[seat], random);
     M.fresh[seat] = dealt;
-    const drawn = dealt ? M.hands[seat][M.hands[seat].length - 1] : null;
-    const awakened = !wasAwake && !!s.awake;
     const verdict = ending(s, M.hands[activeSeat()].filter(id => playable(id)));
     // Name the winning seat; a Treaty on the mating ply credits the seat that moved.
     M.result = verdict.replace(/^(White|Black) wins/, (_, w) => `${w === army ? seat : enemy(seat)} seat wins (${w} army)`);
     M.selected = M.held = -1; M.promotion = null; M.placing = null; M.fight = null; last = null;
     M.phase = 'resolving';
     const promoted = outcome !== 'defended' && piece.toLowerCase() === 'p' && (to < 8 || to > 55);
-    const world = card && cards[card][0] === 5 ? card : null;
-    const roll = rollText ? Number(rollText.match(/\d/)[0]) : null;
+    const world = card && cards[card][0] === 5 ? card : null, replaced = world ? s0.mode || null : null;
     M.lastMove = {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
       promo: promoted ? (promo || 'q') : null, army, seat, scorer: gain ? scorer : null,
-      world, dealt, roll, rollText, awakened, bonusMs: s.lastMove.clockBonusMs, effects, timeout: wasTimeout};
+      world, replaced, dealt, roll, bonusMs: s.lastMove.clockBonusMs, effects, timeout: wasTimeout};
     const g = generation;
     dispatching = true;
     try {
       emit('move', {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
         promo: M.lastMove.promo, army, seat});
       for (const e of effects) if (g === generation) emit('effect', e);
-      if (world && g === generation) emit('world', {id: world});
-      if (dealt && g === generation) emit('draw', {seat, id: drawn, roll, text: rollText, awakened});
+      if (world && g === generation) emit('world', {id: world, replaced});
+      if ((dealt || roll) && g === generation) emit('draw', {seat, id: drawn, roll});
     } finally { if (g === generation) dispatching = false; }
     if (g !== generation) return;
     if (settleQueued) { settleQueued = false; settle(); }

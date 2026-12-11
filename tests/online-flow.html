@@ -76,7 +76,7 @@ async function session() {
   // --- White's quiet move reaches Black
   t = 0; from = events.length;
   const s1 = resolveMove(s0, 52, 36);
-  S.receive(upd(2, [['move', mv(52, 36, s0, 'White')], ['draw', {seat: 'White', id: null, roll: null, text: '', awakened: false}]],
+  S.receive(upd(2, [['move', mv(52, 36, s0, 'White')], ['draw', {seat: 'White', id: null, roll: null}]],
     viewFor({s: s1, handCount: {White: 1, Black: 0}, deckCount: {White: 9, Black: 10}, running: 'Black'}), 260));
   eq(names(from), ['move', 'draw'], 'quiet move: move, draw');
   eq([M.phase, M.hands.White, M.s.b[36], M.decks.White.length], ['resolving', [null], 'P', 9], 'opponent hand is nulls');
@@ -108,7 +108,7 @@ async function session() {
   from = events.length;
   const s2 = resolveMove(s1, 12, 28);
   const off = CM.bus.on('move', () => S.settle());
-  S.receive(upd(3, [['move', mv(12, 28, s1, 'Black')], ['draw', {seat: 'Black', id: 'boots', roll: null, text: '', awakened: false}]],
+  S.receive(upd(3, [['move', mv(12, 28, s1, 'Black')], ['draw', {seat: 'Black', id: 'boots', roll: null}]],
     viewFor({s: s2, hand: ['boots'], fresh: true, handCount: {White: 1, Black: 1}, deckCount: {White: 9, Black: 9}, running: 'White'}), 260));
   off();
   eq(names(from), ['move', 'draw'], 'own move: move, draw, no reveal (White to move)');
@@ -117,9 +117,9 @@ async function session() {
 
   // --- White's card move with a world
   from = events.length;
-  const s3 = resolveMove({...s2, awake: true}, 62, 45, undefined, 'race');
-  S.receive(upd(4, [['move', mv(62, 45, s2, 'White', {card: 'race'})], ['world', {id: 'race'}],
-    ['draw', {seat: 'White', id: null, roll: null, text: '', awakened: false}]],
+  const s3 = resolveMove({...s2, woken: ['race']}, 62, 45, undefined, 'race');
+  S.receive(upd(4, [['move', mv(62, 45, s2, 'White', {card: 'race'})], ['world', {id: 'race', replaced: null}],
+    ['draw', {seat: 'White', id: null, roll: null}]],
     viewFor({s: s3, hand: ['boots'], fresh: true, handCount: {White: 1, Black: 1}, deckCount: {White: 8, Black: 9}, running: 'Black'}), 480));
   eq(names(from), ['move', 'world', 'draw'], 'card move: move, world, draw');
   eq([M.s.mode, M.phase], ['race', 'resolving'], 'world in the view');
@@ -150,7 +150,7 @@ async function session() {
   from = events.length;
   const s4 = resolveMove(s3, 11, 27);
   S.receive(upd(7, [['duel', duel('done', {...sealed, h: [2, 0], last: [0, 2]}, {outcome: 'capture won', seat: null})],
-    ['move', mv(11, 27, s3, 'Black', {outcome: 'capture won'})], ['draw', {seat: 'Black', id: 'boots', roll: null, text: '', awakened: false}]],
+    ['move', mv(11, 27, s3, 'Black', {outcome: 'capture won'})], ['draw', {seat: 'Black', id: 'boots', roll: null}]],
     viewFor({s: s4, hand: ['boots', 'boots'], fresh: true, handCount: {White: 1, Black: 2}, deckCount: {White: 8, Black: 8}, running: 'White'}), 260));
   eq(names(from), ['duel', 'move', 'draw'], 'duel end: duel, move, draw');
   eq([M.fight, M.phase], [null, 'resolving'], 'fight cleared');
@@ -180,7 +180,7 @@ async function session() {
     S.receive(welcome(11, viewFor({s: s1, handCount: {White: 1, Black: 0}, running: 'Black'})));
     S.select(12); S.select(28);
     from = events.length;
-    S.receive(upd(12, [['move', mv(12, 28, s1, 'Black')], ['draw', {seat: 'Black', id: 'boots', roll: null, text: '', awakened: false}]],
+    S.receive(upd(12, [['move', mv(12, 28, s1, 'Black')], ['draw', {seat: 'Black', id: 'boots', roll: null}]],
       viewFor({s: s2, hand: ['boots'], fresh: true, handCount: {White: 1, Black: 1}, running: 'White'}), 260));
     if (!early) { S.settle(); eq(M.phase, 'play', 'late over: the move settled first'); }
     S.receive(upd(13, [['over', {result: mate}]], viewFor({s: s2, hand: ['boots'], handCount: {White: 1, Black: 1}, phase: 'over', result: mate, running: null})));

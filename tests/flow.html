@@ -37,7 +37,7 @@ function beginStandard(seed = 3) { CM.settings.set({clock: 'move', moveSec: 30, 
 function begin(seed = 1) { defaults(); t = 0; ok(S.start({random: seeded(seed), now}), 'start'); }
 function fisherYates(list, rng) { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 // Privacy rule during a handoff: no element in #screen, #overlay or #dialog may show the name of any
-// card held in either hand, in text, aria-label or title. The one public exception is the card that was
+// card held in either hand, in text, aria-label or title. Public exceptions: a world card the last die woke, and the card that was
 // just played: the move summary may name it, so its name is removed before checking (this matters only
 // when the same card also sits in a hand as a second copy).
 function privacyLeaks() {
@@ -49,6 +49,9 @@ function privacyLeaks() {
     for (const n of el.querySelectorAll('[aria-label],[title]')) text += ' ' + (n.getAttribute('aria-label') || '') + ' ' + (n.getAttribute('title') || '');
   }
   if (played) text = text.split(played).join(' ');
+  // A woken world card is public too: the world die names it (docs/design/chaos-activation.md).
+  const woke = M.lastMove && M.lastMove.roll && M.lastMove.roll.woke ? cards[M.lastMove.roll.woke][1] : null;
+  if (woke) text = text.split(woke).join(' ');
   // The played card (still finishing its fade in .hand-fly) is public, like its name.
   const faces = [...document.querySelectorAll('.cm-card:not(.cm-card--back), .cm-face, [data-card]')].filter(n => !n.closest('.hand-fly')).length;
   const names = [...new Set([...M.hands.White, ...M.hands.Black])].map(id => cards[id][1]).filter(n => text.includes(n));
@@ -122,7 +125,8 @@ async function run() {
   function perft(s, d) { if (!d) return 1; return s.b.reduce((n, _, i) => n + legal(s, i).reduce((m, j) => m + perft(advance(s, i, j), d - 1), 0), 0); }
   eq(perft(start(), 3), 8902, 'perft 3');
   { let n = start(); for (const [i, j] of [[53,45],[12,28],[54,38],[3,39]]) n = advance(n, i, j); eq(ending(n), 'Black wins · checkmate', "fool's mate"); }
-  { let n = start(), h = [], d = ['hill','race']; draw(n, d, h, () => 0); ok(!n.awake && h.length === 1, 'dormant roll'); draw(n, d, h, () => .99); ok(n.awake && h.length === 2, 'six awakens'); }
+  { let n = start(), h = [], d = ['hill','race']; eq(draw(d, h), 'race', 'draw returns the id'); eq(rollWorlds(n, h, () => 0), {die: 1, sides: 6, woke: null}, 'world die: a miss');
+    eq(rollWorlds(n, h, () => .2), {die: 2, sides: 6, woke: 'race'}, 'its number wakes it'); eq([n.woken, rollWorlds(n, h, () => .2)], [['race'], null], 'woken; nothing dormant, no roll'); }
   { let n = start(); n.b = Array(64).fill(''); n.turn = 'Black'; n.b[0] = 'k'; n.b[35] = 'K'; n.mode = 'hill'; ok(!ending(n).includes('Throne'), 'D7: no throne win on landing'); n.turn = 'White'; ok(ending(n) === 'White wins \u00b7 Claim the Throne', 'throne win when the holder\'s turn starts'); n.turn = 'Black'; n.b[35] = ''; n.b[7] = 'K'; n.mode = 'race'; ok(ending(n).includes('Crown Run'), 'crown run win'); }
 
   // --- session: start, determinism, phases
@@ -161,7 +165,7 @@ async function run() {
   eq([last('reveal').seat, last('reveal').newest], ['White', M.hands.White[0]], 'newest card unveiled on the next reveal');
   ok(M.hands.Black.length === 1 && legal(M.s, 36, 'boots').includes(35), 'second hand dealt; boots preview');
   M.hands.White = ['boots', 'duel', 'watch'];
-  ok(!S.playable('duel') && !S.arm(1) && M.held === -1, 'dormant chaos cannot be armed');
+  ok(!S.playable('duel') && !S.arm(1) && M.held === -1, 'dormant world card cannot be armed');
   { const g = M.s; M.s = {...g, loanMask: 2}; ok(!S.playable('borrow') && S.playable('swap'), 'Banners waits while a loan runs; Treaty does not');
     M.s = {...g, lastMove: {mover: S.activeSeat()}}; ok(!S.playable('borrow') && !S.playable('swap') && S.playable('watch'), 'control cards wait after a second ply in a row'); M.s = g; }
   S.select(36); eq(M.selected, -1, 'blocked pawn is not movable');
@@ -176,16 +180,21 @@ async function run() {
   S.settle(); eq(M.phase, 'handoff', 'handoff after card');
   ok(S.quit() === undefined && M.phase === 'idle' && M.s === null, 'quit returns to idle');
 
-  // --- chaos roll, awakening and world
-  begin(3); M.decks.White = ['duel'];
-  play(52, 36); eq([last('draw').id, typeof last('draw').roll], ['duel', 'number'], 'chaos draw rolls the die');
-  begin(3); t = 0; S.start({random: () => .99, now}); M.decks.White = ['duel']; M.decks.Black = ['watch'];
-  play(52, 36); ok(last('draw').roll === 6 && last('draw').awakened && M.s.awake, 'six awakens both hands');
-  pass(); play(12, 28); pass();
-  ok(S.playable('duel') && S.arm(M.hands.White.indexOf('duel')), 'awake chaos can be armed');
-  play(62, 45); eq(last('world'), {id: 'duel'}, 'world event'); eq(M.s.mode, 'duel', 'world set');
-  ok(!S.playable('race'), 'second chaos is locked once a world is active');
-  S.start({random: () => 0, now}); M.decks.White = ['hill']; play(52, 36); ok(last('draw').roll === 1 && !last('draw').awakened && !M.s.awake, 'dormant roll');
+  // --- world die (docs/design/chaos-activation.md): rolls each turn while dormant, wakes by number, replacement
+  { let r = .99; begin(3); t = 0; S.start({random: () => r, now}); M.decks.White = ['duel']; M.decks.Black = ['watch', 'watch'];
+    play(52, 36); eq(last('draw'), {seat: 'White', id: 'duel', roll: {die: 6, sides: 6, woke: null}}, 'drawing a world card rolls; 6 is a miss');
+    eq(M.lastMove.roll, {die: 6, sides: 6, woke: null}, 'lastMove.roll'); pass();
+    play(12, 28); eq(last('draw'), {seat: 'Black', id: 'watch', roll: null}, 'no dormant world card, no roll'); pass();
+    play(62, 45); eq([last('draw'), M.lastMove.dealt], [{seat: 'White', id: null, roll: {die: 6, sides: 6, woke: null}}, false], 'an empty deck still rolls for a dormant card'); pass();
+    play(11, 19); pass(); r = 0; const draws = count('draw');
+    play(61, 34); eq([last('draw').roll, M.s.woken], [{die: 1, sides: 6, woke: 'duel'}, ['duel']], 'its number, 1, wakes Trial by Combat'); pass();
+    play(1, 18); eq(count('draw'), draws + 1, 'no draw and no roll: no draw event'); pass();
+    ok(S.playable('duel') && S.arm(M.hands.White.indexOf('duel')), 'a woken world card can be armed');
+    play(45, 30); eq(last('world'), {id: 'duel', replaced: null}, 'world event'); eq(M.s.mode, 'duel', 'world set'); eq(count('draw'), draws + 1, 'nothing dormant: no roll'); pass();
+    play(6, 21); pass(); M.hands.White = ['race']; M.s = {...M.s, woken: ['duel', 'race']};
+    ok(S.playable('race') && S.arm(0), 'a woken world replaces the one in force');
+    play(30, 47); eq([last('world'), M.s.mode, M.lastMove.replaced], [{id: 'race', replaced: 'duel'}, 'race', 'duel'], 'Crown Run replaces Trial by Combat');
+    ok(!S.playable('race') && S.playable('duel'), 'a world in force cannot be played again; the old one could come back'); }
 
   // --- duel: attacker wins
   begin(); M.s.mode = 'duel'; M.s.b[36] = 'P'; M.s.b[27] = 'p';
@@ -234,7 +243,7 @@ async function run() {
 
   // --- Treaty mate names the seat that moved
   begin(); for (const [i, j] of [[53,45],[12,28],[54,38]]) M.s = advance(M.s, i, j);
-  M.s.awake = true; M.hands.Black = ['swap']; M.decks.Black = [];
+  M.hands.Black = ['swap']; M.decks.Black = [];
   ok(S.arm(0), 'arm treaty'); play(3, 39);
   eq(M.phase, 'resolving', 'mate waits for settle');
   const overs = count('over'); S.settle();
@@ -324,7 +333,7 @@ async function run() {
   // --- Table rules: Chaos opens with its world; Unhinged starts the slot laws (docs/design/table-rules.md)
   CM.settings.set({preset: 'Chaos', world: 'race'}); t = 0; let evs = events.length; ok(S.start({random: seeded(4), now}), 'start Chaos');
   eq(events.slice(evs).map(e => e[0]).filter(n => n === 'start' || n === 'world'), ['start', 'world'], 'the opening world follows start');
-  eq([last('world'), M.s.mode, M.preset, M.s.awake], [{id: 'race', opening: true}, 'race', 'Chaos', false], 'Crown Run rules from move 1');
+  eq([last('world'), M.s.mode, M.preset, M.s.woken], [{id: 'race', opening: true}, 'race', 'Chaos', []], 'Crown Run rules from move 1');
   ok(![...M.decks.White, ...M.decks.Black].some(id => cards[id][0] === 5), 'no world cards in Chaos decks');
   CM.settings.set({world: 'random'}); const drawn = new Set(); for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) { S.start({random: seeded(seed), now}); drawn.add(M.s.mode); eq(last('world').id, M.s.mode, 'announced world is the one in force'); }
   ok(drawn.size >= 3 && [...drawn].every(id => cards[id][0] === 5), 'Random draws a world per game: ' + [...drawn]);

@@ -54,6 +54,11 @@
 .rarity-chaos .cm-card__gem { background: var(--cream-0); }
 .cm-card__rank { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cm-card__no { opacity: .7; letter-spacing: .02em; }
+/* World number (docs/design/chaos-activation.md): a cream die face on the Chaos band. */
+.cm-card__die { display: block; flex: none; width: calc(var(--u) * 14); height: calc(var(--u) * 14); }
+.cm-card__die svg { display: block; width: 100%; height: 100%; }
+.cm-die rect { fill: var(--cream-0); stroke: var(--cream-0); stroke-width: 2; }
+.cm-die circle, .cm-die text { fill: var(--chaos-dark); }
 
 .cm-card__art {
   flex: none;
@@ -86,6 +91,7 @@
 .cm-card--compact .cm-card__rule { display: none; }
 .cm-card--compact .cm-card__rank, .cm-card--compact .cm-card__no { display: none; }
 .cm-card--compact .cm-card__band { height: calc(var(--u) * 12); justify-content: center; }
+.cm-card--compact .cm-card__die { width: calc(var(--u) * 11); height: calc(var(--u) * 11); }
 .cm-card--compact .cm-card__name {
   flex: 1; display: flex !important; align-items: center;
   border-bottom: 0;

@@ -67,7 +67,7 @@
   // the curtain and the other seat's notices are read by the opponent.
   function effectText(e) {
     if (!e) return '';
-    if (e.kind === 'draw') return e.id === null && !e.text ? 'No card left to draw' : 'Drew an extra card';
+    if (e.kind === 'draw') return e.id === null ? 'No card left to draw' : 'Drew an extra card';
     if (e.kind === 'return') return e.id ? `Shuffled ${cardName(e.id)} back into the deck` : '';
     if (e.kind === 'discard') return e.id ? `${e.seat} discarded ${cardName(e.id)}` : `${e.seat} had no card to discard`;
     if (e.kind === 'place') return `Placed a pawn on ${square(e.at)}`;
@@ -179,14 +179,15 @@
     } else if (m.seat) {
       stage.append(h('p', 'mo-caption mo-caption--quiet', `${m.seat}'s deck is empty`));
     }
+    // World die (docs/design/chaos-activation.md): m.roll = {die, sides, woke}; a woken id wakes for both players.
     if (m.roll) {
-      const six = m.roll === 6;
-      const block = h('div', 'mo-roll' + (six ? ' is-six' : ''));
-      const die = dieNode(m.roll);
+      const six = !!m.roll.woke;
+      const block = h('div', 'mo-roll' + (six ? ' is-woke' : ''));
+      const die = dieNode(m.roll.die);
       const caption = h('p', 'mo-caption mo-roll__text');
-      const result = h('span', six ? 'mo-roll__awake' : null, six ? 'Chaos awakens for both players' : 'The Chaos card stays dormant');
+      const result = h('span', six ? 'mo-roll__awake' : null, six ? `${cardName(m.roll.woke)} wakes for both players` : 'No match. World cards stay dormant');
       if (six) result.insertAdjacentHTML('afterbegin', svg('<path d="m32 4 6 18 18-6-12 15 14 11-19 1 1 19-10-16-10 16 1-19-19-1 14-11L4 16l18 6Z"/>', 'mo-roll__spark'));
-      caption.append(h('strong', null, `Chaos die: ${m.roll}`), result);
+      caption.append(h('strong', null, `Chaos die: ${m.roll.die}`), result);
       block.append(die.wrap, caption);
       stage.append(block);
       anim.push(start => tumble(die, caption, six, start + (m.dealt ? 360 : 0)));
@@ -268,14 +269,15 @@
   // ---------------------------------------------------------------- world banner
   // The banner waits for the played card's flight to the board centre (hand: ≤ 400 ms) to finish.
   // opening: a Chaos table's world, announced as the match starts (docs/design/table-rules.md).
-  function queueBanner(id, opening) {
+  // replaced: the world this one ends (docs/design/chaos-activation.md), shown under the rule.
+  function queueBanner(id, opening, replaced) {
     endBanner();
     if (!cards[id]) return;
-    if (reduced()) { showBanner(id, opening); return; }
+    if (reduced()) { showBanner(id, opening, replaced); return; }
     const b = banner = {el: null, sweeping: true, anim: null, offKey: () => {}, pending: true};
-    later(() => { if (banner === b) { banner = null; showBanner(id, opening); } }, 440);
+    later(() => { if (banner === b) { banner = null; showBanner(id, opening, replaced); } }, 440);
   }
-  function showBanner(id, opening) {
+  function showBanner(id, opening, replaced) {
     endBanner();
     const card = cards[id];
     if (!card) return;
@@ -284,6 +286,7 @@
     const band = h('div', 'mo-banner__band');
     const text = h('div', 'mo-banner__text');
     text.append(h('p', 'mo-kicker mo-kicker--chaos', opening ? 'This game\'s world' : 'The world changes'), h('p', 'mo-banner__name', card[1]), h('p', 'mo-banner__rule', card[2]));
+    if (cards[replaced]) text.append(h('p', 'mo-banner__replaces', `Replaces ${cards[replaced][1]}`));
     band.append(text);
     el.append(band);
     const rect = CM.table && CM.table.boardRect && CM.table.boardRect();
@@ -777,7 +780,7 @@
       art: '<rect x="6" y="10" width="40" height="40" rx="3" fill="#ebecd0"/><path d="M6 20h10v10H6zM26 20h10v10H26zM16 30h10v10H16zM36 30h10v10H36zM16 10h10v10H16zM36 10h10v10H36zM6 40h10v10H6zM26 40h10v10H26z" fill="#739552"/><path d="M21 44V24" stroke="#1b2420" stroke-width="3" stroke-linecap="round"/><path d="m15 29 6-7 6 7" fill="none" stroke="#1b2420" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="44" y="22" width="16" height="22" rx="3" fill="#17382b" stroke="#f4c14f" stroke-width="2" transform="rotate(10 52 33)"/>'},
     {title: 'Play a card before moving', text: 'Pick a card, then move. Its rule bends chess for that one move, like a pawn stepping sideways. Gold diamonds mark squares only the card unlocks. Played cards are spent.',
       art: '<rect x="4" y="12" width="22" height="30" rx="3" fill="#fbf1d9" stroke="#e7a23b" stroke-width="2"/><path d="M9 20h12M9 25h8" stroke="#5c6a61" stroke-width="2" stroke-linecap="round"/><path d="M28 27h10" stroke="#f4c14f" stroke-width="3" stroke-linecap="round"/><path d="m35 22 5 5-5 5" fill="none" stroke="#f4c14f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="42" y="16" width="20" height="20" fill="#739552"/><path d="m52 19 7 7-7 7-7-7Z" fill="#f4c14f" stroke="#1b2420" stroke-width="1.5"/>'},
-    {title: 'Chaos cards and the d6', text: 'Chaos cards arrive dormant. Whenever one is drawn, roll a d6: a six awakens Chaos for both players. The first Chaos card played changes how the game is won for the rest of the match.',
+    {title: 'World cards and the die', text: 'World cards arrive dormant, each with its own number. After each of your moves, while you hold a dormant one, roll the die: the card whose number comes up wakes for both players. Playing a world sets how the game is won; a later world replaces it.',
       art: '<path d="m40 8 3 8 8-3-4 8 8 3-8 3 4 8-8-3-3 8-3-8-8 3 4-8-8-3 8-3-4-8 8 3Z" fill="#e05a4a" opacity=".85"/><rect x="10" y="22" width="30" height="30" rx="6" fill="#fffaf0" stroke="#1b2420" stroke-width="2.5"/><g fill="#1b2420"><circle cx="18" cy="30" r="2.6"/><circle cx="32" cy="30" r="2.6"/><circle cx="18" cy="37" r="2.6"/><circle cx="32" cy="37" r="2.6"/><circle cx="18" cy="44" r="2.6"/><circle cx="32" cy="44" r="2.6"/></g>'}
   ];
   function howToPlay(options) {
@@ -818,7 +821,7 @@
       later(() => whenFree(() => openCurtain(d, g)), 180);
     },
     reveal() { if (banner && !banner.sweeping) endBanner(); if (curtain && !curtain.leaving) dropCurtain(); },
-    world(d) { queueBanner(d.id, !!(d && d.opening)); },
+    world(d) { queueBanner(d.id, !!(d && d.opening), d && d.replaced); },
     duel: onDuel,
     promote: openPromo,
     select() { if (promo && CM.match.phase !== 'promote') closePromo(); },

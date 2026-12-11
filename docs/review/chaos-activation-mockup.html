@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en" data-no-boot>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mockup: numbered world cards (docs/design/chaos-activation.md)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../app/styles/tokens.css">
+<link rel="stylesheet" href="../../app/styles/base.css">
+<link rel="stylesheet" href="../../app/styles/cards.css">
+<link rel="stylesheet" href="../../app/styles/hand.css">
+<link rel="stylesheet" href="../../app/styles/moments.css">
+<style>
+/* Mockup-only. Proposed new rules are marked "new"; everything else reuses the app's classes. */
+body { overflow: auto; }
+.mk { padding: 24px; display: grid; gap: 28px; color: var(--cream-0); font-family: var(--font-ui); max-width: 980px; }
+.mk h2 { margin: 0 0 10px; font: 700 .78rem/1 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--cream-2); }
+.mk p.note { margin: 8px 0 0; font-size: .85rem; color: var(--cream-2); max-width: 70ch; }
+.row { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; }
+/* new: the world number, a die face in the card band, in the Chaos colour */
+.cm-card__die { display: inline-flex !important; flex: none; width: calc(var(--u) * 16); height: calc(var(--u) * 16); margin-left: auto; }
+.cm-card__die svg { width: 100%; height: 100%; }
+.cm-card__die + .cm-card__no { margin-left: 0; }
+.cm-card--compact .cm-card__die { margin: 0; width: calc(var(--u) * 14); height: calc(var(--u) * 14); }
+/* new: the hand seal carries the same die face */
+.seal-demo { position: relative; --card-w: 132px; }
+.seal-demo .cm-card { filter: saturate(.3) brightness(.62); }
+.seal-demo .hand__seal { display: inline-flex; align-items: center; gap: 6px; position: absolute; left: 50%; top: calc(var(--card-w) * .5);
+  padding: 3px 9px 4px; border-radius: var(--radius-pill); background: var(--ink-0); color: var(--cream-0);
+  box-shadow: inset 0 0 0 1.5px var(--chaos), 0 3px 8px rgba(0,0,0,.4); font: 800 11px/1 var(--font-ui); letter-spacing: .12em;
+  text-transform: uppercase; white-space: nowrap; transform: translateX(-50%) rotate(-6deg); }
+.seal-demo .hand__seal svg { flex: none; width: 13px; height: 13px; color: var(--chaos); }
+.curtain-demo { display: grid; gap: 14px; padding: 18px; border-radius: 14px; background: var(--felt-1, #163a2e); max-width: 420px; }
+.curtain-demo .mo-roll { display: flex; align-items: center; gap: 14px; }
+.flat-die { width: 52px; height: 52px; flex: none; color: var(--ink-0); }
+.toast-demo { display: inline-block; padding: 10px 14px; border-radius: 10px; background: var(--ink-0); color: var(--cream-0); font-size: .9rem; box-shadow: 0 6px 14px rgba(0,0,0,.4); }
+.banner-demo { padding: 16px 20px; border-radius: 14px; background: var(--ink-0); max-width: 420px; }
+.banner-demo .rep { margin: 6px 0 0; font-size: .85rem; color: var(--cream-2); font-style: italic; }
+</style>
+</head>
+<body>
+<main class="mk">
+  <section><h2>1. Card faces: the world number in the band (full, compact)</h2>
+    <div class="row" id="faces"></div>
+    <p class="note">Trial by Combat 1, Crown Run 2, Claim the Throne 3, Pandemonium 4. The die face sits before the card number; compact cards (no rank text) show it centred. Collection and inspect use the same face.</p></section>
+  <section><h2>2. Hand: dormant seal with the number</h2>
+    <div class="row" id="seals"></div>
+    <p class="note">Inspect text: "Dormant. Wakes for both players when its number, 2, is rolled. You roll after each move while you hold a dormant world card." A world already in force: "Crown Run is already in force."</p></section>
+  <section><h2>3. Curtain roll (Pass &amp; Play): wake and miss</h2>
+    <div class="row">
+      <div class="curtain-demo"><div class="mo-roll is-woke"><span id="die2"></span>
+        <p class="mo-caption mo-roll__text"><strong>Chaos die: 2</strong> <span class="mo-roll__awake">Crown Run wakes for both players</span></p></div></div>
+      <div class="curtain-demo"><div class="mo-roll"><span id="die5"></span>
+        <p class="mo-caption mo-roll__text"><strong>Chaos die: 5</strong> <span>No match. World cards stay dormant</span></p></div></div>
+    </div>
+    <p class="note">The 3D die tumble stays as it is; only the caption and the <code>is-six</code> to <code>is-woke</code> class change.</p></section>
+  <section><h2>4. Online toast and world banner</h2>
+    <div class="row"><span class="toast-demo">White rolled 2: Crown Run wakes for both players.</span>
+      <span class="toast-demo">Black rolled 5: no world card wakes.</span></div>
+    <div class="banner-demo" style="margin-top:14px"><p class="mo-kicker mo-kicker--chaos">The world changes</p><p class="mo-banner__name">Crown Run</p>
+      <p class="mo-banner__rule">How to win: reach the opposite back rank with your king, or checkmate.</p><p class="rep">Replaces Claim the Throne</p></div></section>
+</main>
+<script src="../../pieces.js"></script>
+<script src="../../game.js"></script>
+<script src="../../card-art.js"></script>
+<script src="../../app/core/bus.js"></script>
+<script src="../../app/ui/card.js"></script>
+<script>
+const PIPS = {1: [5], 2: [3, 7], 3: [3, 5, 7], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9]};
+const at = i => [[6, 6], [12, 6], [18, 6], [6, 12], [12, 12], [18, 12], [6, 18], [12, 18], [18, 18]][i - 1];
+function dieSvg(n, solid) {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="${solid ? 'var(--cream-0)' : 'none'}" stroke="${solid ? 'var(--cream-0)' : 'currentColor'}" stroke-width="2"/>` +
+    PIPS[n].map(i => `<circle cx="${at(i)[0]}" cy="${at(i)[1]}" r="2.3" fill="${solid ? 'var(--chaos-dark)' : 'currentColor'}"/>`).join('') + '</svg>';
+}
+const worlds = Object.keys(cards).filter(id => cards[id][0] === 5);
+const withDie = (html, id) => html.replace('<span class="cm-card__no"', `<span class="cm-card__die" role="img" aria-label="World number ${worlds.indexOf(id) + 1}">${dieSvg(worlds.indexOf(id) + 1, true)}</span><span class="cm-card__no"`);
+const faces = document.getElementById('faces');
+for (const id of worlds) faces.insertAdjacentHTML('beforeend', `<span style="--card-w:160px">${withDie(CM.card(id, {variant: 'full'}), id)}</span>`);
+for (const id of worlds) faces.insertAdjacentHTML('beforeend', `<span style="--card-w:92px">${withDie(CM.card(id, {variant: 'compact'}), id)}</span>`);
+const seals = document.getElementById('seals');
+for (const id of ['race', 'hill']) seals.insertAdjacentHTML('beforeend', `<span class="seal-demo">${withDie(CM.card(id, {variant: 'full'}), id)}<span class="hand__seal">Dormant ${dieSvg(worlds.indexOf(id) + 1)}</span></span>`);
+document.getElementById('die2').innerHTML = `<span class="flat-die" style="display:inline-block;color:var(--cream-0)">${dieSvg(2)}</span>`;
+document.getElementById('die5').innerHTML = `<span class="flat-die" style="display:inline-block;color:var(--cream-0)">${dieSvg(5)}</span>`;
+</script>
+</body>
+</html>
