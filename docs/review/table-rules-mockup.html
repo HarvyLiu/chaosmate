@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en" data-no-boot>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mockup: Table rules (Full Table, Chaos, Unhinged)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../app/styles/tokens.css">
+<link rel="stylesheet" href="../../app/styles/base.css">
+<link rel="stylesheet" href="../../app/styles/cards.css">
+<link rel="stylesheet" href="../../app/styles/title.css">
+<link rel="stylesheet" href="../../app/styles/setup.css">
+<link rel="stylesheet" href="../../app/styles/table.css">
+<link rel="stylesheet" href="../../app/styles/hand.css">
+<link rel="stylesheet" href="../../app/styles/moments.css">
+<link rel="stylesheet" href="../../app/styles/collection.css">
+<link rel="stylesheet" href="../../app/styles/online.css">
+<style>
+/* Mockup-only styles. Both variants reuse existing components: A the world chips (.chip.setup__world), B .segmented. */
+.tr-world { margin-top: var(--space-3); }
+.tr-world .setup__worlds { margin-top: 0; }
+.tr-die { width: 15px; height: 15px; flex: none; color: var(--chaos); }
+.tr-world .setup__seg { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tr-world .setup__seg > button { min-height: 48px !important; padding: 4px 2px; }
+.tr-world .setup__seg .setup__seg-main { white-space: normal; font-size: .8rem; line-height: 1.15; text-align: center; }
+.tr-world__label { display: block; margin-bottom: var(--space-2); font: 700 .72rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--cream-2); }
+.tr-note { margin: 8px 0 0; font-size: .8rem; color: var(--cream-2); min-height: 2.4em; }
+.tr-note strong { color: var(--cream-0); }
+.mock-bar { position: fixed; right: 12px; bottom: 12px; z-index: 50; display: flex; gap: 6px; padding: 6px;
+  border-radius: 12px; background: #000c; font: 600 12px system-ui; color: #fff; }
+.mock-bar button { font: inherit; padding: 4px 8px; border-radius: 8px; border: 1px solid #fff6; background: none; color: #fff; }
+.mock-bar button[aria-pressed="true"] { background: #f4c14f; color: #000; }
+</style>
+</head>
+<body>
+<main id="screen"></main>
+<div id="overlay"></div>
+<dialog id="dialog" class="cm-dialog"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<div class="mock-bar" aria-label="Mockup variant">World picker
+  <button type="button" data-variant="A" aria-pressed="true">A: chips</button>
+  <button type="button" data-variant="B" aria-pressed="false">B: segmented</button>
+</div>
+<script src="../../pieces.js"></script>
+<script src="../../game.js"></script>
+<script src="../../card-art.js"></script>
+<script src="../../app/core/bus.js"></script>
+<script src="../../app/core/settings.js"></script>
+<script src="../../app/core/decks.js"></script>
+<script src="../../app/core/session.js"></script>
+<script src="../../app/core/config.js"></script>
+<script src="../../app/core/online.js"></script>
+<script src="../../app/core/shell.js"></script>
+<script src="../../app/ui/card.js"></script>
+<script src="../../app/ui/hand.js"></script>
+<script src="../../app/screens/title.js"></script>
+<script src="../../app/screens/setup.js"></script>
+<script src="../../app/screens/table.js"></script>
+<script src="../../app/screens/moments.js"></script>
+<script src="../../app/screens/collection.js"></script>
+<script src="../../app/screens/online.js"></script>
+<script>
+// Mockup only: mounts the real setup screen, then swaps the Table rules section for the proposal.
+const mock = {preset: 'Standard', world: 'random', variant: 'A'};
+const PRESETS = [['Standard', 'Full Table'], ['Chaos', 'Chaos'], ['Unhinged', 'Unhinged']];
+const TEXT = {
+  Standard: 'The full card pool. A Chaos world wakes when the die rolls a 6.',
+  Chaos: 'A Chaos world rules from the first move.',
+  Unhinged: 'Every move card played becomes a law for both sides, for the whole game. A rarer law replaces a commoner one on the same piece.'
+};
+const WORLDS = ['duel', 'race', 'hill', 'chaos'].filter(id => cards[id]);
+// Random: a small die face (five pips, like the Chaos die), outlined in the Chaos colour like the world gems.
+const DIE = '<svg class="tr-die" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
+  [[5, 5], [11, 5], [8, 8], [5, 11], [11, 11]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.35" fill="currentColor"/>`).join('') + '</svg>';
+const name = id => id === 'random' ? 'Random' : cards[id][1];
+function worldNote() {
+  if (mock.world === 'random') return 'A world is drawn at random and announced when the game starts. World cards leave the decks.';
+  return `<strong>${CM.esc(name(mock.world))}:</strong> ${CM.esc(cards[mock.world][2])}`;
+}
+function worldRow() {
+  const ids = ['random', ...WORLDS];
+  if (mock.variant === 'A') return '<div class="tr-world"><div class="setup__worlds" role="group" aria-label="Opening world">' +
+    '<span class="setup__worlds-label">World</span>' +
+    ids.map(id => `<button type="button" class="chip setup__world" data-world="${id}" aria-pressed="${id === mock.world}">` +
+      `${id === 'random' ? DIE : '<span class="setup__world-gem" aria-hidden="true"></span>'}${CM.esc(name(id))}</button>`).join('') +
+    `</div><p class="tr-note">${worldNote()}</p></div>`;
+  return '<div class="tr-world"><span class="tr-world__label">Opening world</span>' +
+    '<div class="segmented setup__seg" role="group" aria-label="Opening world">' +
+    ids.map(id => `<button type="button" data-world="${id}" aria-pressed="${id === mock.world}"><span class="setup__seg-main">${CM.esc(name(id))}</span></button>`).join('') +
+    `</div><p class="tr-note">${worldNote()}</p></div>`;
+}
+let offs = [];
+function render(animate) {
+  const sec = document.querySelector('[aria-labelledby="setup-rules-label"]');
+  if (!sec) return;
+  offs.forEach(f => f()); offs = [];
+  sec.innerHTML = '<h2 class="setup__label" id="setup-rules-label">Table rules</h2>' +
+    '<div class="segmented setup__seg setup__seg--rules" role="group" aria-labelledby="setup-rules-label">' +
+    PRESETS.map(([id, label]) => `<button type="button" data-tr="${id}" aria-pressed="${id === mock.preset}"><span class="setup__seg-main">${label}</span></button>`).join('') +
+    '</div>' +
+    `<p class="setup__desc">${TEXT[mock.preset]}</p>` +
+    (mock.preset === 'Chaos' ? worldRow() : '');
+  sec.querySelectorAll('.segmented').forEach(g => offs.push(CM.motion.glide(g)));
+  const row = sec.querySelector('.tr-world');
+  if (animate && row && !CM.motion.reduced()) row.animate([{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}],
+    {duration: 320, easing: 'cubic-bezier(0.33, 1, 0.68, 1)'});
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if (d.variant) { mock.variant = d.variant; document.querySelectorAll('[data-variant]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); render(false); }
+  else if (d.tr) { const was = mock.preset; mock.preset = d.tr; render(was !== 'Chaos' && d.tr === 'Chaos'); }
+  else if (d.world && b.closest('.tr-world')) {
+    mock.world = d.world;
+    b.parentElement.querySelectorAll('[data-world]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    b.closest('.tr-world').querySelector('.tr-note').innerHTML = worldNote();
+  }
+}, true);
+document.addEventListener('DOMContentLoaded', async () => {
+  await CM.shell.boot({screen: 'setup'});
+  setTimeout(() => render(false), 50);
+});
+</script>
+</body>
+</html>

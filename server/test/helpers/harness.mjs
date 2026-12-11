@@ -11,7 +11,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 export const read = rel => readFileSync(join(root, rel), 'utf8');
 export const json = x => JSON.parse(JSON.stringify(x));
 export const T0 = 1_700_000_000_000;
-export const SETTINGS = {format: 'Rapid', preset: 'Standard', worlds: ['duel', 'race', 'hill']};
+export const SETTINGS = {format: 'Rapid', preset: 'Standard'};
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -98,7 +98,7 @@ export function loadSession({settings = SETTINGS, decks}) {
   const events = [];
   const CM = {
     bus: {emit(name, detail) { events.push({name, detail: detail === undefined ? undefined : json(detail)}); }},
-    settings: {...settings, worlds: settings.worlds.slice()},
+    settings: {...settings},
     decks: {ready: () => true, get: seat => decks[seat].slice()}
   };
   const ctx = vm.createContext({CM});

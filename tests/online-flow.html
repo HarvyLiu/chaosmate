@@ -33,11 +33,11 @@ const last = name => { for (let i = events.length - 1; i >= 0; i--) if (events[i
 const count = name => events.filter(e => e[0] === name).length;
 const backup = {settings: localStorage.getItem('cm.settings'), decks: localStorage.getItem('cmDecks'), online: localStorage.getItem('cm.online')};
 const DOT = '\u00b7';
-function defaults() { CM.settings.set({clock: 'game', format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}); }
+function defaults() { CM.settings.set({clock: 'game', format: 'Blitz', preset: 'Standard', world: 'random'}); }
 function viewFor(o) {
   return Object.assign({s: start(), hand: [], handCount: {White: 0, Black: 0}, deckCount: {White: 10, Black: 10}, fresh: false,
     clocks: {White: 180000, Black: 180000}, running: 'White', scores: {White: 0, Black: 0}, result: '', lastMove: null,
-    format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos.slice(), phase: 'play', fight: null}, o);
+    format: 'Blitz', preset: 'Standard', world: null, phase: 'play', fight: null}, o);
 }
 const lobby = state => ({state, seats: {White: {taken: true, connected: true, ready: true, graceUntil: null}, Black: {taken: true, connected: true, ready: true, graceUntil: null}}, expiresAt: null, rematch: {White: false, Black: false}});
 const upd = (v, list, view, startsIn = 0) => ({t: 'update', v, events: list.map(([name, detail]) => ({name, detail})), view, now: Date.now(), startsIn});
@@ -248,7 +248,7 @@ async function online() {
   ok(O.engine() === null || /^[0-9a-f]{8}$/.test(O.engine()), 'engine hash is 8 hex digits or null');
   eq(O.engineHash('a\r\nb', 'c'), O.engineHash('a\nb', 'c'), 'engine hash ignores CR');
   localStorage.removeItem('cm.online');
-  CM.settings.set({format: 'Rapid', preset: 'Quiet Table'});
+  CM.settings.set({format: 'Rapid', preset: 'Unhinged'});
   const mine = CM.settings.values();
   eq(O.state().state, 'closed', 'closed at first');
   ok(O.stored() === null, 'nothing stored');
@@ -266,13 +266,13 @@ async function online() {
   r = await O.join('KXRT'); eq(r.error.code, 'server', 'network failure maps to server');
 
   // join: settings adopted, entry stored, socket hello
-  const room = {format: 'Bullet', preset: 'Standard', worlds: ['hill']};
+  const room = {format: 'Bullet', preset: 'Chaos', world: 'hill'};
   reply = {status: 200, body: {code: 'KXRT', seat: 'Black', token: 'tok-black', settings: room}};
   let from = events.length;
   r = await O.join(' kx-rt ');
   eq([r.ok, r.code, r.seat], [true, 'KXRT', 'Black'], 'join ok');
   eq(requests[requests.length - 1], {url: 'http://127.0.0.1:8787/api/rooms/KXRT/join', body: {p: 1}}, 'join request');
-  eq([CM.settings.format, CM.settings.preset, CM.settings.worlds], ['Bullet', 'Standard', ['hill']], 'room settings adopted');
+  eq([CM.settings.format, CM.settings.preset, CM.settings.world], ['Bullet', 'Chaos', 'hill'], 'room settings adopted');
   eq(CM.settings.clock, 'game', 'a room without a clock kind plays Classic');
   eq(O.stored() && [O.stored().code, O.stored().seat, 'token' in O.stored()], ['KXRT', 'Black', false], 'stored entry without token');
   eq(JSON.parse(localStorage.getItem('cm.online')).token, 'tok-black', 'token in storage');
@@ -291,10 +291,12 @@ async function online() {
   eq(ws.sent[1].deck.length, 6, 'Bullet deck');
   // match start attaches the session
   from = events.length;
-  ws.deliver(upd(1, [['start', {format: 'Bullet', preset: 'Standard', online: true}]], viewFor({s: start(), format: 'Bullet', worlds: ['hill'], deckCount: {White: 6, Black: 6}}), 260));
-  eq([M.seat, M.phase, O.state().state, names(from).filter(n => n !== 'net')], ['Black', 'play', 'playing', ['start']], 'start attaches the session');
+  ws.deliver(upd(1, [['start', {format: 'Bullet', preset: 'Chaos', online: true}], ['world', {id: 'hill', opening: true}]], viewFor({s: start({mode: 'hill'}), format: 'Bullet', preset: 'Chaos', world: 'hill', deckCount: {White: 6, Black: 6}}), 260));
+  eq([M.seat, M.phase, O.state().state, names(from).filter(n => n !== 'net')], ['Black', 'play', 'playing', ['start', 'world']], 'start attaches the session; the opening world follows');
+  eq([last('world'), M.s.mode, M.preset], [{id: 'hill', opening: true}, 'hill', 'Chaos'], 'Claim the Throne in force from move 1 online');
+  ok(!CM.decks.get('Black').some(id => cards[id][0] === 5), 'Chaos room deck has no world cards');
   // an intent goes through the socket
-  ws.deliver(upd(2, [['move', mv(52, 36, start(), 'White')]], viewFor({s: resolveMove(start(), 52, 36), format: 'Bullet', worlds: ['hill'], running: 'Black'})));
+  ws.deliver(upd(2, [['move', mv(52, 36, start(), 'White')]], viewFor({s: resolveMove(start(), 52, 36), format: 'Bullet', preset: 'Chaos', world: 'hill', running: 'Black'})));
   S.settle(); S.select(12); S.select(28);
   eq(ws.sent[ws.sent.length - 1], {t: 'move', v: 2, from: 12, to: 28, card: null, promo: null, place: null}, 'move goes out on the socket');
   ws.deliver({t: 'error', code: 'illegal', message: 'no', v: 2});
@@ -308,14 +310,14 @@ async function online() {
   ws.open();
   eq(ws.sent[0], hello('tok-black'), 'hello again');
   from = events.length;
-  ws.deliver(welcome(2, viewFor({s: resolveMove(start(), 52, 36), format: 'Bullet', worlds: ['hill'], running: 'Black'})));
+  ws.deliver(welcome(2, viewFor({s: resolveMove(start(), 52, 36), format: 'Bullet', preset: 'Chaos', world: 'hill', running: 'Black'})));
   eq([O.state().state, names(from).filter(n => n !== 'net')], ['playing', ['start']], 'welcome rebuilds the match');
   // over, then the rematch swaps seats
-  ws.deliver(upd(3, [['over', {result: `White seat wins ${DOT} resignation`}]], viewFor({phase: 'over', result: 'x', format: 'Bullet', worlds: ['hill'], running: null})));
+  ws.deliver(upd(3, [['over', {result: `White seat wins ${DOT} resignation`}]], viewFor({phase: 'over', result: 'x', format: 'Bullet', preset: 'Chaos', world: 'hill', running: null})));
   eq([M.phase, O.state().state], ['over', 'lobby'], 'over: back to the lobby state');
   ok(O.ready(), 'rematch ready');
   eq(ws.sent[ws.sent.length - 1].deck, CM.decks.get('White'), 'rematch sends the deck of the swapped seat');
-  ws.deliver(upd(4, [['start', {format: 'Bullet', preset: 'Standard', online: true}]], viewFor({format: 'Bullet', worlds: ['hill']}), 260));
+  ws.deliver(upd(4, [['start', {format: 'Bullet', preset: 'Chaos', online: true}]], viewFor({format: 'Bullet', preset: 'Chaos', world: 'hill'}), 260));
   eq([O.state().seat, M.seat, JSON.parse(localStorage.getItem('cm.online')).seat], ['White', 'White', 'White'], 'seat swapped on rematch');
   // room closes: entry cleared, settings back, session detached
   ws.deliver({t: 'closed', reason: 'expired'});
@@ -325,7 +327,7 @@ async function online() {
   // create: deck sent after welcome; leave restores and sends leave
   reply = {status: 201, body: {code: 'ABCD', seat: 'White', token: 'tok-white'}};
   const deck = CM.decks.get('White');
-  const std = {clock: 'move', moveSec: 45, deckSize: 20, preset: 'Standard', worlds: CM.settings.chaos};
+  const std = {clock: 'move', moveSec: 45, deckSize: 20, preset: 'Standard'};
   r = await O.create(std, deck);
   eq([r.ok, r.code, r.seat], [true, 'ABCD', 'White'], 'create ok');
   eq(requests[requests.length - 1].body, {p: 1, settings: std}, 'create request');
@@ -349,12 +351,12 @@ async function online() {
   localStorage.setItem('cm.online', JSON.stringify({server: 'ws://127.0.0.1:8787', code: 'KXRT', seat: 'Black', token: 'tok-o', at: Date.now(), settings: room, own: mine}));
   ok(O.resume(), 'resume during over');
   ws = sockets[sockets.length - 1]; ws.open();
-  ws.deliver({...welcome(5, viewFor({phase: 'over', result: 'x', format: 'Bullet', worlds: ['hill'], running: null})), lobby: lobby('over')});
+  ws.deliver({...welcome(5, viewFor({phase: 'over', result: 'x', format: 'Bullet', preset: 'Chaos', world: 'hill', running: null})), lobby: lobby('over')});
   eq([O.state().seat, M.seat, M.phase], ['Black', 'Black', 'over'], 'welcome during over: old seat, phase over');
   ok(JSON.stringify(CM.decks.get('White')) !== JSON.stringify(CM.decks.get('Black')), 'the two seats still hold different decks');
   ok(O.ready(), 'rematch ready after a reload');
   eq(ws.sent[ws.sent.length - 1].deck, CM.decks.get('White'), 'after a reload the rematch sends the deck of the swapped seat');
-  ws.deliver({...upd(6, [['start', {format: 'Bullet', preset: 'Standard', online: true}]], viewFor({format: 'Bullet', worlds: ['hill']}), 260), seat: 'White'});
+  ws.deliver({...upd(6, [['start', {format: 'Bullet', preset: 'Chaos', online: true}]], viewFor({format: 'Bullet', preset: 'Chaos', world: 'hill'}), 260), seat: 'White'});
   eq([O.state().seat, M.seat, JSON.parse(localStorage.getItem('cm.online')).seat], ['White', 'White', 'White'], 'seat swapped on rematch after a reload');
   ws.deliver({t: 'closed', reason: 'left'});
   eq([O.state().state, O.stored(), CM.settings.values()], ['closed', null, mine], 'closed after the reload case');

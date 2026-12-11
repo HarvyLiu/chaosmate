@@ -114,13 +114,16 @@
     // Name the scorer when it is not the mover (a defended duel scores for the defender).
     if (m.gain) out.push(`+${plural(m.gain, 'point')}${m.scorer && m.scorer !== m.seat ? ` to ${m.scorer}` : ''}`);
     // Ashen Foal: the capturing knight leaves a pawn behind (game.js resolveMove: not from the back ranks).
-    if (m.card === 'phoenix' && m.outcome !== 'defended' && m.captured && m.piece && m.piece.toLowerCase() === 'n' && m.from >= 8 && m.from < 56) out.push(`Left a pawn on ${square(m.from)}`);
+    const foal = m.card === 'phoenix' || !!(CM.match.s && (CM.match.s.laws || []).includes('phoenix')); // Unhinged: a law
+    if (foal && m.outcome !== 'defended' && m.captured && m.piece && m.piece.toLowerCase() === 'n' && m.from >= 8 && m.from < 56) out.push(`Left a pawn on ${square(m.from)}`);
     if (m.promo) out.push(`Promoted to a ${PIECE[m.promo].toLowerCase()}`);
     if (m.bonusMs) out.push(`+${Math.round(m.bonusMs / 1000)} s banked`);
     for (const e of m.effects || []) { const t = effectText(e); if (t) out.push(t); }
-    // Pandemonium: a move card played under it is a law from now on.
-    const laws = CM.match.s && CM.match.s.laws;
-    if (m.card && laws && laws[laws.length - 1] === m.card) out.push(`${cardName(m.card)} is now a law`);
+    // Pandemonium: a move card played under it is a law from now on. Unhinged: lastMove.law says whether it
+    // became one and which law it replaced (engine resolveMove).
+    const s = CM.match.s, laws = s && s.laws, law = s && s.table === 'unhinged' && s.lastMove ? s.lastMove.law : undefined;
+    if (law) out.push(`${cardName(m.card)} is now a law${law.replaces ? `, replacing ${cardName(law.replaces)}` : ''}`);
+    else if (law === undefined && m.card && laws && laws[laws.length - 1] === m.card) out.push(`${cardName(m.card)} is now a law`);
     return out.join(' · ');
   }
   function dieNode(value) {
@@ -264,14 +267,15 @@
 
   // ---------------------------------------------------------------- world banner
   // The banner waits for the played card's flight to the board centre (hand: ≤ 400 ms) to finish.
-  function queueBanner(id) {
+  // opening: a Chaos table's world, announced as the match starts (docs/design/table-rules.md).
+  function queueBanner(id, opening) {
     endBanner();
     if (!cards[id]) return;
-    if (reduced()) { showBanner(id); return; }
+    if (reduced()) { showBanner(id, opening); return; }
     const b = banner = {el: null, sweeping: true, anim: null, offKey: () => {}, pending: true};
-    later(() => { if (banner === b) { banner = null; showBanner(id); } }, 440);
+    later(() => { if (banner === b) { banner = null; showBanner(id, opening); } }, 440);
   }
-  function showBanner(id) {
+  function showBanner(id, opening) {
     endBanner();
     const card = cards[id];
     if (!card) return;
@@ -279,7 +283,7 @@
     el.setAttribute('role', 'status');
     const band = h('div', 'mo-banner__band');
     const text = h('div', 'mo-banner__text');
-    text.append(h('p', 'mo-kicker mo-kicker--chaos', 'The world changes'), h('p', 'mo-banner__name', card[1]), h('p', 'mo-banner__rule', card[2]));
+    text.append(h('p', 'mo-kicker mo-kicker--chaos', opening ? 'This game\'s world' : 'The world changes'), h('p', 'mo-banner__name', card[1]), h('p', 'mo-banner__rule', card[2]));
     band.append(text);
     el.append(band);
     const rect = CM.table && CM.table.boardRect && CM.table.boardRect();
@@ -814,7 +818,7 @@
       later(() => whenFree(() => openCurtain(d, g)), 180);
     },
     reveal() { if (banner && !banner.sweeping) endBanner(); if (curtain && !curtain.leaving) dropCurtain(); },
-    world(d) { queueBanner(d.id); },
+    world(d) { queueBanner(d.id, !!(d && d.opening)); },
     duel: onDuel,
     promote: openPromo,
     select() { if (promo && CM.match.phase !== 'promote') closePromo(); },

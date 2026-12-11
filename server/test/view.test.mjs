@@ -10,7 +10,7 @@ import {json, mulberry32, startedRoom, moveList, promoting, controller, TOKENS, 
 
 const isCard = x => typeof x === 'string' && Object.hasOwn(cards, x);
 // Paths ('#' = any index) where a card id may legitimately appear for seat X.
-const PUBLIC_PATHS = new Set(['view.worlds.#', 'view.s.mode', 'view.lastMove.card', 'view.lastMove.world',
+const PUBLIC_PATHS = new Set(['view.world', 'view.s.mode', 'view.s.laws.#', 'view.s.lastMove.law.replaces', 'view.lastMove.card', 'view.lastMove.world',
   'view.fight.card', 'view.phase', 'events.#.name', 'events.#.detail.card',
   'events.#.detail.id', 'view.used.White.#', 'view.used.Black.#', 'view.lastMove.effects.#.id']); // world ids; draw ids are checked per event below;
   // used piles are public (chaos-engine design 3.5): both seats saw every card played
@@ -80,7 +80,7 @@ test('view: fields, own hand, counts, sealed fight without choices, clocks as of
   room.m.phase = 'duel';
   const v = view(room, 'Black', T0 + 1260);
   assert.deepStrictEqual(Object.keys(v).sort(), ['clock', 'clocks', 'deckCount', 'deckSize', 'fight', 'format', 'fresh', 'hand', 'handCount',
-    'lastMove', 'moveSec', 'phase', 'preset', 'result', 'running', 's', 'scores', 'used', 'worlds'].sort());
+    'lastMove', 'moveSec', 'phase', 'preset', 'result', 'running', 's', 'scores', 'used', 'world'].sort());
   assert.deepStrictEqual(v.hand, ['swap']);
   assert.deepStrictEqual(v.used, {White: [], Black: []}, 'used piles are public');
   assert.deepStrictEqual(v.handCount, {White: 2, Black: 1});
@@ -94,7 +94,7 @@ test('view: fields, own hand, counts, sealed fight without choices, clocks as of
 });
 
 test('every message of seeded games is redacted for its seat', () => {
-  const runs = [[SETTINGS, 6], [{format: 'Blitz', preset: 'House Rules', worlds: ['duel']}, 4]];
+  const runs = [[SETTINGS, 6], [{format: 'Blitz', preset: 'Unhinged'}, 4]];
   let messages = 0, duels = 0;
   for (const [settings, seeds] of runs) {
     const list = makeDecks(settings).starter();
@@ -129,7 +129,7 @@ test('every message of seeded games is redacted for its seat', () => {
 });
 
 test('Cards A: every message of seeded games with the stage 2 cards is redacted for its seat', () => {
-  const settings = {format: 'Rapid', preset: 'Standard', worlds: ['duel', 'race', 'hill', 'chaos']};
+  const settings = {format: 'Rapid', preset: 'Standard'};
   const deck = ['post', 'post', 'boots', 'boots', 'watch', 'tiptoe', 'found', 'found', 'understudy', 'understudy', 'bridge',
     'drummer', 'drummer', 'pickpocket', 'pickpocket', 'holiday', 'holiday', 'chaos'];
   let messages = 0, effects = 0;

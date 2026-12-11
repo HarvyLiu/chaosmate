@@ -566,16 +566,17 @@
       if (show && !reduced()) el.ask.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 200, easing: CM.motion.ease.enter});
     }
 
-    // ---------- Pandemonium laws (M3 stage 2) ----------
+    // ---------- Laws: Pandemonium (M3 stage 2) and the Unhinged table (docs/design/table-rules.md) ----------
+    const lawTable = () => !!M.s && (M.s.mode === 'chaos' || M.s.table === 'unhinged');
     // Wide: a panel under the objective, newest first, 6 rows at most ("+N more" opens the sheet).
     // Compact and portrait: a pill in the objective that opens the sheet.
     function laws(animate) {
-      const L = M.s && M.s.mode === 'chaos' ? M.s.laws || [] : null;
+      const L = lawTable() ? M.s.laws || [] : null;
       el.laws.hidden = !L; el.lawsPill.hidden = !L;
       if (!L) { st.lawKey = null; return; }
       const key = L.join(',');
       if (key === st.lawKey) return;
-      const grew = st.lawKey !== null && L.length > st.lawKey.split(',').filter(Boolean).length;
+      const grew = st.lawKey !== null && L.length > 0 && L[L.length - 1] !== st.lawKey.split(',').pop(); // a new law, added or replacing
       st.lawKey = key;
       el.lawsN.textContent = String(L.length);
       el.lawsEmpty.hidden = L.length > 0;
@@ -614,7 +615,8 @@
       const body = document.createElement('div');
       body.className = 'tbl-lawsheet';
       const p = document.createElement('p');
-      p.textContent = L.length ? 'Both armies may use every law, on every move.' : 'No laws yet. The next move card played becomes one.';
+      const slots = M.s && M.s.table === 'unhinged' ? ' One law per piece: a card of equal or higher rarity replaces it.' : '';
+      p.textContent = (L.length ? 'Both armies may use every law, on every move.' : 'No laws yet. The next move card played becomes one.') + slots;
       const ul = document.createElement('ul');
       for (const id of L) {
         const li = document.createElement('li');
@@ -662,6 +664,7 @@
     on('move', d => {
       endPreview(false); ask(false);
       if (d.card && M.s && M.s.mode === 'chaos' && (M.s.laws || []).includes(d.card) && !st.lawBy[d.card]) st.lawBy[d.card] = d.army;
+      if (d.card && M.s && M.s.table === 'unhinged' && M.s.lastMove && M.s.lastMove.law) st.lawBy[d.card] = d.army;
       reconcile(d, true);
       laws(true);
       record(d);

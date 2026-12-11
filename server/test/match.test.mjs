@@ -11,8 +11,8 @@ import {read, json, mulberry32, scripted, die, deckFor, startedRoom, errorsIn, m
   promoting, TOKENS, SETTINGS, T0} from './helpers/harness.mjs';
 
 const MIN = 60000;
-const BLITZ = {format: 'Blitz', preset: 'Standard', worlds: ['duel', 'race', 'hill']};
-const BULLET = {format: 'Bullet', preset: 'Standard', worlds: ['duel', 'race', 'hill']};
+const BLITZ = {format: 'Blitz', preset: 'Standard'};
+const BULLET = {format: 'Bullet', preset: 'Standard'};
 const plainDecks = settings => ({White: deckFor(settings), Black: deckFor(settings)});
 const start = (settings = SETTINGS, extra = {}) =>
   startedRoom({settings, decks: plainDecks(settings), random: mulberry32(1), ...extra});
@@ -645,7 +645,7 @@ test('pending survives a hibernation reload: stored JSON, alarm recomputed, same
 test('end check equals ending() with the full hand on every position of seeded games', () => {
   const seen = {commits: 0, pending: 0, decided: 0};
   for (const chunk of [1, 2, R.CHUNK]) {
-    for (const [settings, seeds] of [[SETTINGS, 6], [{format: 'Blitz', preset: 'House Rules', worlds: ['duel', 'hill']}, 4]]) {
+    for (const [settings, seeds] of [[SETTINGS, 6], [{format: 'Blitz', preset: 'Unhinged'}, 4]]) {
       const list = makeDecks(settings).starter();
       for (let seed = 1; seed <= seeds; seed++) {
         const random = mulberry32(seed), choose = mulberry32(seed + 104729);
@@ -732,7 +732,7 @@ test('CPU: a mating commit with a full Rapid hand of 18 (Node), chunked vs unchu
 });
 
 // ---- M3 stage 2: Cards A ----
-const CARDS_A = {format: 'Rapid', preset: 'Standard', worlds: ['duel', 'race', 'hill', 'chaos']};
+const CARDS_A = {format: 'Rapid', preset: 'Standard'};
 // A started Rapid room, White to move, with the given hands and used piles.
 function cardsA(hands, used = {White: [], Black: []}) {
   const room = json(start(CARDS_A).room);
@@ -806,7 +806,7 @@ test('Cards A: Pandemonium makes later move cards laws for both seats; the serve
 });
 
 // ---- Standard time control (docs/design/time-control.md) ----
-const STD = {clock: 'move', moveSec: 30, deckSize: 15, preset: 'Standard', worlds: ['duel', 'race', 'hill']};
+const STD = {clock: 'move', moveSec: 30, deckSize: 15, preset: 'Standard'};
 const SEC = 1000;
 const flagOf = room => room.m.since + room.m.clocks[room.m.running]; // match.js flagAt (nextAlarm may be the liveness tick)
 
@@ -876,4 +876,56 @@ test('Standard: duel picks get fresh budgets, a pick timeout picks at random, th
 test('Standard rooms keep Classic rooms unchanged: no clock means Classic', () => {
   const {room} = start(BLITZ);
   assert.equal(room.m.clock, 'game'); assert.equal(room.m.clocks.White, 180000);
+});
+
+// ---- Table rules (docs/design/table-rules.md) ----
+test('table rules: a Chaos room opens with its world for both seats', () => {
+  const chaos = {format: 'Blitz', preset: 'Chaos', world: 'hill'};
+  const {room, outs} = start(chaos);
+  assert.equal(room.m.s.mode, 'hill'); assert.equal(room.m.preset, 'Chaos');
+  for (const seat of ['White', 'Black']) {
+    const u = msgsTo(outs, seat, 'update').at(-1);
+    assert.deepStrictEqual(u.events.map(e => e.name), ['start', 'world'], seat);
+    assert.deepStrictEqual(u.events[1].detail, {id: 'hill', opening: true});
+    assert.equal(u.view.world, 'hill'); assert.equal(u.view.s.mode, 'hill');
+  }
+  assert.ok(![...room.m.decks.White, ...room.m.decks.Black].some(id => cards[id][0] === 5), 'no world cards in Chaos decks');
+});
+
+test('table rules: Random is drawn by the server at each match start, rematches included', () => {
+  const chaos = {format: 'Blitz', preset: 'Chaos', world: 'random'}, decks = plainDecks(chaos), seen = new Set();
+  for (let seed = 1; seed <= 12; seed++) {
+    const {room, outs} = startedRoom({settings: chaos, decks, random: mulberry32(seed)});
+    seen.add(room.m.s.mode);
+    assert.equal(room.settings.world, 'random');
+    const u = msgsTo(outs, 'Black', 'update').at(-1);
+    assert.equal(u.view.world, 'random'); assert.deepStrictEqual(u.events[1], {name: 'world', detail: {id: room.m.s.mode, opening: true}});
+  }
+  assert.ok(seen.size >= 3 && [...seen].every(id => cards[id][0] === 5), [...seen].join());
+  let {room} = startedRoom({settings: chaos, decks, random: mulberry32(1)});
+  const draws = new Set([room.m.s.mode]);
+  for (let k = 0; k < 6; k++) {
+    room = go(room, 'Black', {t: 'resign'}, T0 + 1000 + k * 10).room;
+    room = go(room, 'White', {t: 'ready', deck: decks.White}, T0 + 1001 + k * 10).room;
+    const r = go(room, 'Black', {t: 'ready', deck: decks.Black}, T0 + 1002 + k * 10, mulberry32(100 + k));
+    room = r.room;
+    assert.equal(room.state, 'playing');
+    assert.deepStrictEqual(eventsOf(r.out).map(e => e.name), ['start', 'world']);
+    draws.add(room.m.s.mode);
+  }
+  assert.ok(draws.size >= 2, 'a rematch draws again: ' + [...draws]);
+});
+
+test('table rules: an Unhinged room starts the slot laws; a stored old preset plays as Full Table', () => {
+  const unh = {format: 'Blitz', preset: 'Unhinged'};
+  const {room, outs} = start(unh);
+  assert.equal(room.m.s.table, 'unhinged'); assert.deepStrictEqual(room.m.s.laws, []); assert.equal(room.m.s.mode, null);
+  assert.deepStrictEqual(eventsOf(outs.slice(-2)).map(e => e.name), ['start']);
+  let r = go(room, 'White', mv(room, 52, 36), T0 + 1000);
+  assert.deepStrictEqual(r.room.m.s.laws, []);
+  // A room saved before the deploy keeps its old preset and worlds; its matches play as Full Table.
+  const old = {format: 'Blitz', preset: 'House Rules', worlds: ['duel']};
+  const o = startedRoom({settings: old, decks: plainDecks(BLITZ), random: mulberry32(1)});
+  assert.equal(o.room.state, 'playing'); assert.equal(o.room.m.preset, 'Standard');
+  assert.equal(o.room.m.s.mode, null); assert.equal(o.room.m.s.table, undefined);
 });

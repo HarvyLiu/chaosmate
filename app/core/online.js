@@ -74,7 +74,7 @@ window.CM = window.CM || {};
   }
 
   // ---- settings adoption (D9, Q5)
-  const KEYS = ['clock', 'moveSec', 'deckSize', 'format', 'preset', 'worlds'];
+  const KEYS = ['clock', 'moveSec', 'deckSize', 'format', 'preset', 'world'];
   function adopt(settings) {
     if (!settings || typeof settings !== 'object') return;
     // A room without `clock` was made before the time-control change: it plays Classic.
@@ -239,7 +239,7 @@ window.CM = window.CM || {};
       const v = msg.view;
       if (v && typeof v === 'object' && v.phase === 'over') seatAtOver = st.seat; // reload during over: rematch swaps
       if (v && typeof v === 'object') {
-        adopt({clock: v.clock, moveSec: v.moveSec, deckSize: v.deckSize, format: v.format, preset: v.preset, worlds: v.worlds});
+        adopt({clock: v.clock, moveSec: v.moveSec, deckSize: v.deckSize, format: v.format, preset: v.preset, world: v.world});
         attachSession(st.seat);
         CM.session.receive(msg);
       }

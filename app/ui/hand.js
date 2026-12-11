@@ -35,6 +35,15 @@
     return 'Dormant. Chaos cards wake for both hands when a drawn Chaos card rolls a 6.';
   }
 
+  // Unhinged (docs/design/table-rules.md): what playing a law card does to the laws, for inspect.
+  function lawNote(id) {
+    const f = CM.match.s ? lawFate(CM.match.s, id) : null;
+    if (!f) return '';
+    if (!f.law) return `Plays once: ${cards[f.held][1]} outranks it as this piece's law.`;
+    if (f.held === id) return 'Already a law.';
+    return f.replaces ? `Becomes a law (replaces ${cards[f.replaces][1]}).` : 'Becomes a law.';
+  }
+
   // ---------- inspect ----------
   let inspectBody = null;
   function inspect(id, options) {
@@ -132,7 +141,8 @@
             if (spread) setSpread(false);
           }}]
           : [{label: 'Back', kind: 'primary'}];
-        ownDialog = inspect(item.id, {extra: reason || (armedNow ? 'Armed for your next move.' : ''), actions, onClose: () => { ownDialog = null; }});
+        const extra = reason || [lawNote(item.id), armedNow ? 'Armed for your next move.' : ''].filter(Boolean).join(' ');
+        ownDialog = inspect(item.id, {extra, actions, onClose: () => { ownDialog = null; }});
         return;
       }
       if (!interactive()) return;
@@ -561,4 +571,5 @@
 
   CM.hand = {mount};
   CM.inspect = inspect;
+  CM.lawNote = lawNote;
 })();

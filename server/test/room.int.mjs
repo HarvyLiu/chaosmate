@@ -24,8 +24,8 @@ const HTTP = `http://127.0.0.1:${PORT}`, WS = `ws://127.0.0.1:${PORT}`;
 const ORIGIN = 'http://localhost:5500';
 const LIVE_STALE_MS = 3000; // TEST_HOOKS-only override of the 45 s liveness threshold
 const MIN = 60000;
-const BLITZ = {format: 'Blitz', preset: 'Standard', worlds: []};
-const RAPID = {format: 'Rapid', preset: 'Standard', worlds: []};
+const BLITZ = {format: 'Blitz', preset: 'Standard'};
+const RAPID = {format: 'Rapid', preset: 'Standard'};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const sq = name => 'abcdefgh'.indexOf(name[0]) + 8 * (8 - Number(name[1]));
 const starter = settings => makeDecks(settings).starter();
@@ -222,7 +222,7 @@ async function move(mover, other, v, from, to, card = null) {
 }
 
 // Card ids may appear only in these fields of a message to a seat (draw ids only for its own draws).
-const ALLOWED = [/^view\.hand\.\d+$/, /^events\.\d+\.name$/, /^view\.phase$/, /^view\.worlds\.\d+$/, /^view\.s\.mode$/,
+const ALLOWED = [/^view\.hand\.\d+$/, /^events\.\d+\.name$/, /^view\.phase$/, /^view\.world$/, /^view\.s\.mode$/, /^view\.s\.laws\.\d+$/, /^view\.s\.lastMove\.law\.replaces$/,
   /^view\.lastMove\.(card|world)$/, /^events\.\d+\.detail\.(card|id)$/, /^view\.used\.(White|Black)\.\d+$/];
 function audit(msg, seat) {
   const walk = (x, path) => {
@@ -262,7 +262,7 @@ it('origin, CORS and protocol checks', async () => {
   assert.equal(p2.status, 426); assert.equal(p2.body.code, 'protocol');
   assert.equal((await post('/api/rooms', {settings})).status, 426, 'missing p');
   assert.equal((await post(`/api/rooms/${local.body.code}/join`, {p: 2})).status, 426, 'join with p 2');
-  const bs = await post('/api/rooms', {p: 1, settings: {format: 'blitz', preset: 'Standard', worlds: []}});
+  const bs = await post('/api/rooms', {p: 1, settings: {format: 'blitz', preset: 'Standard'}});
   assert.equal(bs.status, 400); assert.equal(bs.body.code, 'bad_settings');
   assert.equal((await post('/api/rooms', null, {raw: '{not json'})).status, 400);
   const big = await post('/api/rooms', null, {raw: JSON.stringify({p: 1, settings, pad: 'x'.repeat(5000)})});
@@ -508,7 +508,7 @@ it('flag falls by alarm with no traffic', async () => {
 
 // Time control (docs/design/time-control.md): a spent Standard budget plays a random move by alarm.
 it('Standard: a spent move budget plays a random legal move by alarm with no traffic', async () => {
-  const STD = {clock: 'move', moveSec: 15, deckSize: 6, preset: 'Standard', worlds: []};
+  const STD = {clock: 'move', moveSec: 15, deckSize: 6, preset: 'Standard'};
   const r = await pair(STD);
   await begin(r, starter(STD), starter(STD));
   await r.A.debug({clocks: {White: 800, Black: 15000}});

@@ -39,12 +39,22 @@ const cards={
  chaos:[5,'Pandemonium','How to win: checkmate. Every move card played from now on becomes a law for both sides.']};
 // Pandemonium: cards that only generate moves become laws; effect cards, control cards and worlds never do.
 const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket'].includes(k)));
+// Unhinged table (docs/design/table-rules.md): law cards and the piece slot each one holds. A slot holds one law;
+// a card of equal or higher rarity replaces it. 'phoenix' (Ashen Foal) is the one law card outside LAWFUL.
+const SLOT={boots:'p',retreat:'p',leap:'p',lance:'p',ram:'p',escort:'p',compass:'p',relay:'n',feint:'n',echo:'n',ferryman:'n',phoenix:'n',
+ slip:'b',mask:'b',anchor:'b',mirror:'b',tiptoe:'r',vault:'r',bridge:'r',tower:'r',orbit:'q',holiday:'k',understudy:'*',tunnel:'*'};
 const formats={Bullet:[60,0,6],Blitz:[180,2,10],Rapid:[600,5,18]};
 // Standard time control (docs/design/time-control.md): a fixed budget per move and a chosen deck size.
 const CLOCKS=['move','game'],MOVE_SECS=[15,30,45,60,90],DECK_SIZES=[6,10,15,20,25];
 const side=p=>p&& (p===p.toUpperCase()?'White':'Black'), enemy=s=>s==='White'?'Black':'White';
 const xy=(x,y)=>x>=0&&x<8&&y>=0&&y<8?8*y+x:-1, square=i=>'abcdefgh'[i%8]+(8-(i>>3));
-function start(){return {b:('rnbqkbnrpppppppp' + '.'.repeat(32)+'PPPPPPPPRNBQKBNR').split('').map(p=>p==='.'?'':p),turn:'White',rights:'KQkq',ep:-1,mode:null,awake:false};}
+// opts.mode: a world in force from move 1 (the Chaos table); opts.table 'unhinged': slot laws from move 1.
+function start(o={}){const s={b:('rnbqkbnrpppppppp' + '.'.repeat(32)+'PPPPPPPPRNBQKBNR').split('').map(p=>p==='.'?'':p),turn:'White',rights:'KQkq',ep:-1,mode:null,awake:false};
+ if(o&&o.table==='unhinged'){s.table='unhinged';s.laws=[];}if(o&&cards[o.mode]&&cards[o.mode][0]===5){s.mode=o.mode;if(o.mode==='chaos')s.laws=[];}return s;}
+// Unhinged: what playing `card` does to the laws, or null when it cannot become one (another table, not a law card).
+// {law, replaces, held}: held is the slot's law now; law false = it plays once; replaces null with held === card = already in force.
+function lawFate(s,card){const slot=SLOT[card];if(!s||s.table!=='unhinged'||!slot)return null;const held=(s.laws||[]).find(k=>SLOT[k]===slot)||null;
+ if(held&&cards[card][0]<cards[held][0])return {law:false,replaces:null,held};return {law:true,replaces:held===card?null:held,held};}
 const isPawn=p=>!!p&&p.toLowerCase()==='p', endRank=i=>i<8||i>55;
 // Move sources: the card played plus every active law (s.laws, Pandemonium).
 // threat() calls this with card null, so a law that adds a capture can give check.
@@ -118,14 +128,18 @@ function resolveMove(s,i,j,p,card,outcome,place){
  const defended=outcome==='defended', n=defended?repel(s,i):advance(s,i,j,p);
  const mover=controller(s,s.turn),captured=defended?s.b[i]:(side(s.b[j])===enemy(side(s.b[i]))?s.b[j]:'')||
   (s.b[i].toLowerCase()==='p'&&s.ep===j&&Math.abs(i%8-j%8)===1?s.b[j+(s.turn==='White'?8:-8)]:'');
- if(card==='phoenix'&&!defended&&captured&&s.b[i].toLowerCase()==='n'&&i>=8&&i<56)n.b[i]=s.turn==='White'?'P':'p';
+ if((card==='phoenix'||lawSet(s.laws).has('phoenix'))&&!defended&&captured&&s.b[i].toLowerCase()==='n'&&i>=8&&i<56)n.b[i]=s.turn==='White'?'P':'p';
  if(cards[card]?.[0]===5)n.mode=card;
- if(card==='chaos')n.laws=[];else if(s.mode==='chaos'&&LAWFUL.has(card)&&!(s.laws||[]).includes(card))n.laws=[...(s.laws||[]),card];
+ const fate=lawFate(s,card);
+ if(fate){if(fate.law&&fate.held!==card)n.laws=[...s.laws.filter(k=>k!==fate.replaces),card];}
+ else if(card==='chaos')n.laws=[];else if(s.mode==='chaos'&&LAWFUL.has(card)&&!(s.laws||[]).includes(card))n.laws=[...(s.laws||[]),card];
  const placed=card==='drummer'&&Number.isInteger(place)&&!n.b[place];if(placed)n.b[place]=s.turn==='White'?'P':'p';
  const effects=card==='post'?[{kind:'draw'}]:card==='found'?[{kind:'return'}]:card==='pickpocket'?[{kind:'discard'}]:placed?[{kind:'place',at:place}]:[];
  n.loanMask=card==='swap'?0:(s.loanMask>>>1)^(card==='borrow'?3:0);
  n.swapped=Boolean(s.swapped)!==(card==='swap');
  n.lastMove={mover,captured,credit:captured?(defended?enemy(mover):mover):null,clockBonusMs:card==='watch'?5000:0,effects};
+ // Unhinged: law {replaces} when the card became a law, null when it played once or was already in force.
+ if(fate)n.lastMove.law=fate.law&&fate.held!==card?{replaces:fate.replaces}:null;
  return n;
 }
 // Why a control card cannot be played now ('' when it can). D5: Banners waits while a loan runs ('loan').

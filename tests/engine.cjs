@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'), assert=require('node:assert/strict');
 const src=require('node:fs').readFileSync(require.resolve('../game.js'),'utf8');
-const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES}')();
+const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested}')();
 function board(extra){const s=start();s.rights='';s.b.fill('');Object.assign(s.b,{0:'k',63:'K'},extra);return s;}
 function move(s,i,j,card,p,outcome){assert.ok(legal(s,i,card).includes(j),`${card||'chess'}: ${i} → ${j}`);return resolveMove(s,i,j,p,card,outcome);}
 test('35 distinct cards',()=>assert.equal(Object.keys(cards).length,35));
@@ -150,3 +150,67 @@ test('tc randomMove: hand cards only when no plain move exists; drummer gets a p
  const s=board({63:'',55:'K',48:'r',40:'r',56:'r',27:'N'});assert.equal(ending(s),'Black wins · checkmate');assert.equal(randomMove(s,rng(1)),null,'no card, no move');
  const m=randomMove(s,rng(2),['drummer']);assert.equal(m.card,'drummer');assert.ok(legal(s,m.from,'drummer').includes(m.to));assert.ok(placements(s,m.from,m.to).includes(m.place));
  const t=start();assert.equal(randomMove(t,rng(3),['boots']).card,null,'a plain move wins over cards');});
+// ---- Table rules: Chaos and Unhinged presets (docs/design/table-rules.md) ----
+const playAll=(s,line)=>line.reduce((n,[i,j,c])=>move(n,i,j,c),s);
+test('tr start() with no options is the ordinary opening; an unknown or non-world mode is ignored',()=>{
+ const plain={b:start().b,turn:'White',rights:'KQkq',ep:-1,mode:null,awake:false};assert.deepEqual(start(),plain);assert.deepEqual(start({}),plain);
+ assert.deepEqual(start({mode:'boots'}),plain);assert.deepEqual(start({mode:'nope',table:'quiet'}),plain);});
+test('tr Chaos: each world is in force from move 1',()=>{for(const w of ['duel','race','hill','chaos']){const s=start({mode:w});assert.equal(s.mode,w);assert.equal(s.table,undefined);
+  assert.deepEqual(s.laws,w==='chaos'?[]:undefined);assert.equal(cardReady({...s,awake:true},'race'),false,'no second world can be played');}});
+test('tr Chaos: Trial by Combat duels from move 1',()=>{const s=playAll(start({mode:'duel'}),[[52,36],[11,27]]);assert.ok(contested(s,36,27));assert.ok(!contested(playAll(start(),[[52,36],[11,27]]),36,27));});
+test('tr Chaos: Crown Run and Claim the Throne win from move 1',()=>{
+ const r=board({63:'',14:'K'});Object.assign(r,start({mode:'race'}),{b:r.b,rights:''});const n=move(r,14,6);assert.equal(ending(n),'White wins · Crown Run');
+ const h=board({63:'',36:'K'});Object.assign(h,start({mode:'hill'}),{b:h.b,rights:''});h.turn='White';assert.equal(ending(h),'White wins · Claim the Throne');
+ const f=board({63:'',36:'K'});f.turn='White';assert.equal(ending(f),'','no throne win at the Full Table');});
+test('tr Chaos: Pandemonium makes the first move card a law',()=>{const s=move(start({mode:'chaos'}),52,44,'boots');assert.deepEqual(s.laws,['boots']);assert.equal(s.mode,'chaos');});
+test('tr Unhinged slots: 24 law cards, the 23 Pandemonium laws plus Ashen Foal',()=>{
+ assert.deepEqual(Object.keys(SLOT).sort(),[...LAWFUL,'phoenix'].sort());
+ assert.deepEqual(Object.fromEntries(['p','n','b','r','q','k','*'].map(k=>[k,Object.keys(SLOT).filter(c=>SLOT[c]===k).length])),{p:7,n:5,b:4,r:4,q:1,k:1,'*':2});
+ const s=start({table:'unhinged'});assert.equal(s.table,'unhinged');assert.deepEqual(s.laws,[]);assert.equal(s.mode,null);});
+test('tr Unhinged: a law card becomes a law; higher rarity replaces, a tie replaces, lower plays once',()=>{
+ let s=move(start({table:'unhinged'}),52,44,'boots');assert.deepEqual(s.laws,['boots']);
+ assert.deepEqual(lawFate(s,'compass'),{law:true,replaces:'boots',held:'boots'});
+ s=move(s,12,20);s=move(s,51,43,'leap');assert.deepEqual(s.laws,['leap'],'Rare replaces Normal');
+ assert.deepEqual(lawFate(s,'retreat'),{law:true,replaces:'leap',held:'leap'});
+ s=move(s,11,19,'retreat');assert.deepEqual(s.laws,['retreat'],'a tie: the newest wins');
+ assert.deepEqual(lawFate(s,'boots'),{law:false,replaces:null,held:'retreat'});
+ s=move(s,53,45,'boots');assert.deepEqual(s.laws,['retreat'],'Normal under a Rare law plays once');
+ s=move(s,6,23);s=move(s,62,47);s=move(s,1,18);s=move(s,61,52,'slip');assert.deepEqual(s.laws,['retreat','slip'],'another slot stacks, newest last');
+ assert.deepEqual(lawFate(s,'retreat'),{law:true,replaces:null,held:'retreat'},'the law itself: already in force');
+ assert.deepEqual(move(s,18,28,'retreat').laws,s.laws);});
+test('tr Unhinged: non-law cards never become laws; Pocket Watch, hand cards, control cards and worlds play once',()=>{
+ for(const c of ['watch','post','found','pickpocket','borrow','swap']){const s=move(start({table:'unhinged'}),52,36,c);assert.deepEqual(s.laws,[],c);assert.equal(lawFate(start({table:'unhinged'}),c),null);}
+ const d=resolveMove(start({table:'unhinged'}),52,36,undefined,'drummer',undefined,48);assert.deepEqual(d.laws,[]);
+ const w=resolveMove(start({table:'unhinged'}),52,36,undefined,'race');assert.equal(w.mode,'race');assert.deepEqual(w.laws,[]);
+ assert.equal(lawFate(start(),'boots'),null,'Full Table has no slots');
+ const p=move(Object.assign(start({mode:'chaos'})),52,44,'boots');assert.deepEqual(p.laws,['boots']);const p2=move(move(p,12,20),53,45,'compass');assert.deepEqual(p2.laws,['boots','compass'],'Pandemonium still stacks');});
+test('tr Unhinged: Ashen Foal as a law leaves a pawn for both sides, and holds the knight slot',()=>{
+ let s=board({63:'',55:'K',52:'N',35:'p',12:'n',29:'P'});s.table='unhinged';s.laws=[];s.turn='White';
+ s=move(s,52,35,'phoenix');assert.equal(s.b[52],'P');assert.deepEqual(s.laws,['phoenix']);
+ const b=move(s,12,29);assert.equal(b.b[12],'p','Black knight leaves a pawn with no card');
+ assert.deepEqual(lawFate(b,'ferryman'),{law:false,replaces:null,held:'phoenix'},'Legendary is never replaced by a knight move law');
+ let r=board({63:'',55:'K',52:'N',12:'n'});r.table='unhinged';r.laws=['relay'];assert.deepEqual(lawFate(r,'phoenix'),{law:true,replaces:'relay',held:'relay'});
+ const plain=board({63:'',55:'K',52:'N',35:'p'});assert.equal(move(plain,52,35).b[52],'','no law, no pawn');});
+test('tr Unhinged: Understudy and Trapdoor share the any-piece slot',()=>{const s=start({table:'unhinged'});s.laws=['understudy'];
+ assert.deepEqual(lawFate(s,'tunnel'),{law:true,replaces:'understudy',held:'understudy'});s.laws=['tunnel'];assert.deepEqual(lawFate(s,'understudy'),{law:false,replaces:null,held:'tunnel'});});
+test('tr Unhinged laws give check and mate for both sides',()=>{
+ const s=board({0:'',4:'k',63:'',60:'K',35:'Q'});s.table='unhinged';s.laws=[];s.turn='Black';assert.ok(!threat(s,4,'Black'));s.b[35]='';s.b[19]='Q';assert.ok(!threat(s,4,'Black'));
+ s.laws=['orbit'];assert.ok(threat(s,4,'Black'),'a queen gives check as a knight by law');
+ const m=board({0:'',7:'k',63:'',60:'K',6:'r',14:'p',15:'p',13:'Q'});m.turn='Black';assert.equal(ending(m),'');
+ m.laws=['orbit'];m.table='unhinged';assert.ok(threat(m,7,'Black'));assert.equal(ending(m),'White wins · checkmate');});
+test('tr ordinary chess is unchanged under each preset (perft 3, fool\'s mate)',()=>{function count(s,d){if(!d)return 1;return s.b.reduce((n,_,i)=>n+legal(s,i).reduce((m,j)=>m+count(resolveMove(s,i,j),d-1),0),0);}
+ for(const o of [{},{table:'unhinged'},{mode:'race'},{mode:'hill'},{mode:'chaos'}]){assert.equal(count(start(o),3),8902,JSON.stringify(o));
+  const f=[[53,45],[12,28],[54,38],[3,39]].reduce((n,[i,j])=>resolveMove(n,i,j),start(o));assert.equal(ending(f),'Black wins · checkmate',JSON.stringify(o));}});
+test('tr invariant and law bound under Unhinged and Chaos worlds (random games)',()=>{const ids=Object.keys(cards).filter(k=>cards[k][0]<5);
+ for(let g=0;g<60;g++){const r=rng(g+1300),opts=[{table:'unhinged'},{mode:'duel'},{mode:'race'},{mode:'hill'},{mode:'chaos'}][g%5];let s=start(opts),last=null,run=0;
+  for(let ply=0;ply<80;ply++){const seat=controller(s,s.turn);run=seat===last?run+1:1;last=seat;assert.ok(run<=2);
+   const card=r()<0.3?null:ids[Math.floor(r()*ids.length)],moves=[];
+   for(const c of [card,null])if(!moves.length)for(let i=0;i<64;i++)for(const j of legal(s,i,c||undefined))moves.push([i,j,c]);
+   if(!moves.length)break;const [i,j,c]=moves[Math.floor(r()*moves.length)];const pl=c==='drummer'?placements(s,i,j):[];
+   s=resolveMove(s,i,j,undefined,c||undefined,undefined,pl.length?pl[Math.floor(r()*pl.length)]:undefined);
+   if(opts.table){assert.ok(s.laws.length<=7);assert.equal(new Set(s.laws.map(k=>SLOT[k])).size,s.laws.length,'one law per slot');}
+   const prev=s.turn==='White'?'k':'K';assert.ok(!threat(s,s.b.indexOf(prev),s.turn==='White'?'Black':'White'),`${JSON.stringify(opts)} game ${g} ply ${ply}`);
+   if(ending(s))break;}}});
+test('tr Unhinged lastMove.law names a replaced law; other tables leave it out',()=>{let s=move(start({table:'unhinged'}),52,44,'boots');assert.deepEqual(s.lastMove.law,{replaces:null});
+ s=move(s,12,20);s=move(s,51,43,'leap');assert.deepEqual(s.lastMove.law,{replaces:'boots'});s=move(s,11,19,'boots');assert.equal(s.lastMove.law,null);s=move(s,53,45);assert.equal('law' in s.lastMove,false);
+ assert.equal('law' in move(start(),52,44,'boots').lastMove,false);});

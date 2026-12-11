@@ -277,6 +277,52 @@ async function reducedRun() {
   });
 }
 
+// Table rules (docs/design/table-rules.md): Chaos shows its world from move 1 and announces it; Unhinged keeps one
+// law per piece in the law strip (wide) or pill (portrait), and the curtain names a replaced law.
+async function tableRules(w, h) {
+  const tag = `${w}x${h}`;
+  await cdp.run(url, {width: w, height: h, mobile: w < 600}, async page => {
+    await page.waitFor('CM.shell.current() === "title"', 5000);
+    await page.eval(() => { localStorage.removeItem('cmDecks'); CM.decks.reload(); CM.settings.set({preset: 'Chaos', world: 'race'}); return true; });
+    await toTable(page);
+    await page.waitFor('document.querySelector("#overlay .mo-banner")', 3000);
+    const banner = await page.eval('document.querySelector(".mo-banner").textContent');
+    ok(/This game's world/.test(banner) && /Crown Run/.test(banner), `${tag}: the opening world is announced: ${banner}`);
+    if (w > 600) await page.screenshot(path.join(shots, `table-chaos-banner-${tag}.png`));
+    await page.waitFor('!document.querySelector("#overlay .mo-banner")', 3000);
+    const obj = await page.eval('[document.querySelector("[data-obj]").textContent, document.querySelector("[data-obj]").classList.contains("is-world")]');
+    ok(/World in play/.test(obj[0]) && /Crown Run/.test(obj[0]) && obj[1], `${tag}: objective shows the world from move 1: ${obj[0].trim()}`);
+    ok(await page.eval('document.querySelector("[data-laws]").hidden && document.querySelector("[data-laws-pill]").hidden'), `${tag}: no law strip under Crown Run`);
+    await page.eval(() => { CM.session.quit(); CM.settings.set({preset: 'Unhinged'}); return CM.shell.go('title'); });
+    await toTable(page);
+    const lawsUi = () => page.eval(() => { const wide = !!document.querySelector('[data-laws]').offsetParent;
+      return {wide, pill: !document.querySelector('[data-laws-pill]').hidden, rows: [...document.querySelectorAll('[data-llist] .tbl__law-name')].map(n => n.textContent), pillN: document.querySelector('[data-laws-pill-n]').textContent}; });
+    let ui = await lawsUi();
+    ok(ui.pill && ui.rows.length === 0, `${tag}: Unhinged shows the laws, none yet: ${JSON.stringify(ui)}`);
+    await page.eval(() => { CM.match.hands.White = ['mask']; return CM.session.arm(0); });
+    await page.eval(() => { CM.session.select(52); CM.session.select(36); });
+    await passTurn(page);
+    ui = await lawsUi();
+    ok(ui.rows.join() === 'Masquerade' && ui.pillN === '1 law', `${tag}: Masquerade is a law: ${JSON.stringify(ui)}`);
+    await page.eval(() => { CM.match.hands.Black = ['slip']; return CM.session.arm(0); });
+    await page.eval(() => { CM.session.select(12); CM.session.select(28); });
+    await passTurn(page);
+    ok((await lawsUi()).rows.join() === 'Masquerade', `${tag}: Silk Slippers under Masquerade plays once`);
+    await page.eval(() => { CM.match.hands.White = ['mirror']; return CM.session.arm(0); });
+    await page.eval(() => { CM.session.select(51); CM.session.select(35); });
+    await page.waitFor('CM.match.phase === "handoff" && document.getElementById("dialog").open', 3000);
+    const slip = await page.eval('document.querySelector("#dialog .mo-slip").textContent');
+    ok(/Looking Glass is now a law, replacing Masquerade/.test(slip), `${tag}: curtain names the replaced law: ${slip}`);
+    await page.eval(() => CM.session.reveal());
+    await page.waitFor('CM.match.phase === "play"', 2000);
+    ui = await lawsUi();
+    ok(ui.rows.join() === 'Looking Glass' && ui.pillN === '1 law', `${tag}: Looking Glass replaced Masquerade: ${JSON.stringify(ui)}`);
+    await page.screenshot(path.join(shots, `table-unhinged-${tag}.png`));
+    ok(await page.eval('document.documentElement.scrollWidth <= innerWidth'), `${tag}: no overflow`);
+    clean(page, `table rules ${tag}`);
+  });
+}
+
 (async () => {
   await layout(1440, 900, false, true);
   await layout(1280, 720, false, false);
@@ -286,6 +332,8 @@ async function reducedRun() {
   await interaction();
   await cardRun();
   await reducedRun();
+  await tableRules(1440, 900);
+  await tableRules(390, 844);
   for (const n of notes) console.log('note: ' + n);
   console.log(`PASS table ${passed} checks`);
 })().catch(e => { for (const n of notes) console.log('note: ' + n); console.error('FAIL table after ' + passed + ' checks: ' + e.message); process.exit(1); });

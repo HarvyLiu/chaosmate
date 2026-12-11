@@ -9,6 +9,8 @@
 // on time; 'move' (Standard) gives each ply a fresh M.moveSec budget (Pocket Watch adds 5 s to the mover's next
 // one), and a budget that runs out plays a random legal move (engine randomMove), marked lastMove.timeout.
 // start() returns false unless both seats' decks are full (CM.decks.ready).
+// Table rules (docs/design/table-rules.md): Chaos starts with its world in force (Random drawn here) and emits
+// 'world' {id, opening: true} right after 'start'; Unhinged starts the engine with table 'unhinged'.
 // After 'move' the table calls CM.session.settle().
 // Duels: duelChoose(n, seat) — n is 0 Strike, 1 Guard, 2 Feint; seat must be the current
 // chooser (CM.match.fight.chooser, also `seat` in the 'duel' event) or the call returns false.
@@ -121,7 +123,10 @@
     M.clock = CM.settings.clock === 'move' ? 'move' : 'game';
     M.moveSec = M.clock === 'move' ? CM.settings.moveSec : null;
     M.deckSize = M.clock === 'move' ? CM.settings.deckSize : formats[M.format][2];
-    M.s = newGame();
+    // The opening world: the chosen one, or Random drawn before the shuffles (server match.js startMatch does the same).
+    const worlds = Object.keys(cards).filter(id => cards[id][0] === 5), pick = CM.settings.world;
+    const opening = M.preset !== 'Chaos' ? null : worlds.includes(pick) ? pick : worlds[Math.floor(random() * worlds.length)];
+    M.s = newGame({mode: opening, table: M.preset === 'Unhinged' ? 'unhinged' : null});
     for (const seat of SEATS) {
       M.decks[seat] = shuffled(CM.decks.get(seat));
       M.clocks[seat] = M.clock === 'move' ? M.moveSec * 1000 : formats[M.format][0] * 1000;
@@ -129,7 +134,9 @@
     dispatching = settleQueued = timedOut = false;
     M.phase = 'play';
     resume();
+    const g = generation;
     emit('start', {format: M.format, preset: M.preset, clock: M.clock});
+    if (opening && g === generation) emit('world', {id: opening, opening: true});
     return true;
   }
 

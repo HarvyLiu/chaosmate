@@ -56,8 +56,14 @@ const DECKS = {
     White: ['boots', 'boots', 'watch', 'retreat', 'leap', 'lance', 'ram', 'compass', 'mask', 'echo'],
     Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'anchor', 'escort', 'ferryman', 'mirror']
   },
+  // Phone scenario: a Chaos room with a Random world (no world cards in the decks).
+  chaos: {
+    settings: {preset: 'Chaos'},
+    White: ['boots', 'boots', 'watch', 'retreat', 'leap', 'lance', 'ram', 'compass', 'mask', 'echo'],
+    Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'anchor', 'escort', 'ferryman', 'mirror']
+  },
   duel: {
-    settings: {preset: 'House Rules'},
+    settings: {preset: 'Unhinged'}, // table-rules.md: world cards play as on the Full Table; move cards become slot laws
     White: ['boots', 'boots', 'watch', 'watch', 'retreat', 'leap', 'lance', 'compass', 'tunnel', 'duel'],
     Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'ram', 'anchor', 'escort', 'mirror']
   }
@@ -216,13 +222,9 @@ async function createRoom(page, scenario, touch = false) {
   await page.waitFor('CM.settings.clock === "game" && document.querySelector("[data-format=Blitz]").offsetParent !== null', 3000);
   await press(page, '[data-format="Blitz"]', touch);
   await page.waitFor('CM.settings.format === "Blitz"', 3000);
-  if (d.settings.preset === 'House Rules') {
-    await press(page, '[data-preset="House Rules"]', touch);
-    await page.waitFor('document.querySelector("[data-world=race]").offsetParent !== null', 3000);
-    for (const w of ['race', 'hill', 'chaos']) {
-      if (await page.eval(w => document.querySelector(`[data-world=${w}]`).getAttribute('aria-pressed') === 'true', w)) await press(page, `[data-world="${w}"]`, touch);
-    }
-    await page.waitFor('CM.settings.values().worlds.join() === "duel"', 3000);
+  if (d.settings.preset !== 'Standard') {
+    await press(page, `[data-preset="${d.settings.preset}"]`, touch);
+    await page.waitFor(`CM.settings.values().preset === "${d.settings.preset}"`, 3000);
   }
   await setDeck(page, 'White', d.White);
   await page.waitFor('!document.querySelector("[data-start]").disabled', 3000);
@@ -301,7 +303,7 @@ async function synced(p1, p2, tag) {
 
 // ---- privacy: every received frame, parsed as JSON ----
 // view.used: both seats' spent cards, public since chaos-engine stage 1 (design 3.5).
-const PUBLIC = ['view.s.mode', 'view.s.lastMove.card', 'view.lastMove.card', 'view.lastMove.world', 'view.worlds[]', 'view.fight.card', 'events[].detail.card',
+const PUBLIC = ['view.s.mode', 'view.s.lastMove.card', 'view.lastMove.card', 'view.lastMove.world', 'view.world', 'view.fight.card', 'events[].detail.card',
   'view.used.White[]', 'view.used.Black[]'];
 const NOT_CARD = ['events[].name', 't', 'view.phase'];
 function walk(v, p, out) {
@@ -548,7 +550,7 @@ async function duel() {
     ok(played > 0, 'the world event reached Black');
     for (const f of p2.net.frames.slice(0, played)) {
       const hits = []; walk(f, '', hits);
-      ok(hits.every(([p, v]) => v !== 'duel' || p === 'view.worlds[]' || NOT_CARD.includes(p)), `Black was sent White's unplayed Chaos card (${f.t})`);
+      ok(hits.every(([p, v]) => v !== 'duel' || p === 'view.world' || NOT_CARD.includes(p)), `Black was sent White's unplayed Chaos card (${f.t})`);
     }
     await auditFrames(p1, new Set(DECKS.duel.White), new Set(), 'duel p1 frames');
     await auditFrames(p2, new Set(DECKS.duel.Black), new Set(), 'duel p2 frames');
@@ -593,7 +595,8 @@ async function phone() {
     await p1.screenshot(path.join(shots, 'b5-setup-online-390.png'));
     await p1.eval('CM.shell.go("title")'); await idle(p1);
     await p1.waitFor('CM.shell.current() === "title"', 3000);
-    const code = await createRoom(p1, 'classic', true);
+    const code = await createRoom(p1, 'chaos', true);
+    ok(/Chaos \u00b7 Random world|Chaos.*Random world/.test(await p1.eval('[...document.querySelectorAll("[data-summary] *")].map(n => n.textContent).join(" \u00b7 ")')), 'lobby summary names Chaos and a Random world');
     ok((await overflow(p1)).length === 0, `create screen fits 390 px: ${JSON.stringify(await overflow(p1))}`);
     await p1.screenshot(path.join(shots, 'b5-online-create-390.png'));
     // Join with a bad code first (client-side check), then a wrong-but-valid code (404), then the real one.
@@ -618,6 +621,10 @@ async function phone() {
     await press(p2, '.online [data-ready]', true);
     for (const p of [p1, p2]) await p.waitFor('CM.shell.current() === "table" && CM.match.phase === "play"', 10000);
     ok(true, 'the phone-width pages reach the table from the lobby');
+    // table-rules.md: the server draws the world; both seats get it in force from move 1 and see the opening banner.
+    const modes = []; for (const p of [p1, p2]) modes.push(await p.eval('CM.match.s.mode'));
+    ok(modes[0] && modes[0] === modes[1] && ['duel', 'race', 'hill', 'chaos'].includes(modes[0]), 'both seats share the drawn world: ' + modes);
+    for (const p of [p1, p2]) ok(p.net.frames.some(f => (f.events || []).some(e => e.name === 'world' && e.detail.opening && e.detail.id === modes[0])), `${p.name}: the opening world event arrived`);
     const bad = [...problems(p1), ...problems(p2)];
     ok(bad.length === 0, `no page errors at 390 px: ${bad.join(' | ')}`);
     await p1.eval('CM.online.leave()'); await p2.eval('CM.online.leave()');

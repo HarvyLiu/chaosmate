@@ -1,14 +1,22 @@
 'use strict';
-// Match setup (writer A). One screen, no dialogs: mode, time control, table rules (+ Chaos worlds
-// for House Rules), both seats' decks and Start. DOM is built once at mount; settings and deck
+// Match setup (writer A). One screen, no dialogs: mode, time control, table rules (+ the opening world
+// for Chaos, docs/design/table-rules.md), both seats' decks and Start. DOM is built once at mount; settings and deck
 // changes (bus 'settings' / 'deck') only update attributes, classes and text.
 (function () {
   const SEATS = ['White', 'Black'];
   const PRESET_TEXT = {
-    'Standard': 'The full card pool, every Chaos world included.', // shown as Full Table
-    'Quiet Table': 'Normal, Rare and Epic cards only. No Chaos worlds.',
-    'House Rules': 'Every card, but only the Chaos worlds you switch on.'
+    'Standard': 'The full card pool. A Chaos world wakes when the die rolls a 6.', // shown as Full Table
+    'Chaos': 'A Chaos world rules from the first move.',
+    'Unhinged': 'Every move card played becomes a law for both sides, for the whole game. A rarer law replaces a commoner one on the same piece.'
   };
+  // Random world: a small die face (five pips, like the Chaos die), outlined in the Chaos colour like the world gems.
+  const DIE = '<svg class="setup__world-die" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
+    [[5, 5], [11, 5], [8, 8], [5, 11], [11, 11]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.35" fill="currentColor"/>`).join('') + '</svg>';
+  const worldName = id => id === 'random' ? 'Random' : cards[id][1];
+  function worldNote(id) {
+    if (!cards[id]) return 'A world is drawn at random and announced when the game starts. World cards leave the decks.';
+    return `<strong>${CM.esc(cards[id][1])}:</strong> ${CM.esc(cards[id][2])}`;
+  }
   const ARROW = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
   const LOCK = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0z"/></svg>';
   const CHECK = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -78,10 +86,13 @@
               S.presets.map(p => `<button type="button" data-preset="${p}" aria-pressed="false"><span class="setup__seg-main">${CM.esc(S.presetName(p))}</span></button>`).join('') +
             '</div>' +
             '<p class="setup__desc" data-preset-text></p>' +
-            '<div class="setup__worlds" data-worlds role="group" aria-labelledby="setup-worlds-label">' +
-              '<span class="setup__worlds-label" id="setup-worlds-label">Chaos worlds</span>' +
-              S.chaos.map(id => `<button type="button" class="chip setup__world" data-world="${id}" aria-pressed="false">` +
-                `<span class="setup__world-gem" aria-hidden="true"></span>${CM.esc(cards[id][1])}</button>`).join('') +
+            '<div class="setup__world-block" data-worlds>' +
+              '<div class="setup__worlds" role="group" aria-labelledby="setup-worlds-label">' +
+                '<span class="setup__worlds-label" id="setup-worlds-label">World</span>' +
+                S.worlds.map(id => `<button type="button" class="chip setup__world" data-world="${id}" aria-pressed="false">` +
+                  `${id === 'random' ? DIE : '<span class="setup__world-gem" aria-hidden="true"></span>'}${CM.esc(worldName(id))}</button>`).join('') +
+              '</div>' +
+              '<p class="setup__world-note" data-world-note aria-live="polite"></p>' +
             '</div>' +
           '</section>' +
         '</div>' +
@@ -132,13 +143,15 @@
       if (soft) desc.animate([{opacity: 0, transform: 'translateY(4px)'}, {opacity: 1, transform: 'none'}],
         {duration: 280, easing: 'cubic-bezier(0.33, 1, 0.68, 1)'});
     }
-    const house = S.preset === 'House Rules', worlds = el.querySelector('[data-worlds]');
-    if (worlds.hidden === house) {
-      worlds.hidden = !house;
-      if (house && soft) worlds.animate([{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}],
+    const chaos = S.preset === 'Chaos', worlds = el.querySelector('[data-worlds]');
+    if (worlds.hidden === chaos) {
+      worlds.hidden = !chaos;
+      if (chaos && soft) worlds.animate([{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}],
         {duration: 320, easing: 'cubic-bezier(0.33, 1, 0.68, 1)'});
     }
-    for (const b of el.querySelectorAll('[data-world]')) b.setAttribute('aria-pressed', String(S.worlds.includes(b.dataset.world)));
+    for (const b of el.querySelectorAll('[data-world]')) b.setAttribute('aria-pressed', String(b.dataset.world === S.world));
+    const note = el.querySelector('[data-world-note]'), html = worldNote(S.world);
+    if (note.innerHTML !== html) note.innerHTML = html;
 
     const live = online();
     if (!live && mode === 'online') mode = 'pass';
@@ -192,11 +205,7 @@
       el.querySelectorAll('[data-cards]').forEach(b => b.addEventListener('click', () => S.set({deckSize: Number(b.dataset.cards)})));
       el.querySelectorAll('[data-format]').forEach(b => b.addEventListener('click', () => S.set({format: b.dataset.format})));
       el.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => S.set({preset: b.dataset.preset})));
-      el.querySelectorAll('[data-world]').forEach(b => b.addEventListener('click', () => {
-        const id = b.dataset.world, on = S.worlds.includes(id);
-        if (on && S.worlds.length === 1) { CM.shell.toast('Keep at least one Chaos world on.'); return; }
-        S.set({worlds: on ? S.worlds.filter(w => w !== id) : [...S.worlds, id]});
-      }));
+      el.querySelectorAll('[data-world]').forEach(b => b.addEventListener('click', () => S.set({world: b.dataset.world})));
       el.querySelectorAll('[data-mode="pass"], [data-mode="online"]').forEach(b => b.addEventListener('click', () => {
         if (b.disabled || mode === b.dataset.mode) return;
         mode = b.dataset.mode; update(el);

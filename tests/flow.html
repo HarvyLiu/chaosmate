@@ -32,8 +32,8 @@ const last = name => { for (let i = events.length - 1; i >= 0; i--) if (events[i
 const count = name => events.filter(e => e[0] === name).length;
 const backup = {settings: localStorage.getItem('cm.settings'), decks: localStorage.getItem('cmDecks')};
 // Classic Blitz unless a check says otherwise; Standard (per-move budget) has its own block below.
-function defaults() { CM.settings.set({clock: 'game', format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}); }
-function beginStandard(seed = 3) { CM.settings.set({clock: 'move', moveSec: 30, deckSize: 15, format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}); t = 0; ok(S.start({random: seeded(seed), now}), 'start Standard'); }
+function defaults() { CM.settings.set({clock: 'game', format: 'Blitz', preset: 'Standard', world: 'random'}); }
+function beginStandard(seed = 3) { CM.settings.set({clock: 'move', moveSec: 30, deckSize: 15, format: 'Blitz', preset: 'Standard', world: 'random'}); t = 0; ok(S.start({random: seeded(seed), now}), 'start Standard'); }
 function begin(seed = 1) { defaults(); t = 0; ok(S.start({random: seeded(seed), now}), 'start'); }
 function fisherYates(list, rng) { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 // Privacy rule during a handoff: no element in #screen, #overlay or #dialog may show the name of any
@@ -62,16 +62,32 @@ async function run() {
   localStorage.removeItem('cmDecks'); localStorage.removeItem('cm.settings'); CM.decks.reload(); defaults();
 
   // --- settings and decks (v2 binder rules)
-  ok(['Bullet','Blitz','Rapid'].every(f => ['Standard','House Rules','Quiet Table'].every(p => { CM.settings.set({format: f, preset: p}); return CM.decks.get('White').length === CM.decks.size() && CM.decks.valid(CM.decks.get('Black')); })), 'starter decks fill every format and preset');
-  CM.settings.set({format: 'Rapid', preset: 'Quiet Table'}); eq(CM.decks.quotas(), [8,6,4,0,0,0], 'Quiet Table Rapid quotas');
-  eq(CM.decks.reason([], 'tower'), 'Outside preset', 'Quiet Table excludes Legendary');
-  CM.settings.set({format: 'Blitz', preset: 'House Rules', worlds: ['race','duel']});
-  eq(CM.settings.worlds, ['duel','race'], 'worlds kept in catalog order');
-  eq(CM.decks.quotas()[5], 2, 'House Rules chaos cap'); CM.settings.set({worlds: ['hill']}); eq(CM.decks.quotas()[5], 1, 'House Rules cap follows worlds');
-  eq(CM.decks.reason([], 'duel'), 'Outside preset', 'unchecked world is outside the pool');
+  ok(['Bullet','Blitz','Rapid'].every(f => ['Standard','Chaos','Unhinged'].every(p => { CM.settings.set({format: f, preset: p}); return CM.decks.get('White').length === CM.decks.size() && CM.decks.valid(CM.decks.get('Black')); })), 'starter decks fill every format and preset');
+  // Table rules (docs/design/table-rules.md): Full Table, Chaos (no world cards), Unhinged (no Pandemonium).
+  CM.settings.set({format: 'Rapid', preset: 'Chaos'}); eq(CM.decks.quotas(), [7,5,4,3,2,0], 'Chaos Rapid quotas: no world cards');
+  eq(CM.decks.reason([], 'race'), 'Outside preset', 'Chaos excludes world cards'); eq(CM.decks.reason([], 'tower'), '', 'Chaos keeps Legendary');
+  CM.settings.set({format: 'Blitz', preset: 'Unhinged'}); eq(CM.decks.quotas(), [5,4,3,2,1,2], 'Unhinged Blitz quotas');
+  eq([CM.decks.reason([], 'chaos'), CM.decks.reason([], 'duel')], ['Outside preset', ''], 'Unhinged excludes only Pandemonium');
+  CM.settings.set({clock: 'move', deckSize: 25}); eq([CM.decks.quotas()[5], CM.decks.pool().filter(id => cards[id][0] === 5).length], [3, 3], 'Unhinged world quota is at most its three worlds');
+  CM.settings.set({preset: 'Chaos'}); eq(CM.decks.quotas(), [10,7,6,5,3,0], 'Chaos 25-card quotas');
+  CM.settings.set({clock: 'game', preset: 'House Rules'}); eq(CM.settings.preset, 'Standard', 'an old preset reads as Full Table');
+  CM.settings.set({preset: 'Quiet Table'}); eq(CM.settings.preset, 'Standard', 'Quiet Table too');
+  CM.settings.set({preset: 'Chaos', world: 'race'}); eq(CM.settings.world, 'race', 'a world is chosen');
+  CM.settings.set({world: 'boots'}); eq(CM.settings.world, 'random', 'a non-world falls back to Random');
+  eq(CM.settings.worlds, ['random', 'duel', 'race', 'hill', 'chaos'], 'world choices: Random first');
+  CM.settings.set({world: 'duel'}); eq(CM.decks.key('White'), 'Chaos|Blitz|duel,race,hill,chaos|White', 'Chaos drafts do not depend on the world');
   CM.settings.set({format: 'Nonsense'}); eq(CM.settings.format, 'Blitz', 'invalid format rejected');
-  eq(JSON.parse(localStorage.getItem('cm.settings')).worlds, ['hill'], 'settings persisted');
-  ok(last('settings').preset === 'House Rules', 'settings event');
+  eq(JSON.parse(localStorage.getItem('cm.settings')).world, 'duel', 'settings persisted'); ok(!('worlds' in JSON.parse(localStorage.getItem('cm.settings'))), 'no worlds setting');
+  ok(last('settings').preset === 'Chaos', 'settings event');
+  // Old drafts are copied to an empty Full Table key, never deleted; Full Table with a narrowed worlds list wins first.
+  { const old = {'Quiet Table|Rapid|duel,race,hill,chaos|White': ['boots','boots','relay','relay','tiptoe','tiptoe','slip','slip'], 'House Rules|Blitz|duel,race|White': ['boots','duel'],
+      'Standard|Blitz|duel,race,hill|White': ['relay'], 'House Rules|Deck15|hill|Black': ['mask'], 'Standard|Deck15|duel,race,hill,chaos|Black': ['echo'], 'Quiet Table|Bullet|duel,race,hill,chaos|Black': ['slip']};
+    localStorage.setItem('cmDecks', JSON.stringify(old)); CM.decks.reload(); const st = JSON.parse(localStorage.getItem('cmDecks'));
+    eq([st['Standard|Rapid|duel,race,hill,chaos|White'], st['Standard|Blitz|duel,race,hill,chaos|White'], st['Standard|Deck15|duel,race,hill,chaos|Black'], st['Standard|Bullet|duel,race,hill,chaos|Black']],
+      [old['Quiet Table|Rapid|duel,race,hill,chaos|White'], ['relay'], ['echo'], ['slip']], 'old drafts copied only to empty Full Table keys, Full Table first');
+    ok(Object.keys(old).every(k => JSON.stringify(st[k]) === JSON.stringify(old[k])), 'old keys stay');
+    CM.settings.set({preset: 'Standard', clock: 'game', format: 'Rapid'}); eq(CM.decks.get('White'), ['boots','boots','relay','relay','tiptoe','tiptoe','slip'], 'an 8-Normal Quiet Table draft is cut at the Full Table quota');
+    localStorage.removeItem('cmDecks'); CM.decks.reload(); }
   defaults();
   eq(CM.decks.key('White'), 'Standard|Blitz|duel,race,hill,chaos|White', 'storage key format (v2 keys; Pandemonium is a fourth world)');
   eq(CM.decks.size(), 10, 'Blitz deck size'); eq(CM.decks.quotas(), [5,4,3,2,1,2], 'Blitz quotas');
@@ -96,9 +112,9 @@ async function run() {
   eq(JSON.parse(localStorage.getItem('cmDecks'))['Standard|Blitz|duel,race,hill,chaos|Black'], ['tower'], 'trimmed draft stored back');
   localStorage.setItem('cmDecks', JSON.stringify({'Standard|Blitz|duel,race,hill,chaos|Black': {x: 1}})); CM.decks.reload();
   eq(CM.decks.get('Black'), CM.decks.starter(), 'a saved value that is not a list falls back to starter');
-  CM.settings.set({preset: 'Quiet Table'});
-  localStorage.setItem('cmDecks', JSON.stringify({[CM.decks.key('White')]: ['boots', 'leap', 'compass', 'watch']})); CM.decks.reload();
-  eq(CM.decks.get('White'), ['boots', 'leap'], 'Broken Compass (now Mythic) leaves a Quiet Table draft, and what follows it');
+  CM.settings.set({preset: 'Chaos'});
+  localStorage.setItem('cmDecks', JSON.stringify({[CM.decks.key('White')]: ['boots', 'leap', 'race', 'watch']})); CM.decks.reload();
+  eq(CM.decks.get('White'), ['boots', 'leap'], 'a world card leaves a Chaos draft, and what follows it');
   CM.settings.set({preset: 'Standard'});
   localStorage.removeItem('cmDecks'); CM.decks.reload();
 
@@ -281,7 +297,7 @@ async function run() {
 
   // --- Standard time control (docs/design/time-control.md): a fresh budget each ply, a random move on timeout
   CM.settings.set({clock: 'move', deckSize: 25}); eq([CM.decks.size(), CM.decks.key('White').split('|')[1]], [25, 'Deck25'], 'Standard deck size and draft key');
-  ok([6, 10, 15, 20, 25].every(n => ['Standard','House Rules','Quiet Table'].every(p => { CM.settings.set({deckSize: n, preset: p}); return CM.decks.get('White').length === n && CM.decks.valid(CM.decks.get('Black')); })), 'starter decks fill every Standard size and preset');
+  ok([6, 10, 15, 20, 25].every(n => ['Standard','Chaos','Unhinged'].every(p => { CM.settings.set({deckSize: n, preset: p}); return CM.decks.get('White').length === n && CM.decks.valid(CM.decks.get('Black')); })), 'starter decks fill every Standard size and preset');
   CM.settings.set({clock: 'nonsense', moveSec: 31, deckSize: 7}); eq([CM.settings.clock, CM.settings.moveSec, CM.settings.deckSize], ['move', 30, 15], 'invalid Standard values fall back to the defaults');
   eq([CM.settings.label({clock: 'move', moveSec: 45}), CM.settings.label({clock: 'game', format: 'Rapid'})], ['Standard \u00b7 45 s a move', 'Rapid \u00b7 10 + 5'], 'time-control labels');
   beginStandard();
@@ -305,6 +321,25 @@ async function run() {
   eq(M.phase, 'duel', 'duel opens in Standard'); t += 60000; S.tick(t); eq([M.phase, M.clocks.White], ['duel', 30000], 'the budget waits during a duel');
   S.quit(); defaults();
 
+  // --- Table rules: Chaos opens with its world; Unhinged starts the slot laws (docs/design/table-rules.md)
+  CM.settings.set({preset: 'Chaos', world: 'race'}); t = 0; let evs = events.length; ok(S.start({random: seeded(4), now}), 'start Chaos');
+  eq(events.slice(evs).map(e => e[0]).filter(n => n === 'start' || n === 'world'), ['start', 'world'], 'the opening world follows start');
+  eq([last('world'), M.s.mode, M.preset, M.s.awake], [{id: 'race', opening: true}, 'race', 'Chaos', false], 'Crown Run rules from move 1');
+  ok(![...M.decks.White, ...M.decks.Black].some(id => cards[id][0] === 5), 'no world cards in Chaos decks');
+  CM.settings.set({world: 'random'}); const drawn = new Set(); for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) { S.start({random: seeded(seed), now}); drawn.add(M.s.mode); eq(last('world').id, M.s.mode, 'announced world is the one in force'); }
+  ok(drawn.size >= 3 && [...drawn].every(id => cards[id][0] === 5), 'Random draws a world per game: ' + [...drawn]);
+  CM.settings.set({world: 'chaos'}); S.start({random: seeded(1), now}); eq(M.s.laws, [], 'Pandemonium opening: laws from move 1');
+  M.hands.White = ['boots']; S.arm(0); play(52, 44); eq(M.s.laws, ['boots'], 'the first move card is a law');
+  CM.settings.set({preset: 'Unhinged'}); evs = events.length; S.start({random: seeded(1), now});
+  eq([M.s.table, M.s.laws, M.s.mode, events.slice(evs).some(e => e[0] === 'world')], ['unhinged', [], null, false], 'Unhinged: no opening world');
+  ok(!M.decks.White.includes('chaos') && !M.decks.Black.includes('chaos'), 'no Pandemonium in Unhinged decks');
+  M.hands.White = ['mask']; S.arm(0); play(52, 36); eq([M.s.laws, M.s.lastMove.law], [['mask'], {replaces: null}], 'Masquerade becomes a law'); pass();
+  M.hands.Black = ['slip']; S.arm(0); play(12, 28); eq(M.s.laws, ['mask'], 'Silk Slippers under Masquerade plays once'); pass();
+  M.hands.White = ['mirror']; S.arm(0); play(51, 35); eq([M.s.laws, M.s.lastMove.law], [['mirror'], {replaces: 'mask'}], 'Looking Glass replaces Masquerade');
+  eq([CM.lawNote('anchor'), CM.lawNote('mirror'), CM.lawNote('orbit'), CM.lawNote('watch')], ['Plays once: Looking Glass outranks it as this piece\'s law.', 'Already a law.', 'Becomes a law.', ''], 'hand inspect: what a card does to the laws');
+  M.s = {...M.s, laws: ['slip']}; eq(CM.lawNote('mask'), 'Becomes a law (replaces Silk Slippers).', 'hand inspect: a replacing law');
+  S.quit(); defaults();
+
   // --- settle requested during move dispatch is deferred until all move events are out
   begin(); const order = []; const offs = ['move','draw','handoff'].map(n => CM.bus.on(n, () => { order.push(n); if (n === 'move') S.settle(); }));
   play(52, 36); offs.forEach(f => f()); eq(order, ['move','draw','handoff'], 'settle inside a move listener is deferred');
@@ -316,8 +351,8 @@ async function run() {
     ok(['wide', 'compact', 'portrait'].includes(CM.shell.viewport()) && document.documentElement.classList.contains('is-' + CM.shell.viewport()), 'viewport class set');
     await CM.shell.go('title');
     ok(document.documentElement.scrollWidth <= innerWidth, 'title has no horizontal overflow');
-    CM.settings.set({preset: 'House Rules'}); await CM.shell.go('setup');
-    eq(document.querySelectorAll('#screen [data-world]').length, 4, 'House Rules shows four world toggles (Pandemonium is the fourth)');
+    CM.settings.set({preset: 'Chaos'}); await CM.shell.go('setup');
+    eq(document.querySelectorAll('#screen [data-world]').length, 5, 'Chaos shows Random and four worlds (Pandemonium is the fourth)');
     defaults(); begin(); await CM.shell.go('table');
     eq(document.querySelectorAll('#screen [data-sq]').length, 64, 'table renders 64 squares');
     M.hands.White = ['watch', 'mask', 'boots']; M.hands.Black = ['leap', 'echo']; M.decks.White.push('tower');

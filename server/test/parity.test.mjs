@@ -243,13 +243,13 @@ test('Treaty of Two Crowns mid-game and on the mating ply', () => {
 
 // Seeded random games: random legal moves (with cards) and duel picks, several settings.
 const FUZZ = [
-  [{format: 'Rapid', preset: 'Standard', worlds: ['duel', 'race', 'hill']}, 12],
-  [{format: 'Blitz', preset: 'House Rules', worlds: ['duel']}, 8],
-  [{format: 'Bullet', preset: 'Quiet Table', worlds: ['duel', 'race', 'hill']}, 4],
-  [{format: 'Rapid', preset: 'House Rules', worlds: ['duel', 'hill']}, 8],
+  [{format: 'Rapid', preset: 'Standard'}, 12],
+  [{format: 'Blitz', preset: 'Unhinged'}, 8],
+  [{format: 'Bullet', preset: 'Chaos', world: 'random'}, 4],
+  [{format: 'Rapid', preset: 'Unhinged'}, 8],
   // Standard time control (docs/design/time-control.md): deck sizes 25 and 6; clocks are not compared here.
-  [{clock: 'move', moveSec: 30, deckSize: 25, preset: 'Standard', worlds: ['duel', 'race', 'hill']}, 4],
-  [{clock: 'move', moveSec: 15, deckSize: 6, preset: 'Quiet Table', worlds: []}, 2]
+  [{clock: 'move', moveSec: 30, deckSize: 25, preset: 'Standard'}, 4],
+  [{clock: 'move', moveSec: 15, deckSize: 6, preset: 'Chaos', world: 'chaos'}, 2]
 ];
 test('seeded random games agree ply by ply', () => {
   const seen = {duel: 0, world: 0, awakened: 0, dormant: 0, pending: 0, plies: 0, over: 0};
@@ -279,7 +279,7 @@ test('seeded random games agree ply by ply', () => {
 });
 
 // ---- M3 stage 2: Cards A ----
-const CARDS_A = {format: 'Rapid', preset: 'Standard', worlds: ['duel', 'race', 'hill', 'chaos']};
+const CARDS_A = {format: 'Rapid', preset: 'Standard'};
 const DECK_A = ['post', 'post', 'boots', 'boots', 'watch', 'tiptoe', 'found', 'found', 'understudy', 'understudy', 'bridge',
   'drummer', 'drummer', 'pickpocket', 'pickpocket', 'holiday', 'holiday', 'chaos'];
 

@@ -39,8 +39,9 @@ export const MAX_SHIFT_MS = 30 * 24 * 3600 * 1000;
 export const BUCKET = Object.freeze({capacity: 30, windowMs: 10000});
 
 export const FORMATS = Object.freeze(Object.keys(formats)); // Bullet, Blitz, Rapid (settings.js order)
-export const PRESETS = Object.freeze(['Standard', 'Quiet Table', 'House Rules']);
+export const PRESETS = Object.freeze(['Standard', 'Chaos', 'Unhinged']); // docs/design/table-rules.md
 export const CHAOS = Object.freeze(Object.keys(cards).filter(id => cards[id][0] === 5));
+export const WORLDS = Object.freeze(['random', ...CHAOS]); // a Chaos room's world: drawn by the server at each start
 export const SEATS = Object.freeze(['White', 'Black']);
 
 const PROMOS = ['q', 'r', 'b', 'n'];
@@ -111,19 +112,19 @@ export function parseFrame(text) {
 // Time control (docs/design/time-control.md): clock 'move' (Standard) needs moveSec and deckSize from the engine's
 // lists and drops format; clock 'game' (Classic) needs format. A missing clock means Classic (a client from before
 // the change; its hello then gets error outdated).
-// -> {clock: 'move', moveSec, deckSize, preset, worlds} | {clock: 'game', format, preset, worlds} (worlds in catalog order) | null
+// Table rules: preset Standard | Chaos | Unhinged; Chaos needs world ('random' or a world id), other presets drop it.
+// -> {clock: 'move', moveSec, deckSize, preset[, world]} | {clock: 'game', format, preset[, world]} | null
 export function validSettings(x) {
   if (!isObj(x)) return null;
-  const {format, preset, worlds, moveSec, deckSize} = x, clock = x.clock === undefined ? 'game' : x.clock;
+  const {format, preset, world, moveSec, deckSize} = x, clock = x.clock === undefined ? 'game' : x.clock;
   if (!CLOCKS.includes(clock)) return null;
   const time = clock === 'move' ? {clock, moveSec, deckSize} : {clock, format};
   if (clock === 'move' && !(MOVE_SECS.includes(moveSec) && DECK_SIZES.includes(deckSize))) return null;
   if (clock === 'game' && (typeof format !== 'string' || !FORMATS.includes(format))) return null;
   if (typeof preset !== 'string' || !PRESETS.includes(preset)) return null;
-  if (!Array.isArray(worlds) || worlds.length > CHAOS.length) return null;
-  if (!worlds.every(id => typeof id === 'string' && CHAOS.includes(id))) return null;
-  if (new Set(worlds).size !== worlds.length) return null;
-  return {...time, preset, worlds: CHAOS.filter(id => worlds.includes(id))};
+  if (preset !== 'Chaos') return {...time, preset};
+  if (typeof world !== 'string' || !WORLDS.includes(world)) return null;
+  return {...time, preset, world};
 }
 
 // A ready deck: exactly the format's size and valid under the room's settings (decks.js rules).

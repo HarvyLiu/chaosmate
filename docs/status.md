@@ -3,7 +3,7 @@
 Repo: https://github.com/HarvyLiu/chaosmate (public), branch `main`. Old UI preserved on branch `backup/ui-v2`. Vercel: CLI 68.9.0 installed, not linked or deployed (user: finish the game first).
 
 ## What exists
-- **Engine:** `game.js` (35 cards, rules; changed in M3 stages 1 and 2, see below), `pieces.js`, `card-art.js`; `tests/engine.cjs` 61 tests.
+- **Engine:** `game.js` (35 cards, rules; changed in M3 stages 1 and 2, see below), `pieces.js`, `card-art.js`; `tests/engine.cjs` 79 tests.
 - **Core:** `app/core/` bus, settings, decks, session (DOM-free match controller with phases and `settle()`), shell (router with View Transitions, dialogs, toast, fullscreen + orientation lock, viewport classes, clock loop, `CM.motion`). `app/ui/card.js` + `cards.css` card frame.
 - **Screens:** title + setup (A), table (B, board centred, persistent DOM, FLIP piece motion), hand (C, Hearthstone-style fan with stationary hit slots, inspect dialog), moments (D, handoff curtain, chaos die, world banner, duel, promotion, game over, pause, how to play), collection (E, deck builder).
 - **Spec:** `docs/design/ui-v3.md`; research `docs/research/ui-v3.md`; briefs `tasks/v3/`.
@@ -193,7 +193,7 @@ Design: `docs/design/time-control.md` (section 10 has the build notes); approved
 ## Open / next
 - Portrait (390×844) still has empty space between the bottom bar and the hand; landscape is the recommended phone layout.
 - Not tested: real iOS/Android devices, Safari, Firefox, screen readers.
-- Next: the table rules build (`docs/design/table-rules.md`), then M3 stage 3 from `docs/design/chaos-engine.md`. Then Solo and tutorial. Redeploy the server with `cd server && npx wrangler deploy` after server changes (logged in as the user). Vercel already deploys the static site from `main`. Chaos ideas under discussion: `docs/ideas/chaos.md` (another session).
+- Next: M3 stage 3 from `docs/design/chaos-engine.md`. Then Solo and tutorial. Redeploy the server with `cd server && npx wrangler deploy` after server changes (logged in as the user). Vercel already deploys the static site from `main`. Chaos ideas under discussion: `docs/ideas/chaos.md` (another session).
 - Token review due (milestone 3+): not yet done; no token totals available in this session.
 
 ## Table rules redesign: stage 0 (approved 2026-12-11; not built)
@@ -201,3 +201,12 @@ Design: `docs/design/table-rules.md`; mockup `docs/review/table-rules-mockup.htm
 - **User decisions:** T1-T4 in the design's section 8 (law cards, slots with the newest winning ties, worlds out of Chaos decks, world chips with a die icon on Random).
 - **Decisions I made:** Pandemonium leaves the Unhinged pool; Pocket Watch is not a law; Ashen Foal takes the knight slot; Trapdoor and Understudy share an "any piece" slot; old Quiet Table / House Rules drafts are copied to an empty Full Table key, never deleted; Random is the default world.
 - **Build waits** for M3 stage 2 and the time-control build on `main` (same files: `game.js`, `settings.js`, `decks.js`, `setup.js`). Engine hash changes: push first, then `wrangler deploy` with the user's yes.
+
+## Table rules redesign: built (2026-12-11)
+Design `docs/design/table-rules.md` (section 10 has the build notes), mockup `docs/review/table-rules-mockup.html` (variant A). Main session, no workflow (user's choice).
+- **What it is:** Table rules are **Full Table** (stored `Standard`), **Chaos** (a world, picked or Random, rules from move 1 and is announced with the world banner, "This game's world"; world cards leave the decks) and **Unhinged** (move cards plus Ashen Foal become laws for both sides for the whole game, one per piece slot, equal or higher rarity replaces; Pandemonium leaves the pool). Old Quiet Table / House Rules settings open as Full Table; their drafts are copied to empty Full Table keys (never deleted).
+- **Design re-check against main:** no rule changes. Doc corrections: a Quiet Table draft of 11+ cards can exceed the Full Table Normal/Rare quotas, so its copy is cut at the first card over a quota; quotas apply the preset rules after the size scaling; `decks.js` also runs on the server, so the key and the copy read no settings worlds.
+- **Decisions I made:** Random draws again every match, rematches included (server draws online); in Pass & Play White's clock runs during the opening banner (skippable); a card that only plays once under Unhinged gets no curtain line; the law note appears in touch inspect only (a mouse click arms the card); How to play unchanged; the online e2e "duel" scenario now runs Unhinged and the phone scenario a Chaos Random room.
+- **Checks (all pass):** engine 79, server `npm test` 95, `test:int` 20 cases, smoke and reduced 18 each (flow 322, online-flow 133), title 183, table 140, hand 304, moments 304, collection 81, online e2e 3110 (was 3172: the phone scenario's frames changed). Int CPU, fresh servers: worst chunked invocation 3 ms vs 11 ms unchunked.
+- **Not tested:** an Unhinged CPU worst case (7 laws; Pandemonium's 23-law case was measured and is heavier), real phones, Safari/Firefox, production CPU.
+- **Deploy:** the engine hash changes (`8c1e2096` locally); push first, then `cd server && npx wrangler deploy` with the user's yes.

@@ -6,7 +6,7 @@
 //   startsIn(m, now)         ms until the running clock starts counting (settle allowance), 0..480
 //   view(room, seat, now)    redacted view for `seat`, or null when the room has no match yet:
 //     {s, hand, handCount, deckCount, used, fresh, clocks, running, scores, result, lastMove, format,
-//      preset, clock, moveSec, deckSize, worlds, phase, fight}  (clock 'move' = Standard, docs/design/time-control.md;
+//      preset, clock, moveSec, deckSize, world, phase, fight}  (clock 'move' = Standard, docs/design/time-control.md;
 //      in Standard `clocks` are per-move budgets: the running seat's time left, the other seat's next budget)
 //     - s: engine state as is (public); hand: only `seat`'s ids; the opponent's hand and both deck
 //       orders never appear; used: both seats' spent cards (public, design 3.5); fight: session.js fields without `choices`, plus `sealed`.
@@ -65,7 +65,7 @@ export function view(room, seat, now) {
     clock: m.clock || 'game',
     moveSec: m.moveSec || null,
     deckSize: m.deckSize || null,
-    worlds: room.settings.worlds.slice(),
+    world: room.settings.world || null, // the room's choice ('random' or an id); the world in force is s.mode
     phase: m.phase,
     fight
   };

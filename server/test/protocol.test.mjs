@@ -134,45 +134,46 @@ test('parseFrame: debug fields are optional but typed', () => {
 
 test('validSettings: normalises like settings.js clean() but rejects bad values', () => {
   for (const format of FORMATS) for (const preset of PRESETS) {
-    assert.deepEqual(validSettings({format, preset, worlds: ['hill', 'duel'], extra: 1}), {clock: 'game', format, preset, worlds: ['duel', 'hill']});
+    const want = preset === 'Chaos' ? {clock: 'game', format, preset, world: 'hill'} : {clock: 'game', format, preset};
+    assert.deepEqual(validSettings({format, preset, world: 'hill', worlds: ['duel'], extra: 1}), want, preset);
   }
-  assert.deepEqual(validSettings({format: 'Blitz', preset: 'House Rules', worlds: []}), {clock: 'game', format: 'Blitz', preset: 'House Rules', worlds: []});
-  assert.deepEqual(validSettings({format: 'Rapid', preset: 'Standard', worlds: ['race', 'hill', 'duel']}).worlds, ['duel', 'race', 'hill']);
-  const good = {format: 'Blitz', preset: 'Standard', worlds: ['duel']};
+  // Table rules (docs/design/table-rules.md): Chaos needs a world, Random included; other presets drop it.
+  for (const world of ['random', 'duel', 'race', 'hill', 'chaos']) assert.deepEqual(validSettings({format: 'Blitz', preset: 'Chaos', world}), {clock: 'game', format: 'Blitz', preset: 'Chaos', world});
+  assert.deepEqual(validSettings({format: 'Blitz', preset: 'Unhinged'}), {clock: 'game', format: 'Blitz', preset: 'Unhinged'});
+  const good = {format: 'Blitz', preset: 'Standard'}, chaos = {format: 'Blitz', preset: 'Chaos', world: 'random'};
   const bad = [null, undefined, 'Blitz', [], [good], {}, {...good, format: 'blitz'}, {...good, format: 'Classical'},
     {...good, format: '__proto__'}, {...good, format: 'toString'}, {...good, format: ['Blitz']}, {...good, format: undefined},
-    {...good, preset: 'standard'}, {...good, preset: 'Chaos'}, {...good, preset: null}, {...good, worlds: undefined},
-    {...good, worlds: 'duel'}, {...good, worlds: ['duel', 'duel']}, {...good, worlds: ['boots']}, {...good, worlds: ['tower']},
-    {...good, worlds: ['__proto__']}, {...good, worlds: ['duel', null]}, {...good, worlds: [1]}, {...good, worlds: {0: 'duel'}},
-    {...good, worlds: ['duel', 'race', 'hill', 'duel']}];
+    {...good, preset: 'standard'}, {...good, preset: 'Quiet Table'}, {...good, preset: 'House Rules'}, {...good, preset: null},
+    {...chaos, world: undefined}, {...chaos, world: 'Random'}, {...chaos, world: 'boots'}, {...chaos, world: 'tower'},
+    {...chaos, world: '__proto__'}, {...chaos, world: null}, {...chaos, world: ['duel']}, {...chaos, world: 1}];
   for (const x of bad) assert.equal(validSettings(x), null, JSON.stringify(x));
 });
 
 // Time control (docs/design/time-control.md): Standard needs a budget and a deck size from the engine lists.
 test('validSettings: Standard and Classic time control', () => {
   for (const moveSec of [15, 30, 45, 60, 90]) for (const deckSize of [6, 10, 15, 20, 25]) {
-    assert.deepEqual(validSettings({clock: 'move', moveSec, deckSize, format: 'Rapid', preset: 'Standard', worlds: ['duel']}),
-      {clock: 'move', moveSec, deckSize, preset: 'Standard', worlds: ['duel']}, 'Standard drops format');
+    assert.deepEqual(validSettings({clock: 'move', moveSec, deckSize, format: 'Rapid', preset: 'Standard'}),
+      {clock: 'move', moveSec, deckSize, preset: 'Standard'}, 'Standard drops format');
   }
-  assert.deepEqual(validSettings({clock: 'game', format: 'Bullet', moveSec: 30, deckSize: 15, preset: 'Standard', worlds: []}),
-    {clock: 'game', format: 'Bullet', preset: 'Standard', worlds: []}, 'Classic drops the Standard fields');
-  const std = {clock: 'move', moveSec: 30, deckSize: 15, preset: 'Standard', worlds: ['duel']};
+  assert.deepEqual(validSettings({clock: 'game', format: 'Bullet', moveSec: 30, deckSize: 15, preset: 'Standard'}),
+    {clock: 'game', format: 'Bullet', preset: 'Standard'}, 'Classic drops the Standard fields');
+  const std = {clock: 'move', moveSec: 30, deckSize: 15, preset: 'Standard'};
   for (const x of [{...std, clock: 'Move'}, {...std, clock: null}, {...std, moveSec: 31}, {...std, moveSec: '30'}, {...std, moveSec: undefined},
-    {...std, deckSize: 18}, {...std, deckSize: 15.5}, {...std, deckSize: undefined}, {...std, clock: 'game'}, {...std, preset: 'Chaos'}]) {
+    {...std, deckSize: 18}, {...std, deckSize: 15.5}, {...std, deckSize: undefined}, {...std, clock: 'game'}, {...std, preset: 'Chaos'}, {...std, preset: 'Chaos', world: 'nope'}]) {
     assert.equal(validSettings(x), null, JSON.stringify(x));
   }
 });
 
 test('validDeck: Standard decks are exactly the chosen size for every preset', () => {
   for (const deckSize of [6, 10, 15, 20, 25]) for (const preset of PRESETS) {
-    const s = {clock: 'move', moveSec: 30, deckSize, preset, worlds: ['duel', 'hill']}, starter = makeDecks(s).starter();
+    const s = {clock: 'move', moveSec: 30, deckSize, preset, world: 'random'}, starter = makeDecks(s).starter();
     assert.equal(starter.length, deckSize);
     assert.equal(validDeck(starter, s), true, `${preset} / ${deckSize}`);
     assert.equal(validDeck(starter.slice(0, -1), s), false, 'short');
   }
 });
 
-const settingsList = () => FORMATS.flatMap(format => PRESETS.map(preset => ({format, preset, worlds: ['duel', 'hill']})));
+const settingsList = () => FORMATS.flatMap(format => PRESETS.map(preset => ({format, preset, world: 'random'})));
 
 test('validDeck: the starter deck is valid for every format and preset', () => {
   for (const s of settingsList()) {
@@ -184,8 +185,8 @@ test('validDeck: the starter deck is valid for every format and preset', () => {
   }
 });
 
-test('validDeck: bad ids, outside preset, over quota, copy limit, unchosen world, bad settings', () => {
-  const bullet = {format: 'Bullet', preset: 'Standard', worlds: ['duel', 'race', 'hill']};
+test('validDeck: bad ids, outside preset, over quota, copy limit, bad settings', () => {
+  const bullet = {format: 'Bullet', preset: 'Standard'};
   const starter = makeDecks(bullet).starter();
   for (const id of ['__proto__', 'constructor', 'nope', null, 3]) {
     assert.equal(validDeck([...starter.slice(0, -1), id], bullet), false, String(id));
@@ -194,21 +195,23 @@ test('validDeck: bad ids, outside preset, over quota, copy limit, unchosen world
   assert.equal(validDeck(null, bullet), false);
   // Over quota: Bullet allows 3 Normal cards; six Normal cards at two copies each.
   assert.equal(validDeck(['boots', 'boots', 'watch', 'watch', 'retreat', 'retreat'], bullet), false);
-  // Quiet Table: no rank 3+ cards.
-  const quiet = {...bullet, preset: 'Quiet Table'};
-  const qs = makeDecks(quiet).starter();
-  assert.equal(validDeck(qs, quiet), true);
-  assert.equal(validDeck([...qs.slice(0, -1), 'tower'], quiet), false);
-  assert.equal(validDeck([...qs.slice(0, -1), 'duel'], quiet), false);
-  // House Rules: a Chaos card not among the chosen worlds.
-  const house = {format: 'Blitz', preset: 'House Rules', worlds: ['duel']};
-  const hs = makeDecks(house).starter();
-  assert.equal(validDeck(hs, house), true);
-  assert.ok(hs.includes('duel'));
-  assert.equal(validDeck(hs.map(id => id === 'duel' ? 'race' : id), house), false);
-  assert.equal(validDeck(hs, {...house, worlds: ['race']}), false);
+  // Chaos: no world cards (docs/design/table-rules.md), whatever the chosen world.
+  const chaos = {...bullet, preset: 'Chaos', world: 'duel'};
+  const cs = makeDecks(chaos).starter();
+  assert.equal(validDeck(cs, chaos), true);
+  assert.ok(!cs.some(id => cards[id][0] === 5));
+  assert.equal(validDeck([...cs.slice(0, -1), 'duel'], chaos), false);
+  // Unhinged: Pandemonium leaves the pool; the other worlds stay.
+  const unh = {format: 'Blitz', preset: 'Unhinged'};
+  const us = makeDecks(unh).starter();
+  assert.equal(validDeck(us, unh), true);
+  assert.ok(!us.includes('chaos'));
+  const world = us.findIndex(id => cards[id][0] === 5);
+  assert.ok(world >= 0);
+  assert.equal(validDeck(us.map((id, i) => i === world ? 'chaos' : id), unh), false);
+  assert.equal(validDeck(us.map((id, i) => i === world ? 'chaos' : id), {...unh, preset: 'Standard'}), true);
   // Copy limit: three copies of a Normal card, rank count unchanged.
-  const rapid = {format: 'Rapid', preset: 'Standard', worlds: ['duel', 'race', 'hill']};
+  const rapid = {format: 'Rapid', preset: 'Standard'};
   const deck = makeDecks(rapid).starter();
   const normals = deck.map((id, i) => [id, i]).filter(([id]) => cards[id][0] === 0 && id !== 'boots');
   let boots = deck.filter(id => id === 'boots').length;
@@ -219,7 +222,7 @@ test('validDeck: bad ids, outside preset, over quota, copy limit, unchosen world
   assert.equal(makeDecks(rapid).cap('tower'), 1);
   // Settings are validated, never defaulted.
   assert.equal(validDeck(starter, null), false);
-  assert.equal(validDeck(starter, {format: 'Bullet', preset: 'Standard'}), false);
+  assert.equal(validDeck(starter, {format: 'Bullet', preset: 'Chaos'}), false, 'Chaos without a world');
   assert.equal(validDeck(starter, {...bullet, format: 'Classical'}), false);
 });
 

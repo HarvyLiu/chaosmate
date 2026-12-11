@@ -1,6 +1,7 @@
 'use strict';
 // CM.decks: deck rules and storage, ported from v2 binder.js/ui.js.
-// Storage: localStorage.cmDecks = {"preset|format|worlds|seat": [ids]} (same keys as v2). In Standard time control
+// Storage: localStorage.cmDecks = {"preset|format|worlds|seat": [ids]} (same keys as v2; worlds is now always the full
+// world list, docs/design/table-rules.md). In Standard time control
 // (settings.clock 'move') the format part is 'Deck<size>', e.g. Deck15 (docs/design/time-control.md).
 // Rank quotas follow the deck size: up to 6 the Bullet row, up to 10 Blitz, else Rapid, scaled by size/18 above 18.
 // A saved draft that breaks today's rules (a rarity change, a narrower preset) keeps its longest valid
@@ -8,33 +9,45 @@
 (function () {
   const LIMITS = {Bullet: [3, 2, 2, 1, 1, 1], Blitz: [5, 4, 3, 2, 1, 2], Rapid: [7, 5, 4, 3, 2, 2]};
   const SEATS = ['White', 'Black'];
+  const WORLDS = Object.keys(cards).filter(id => cards[id][0] === 5).join(',');
+  const OLD = ['Standard', 'House Rules', 'Quiet Table']; // old-draft copy order (table-rules.md section 5)
   let saved = {};
   function reload() {
     try { saved = JSON.parse(localStorage.getItem('cmDecks') || '{}') || {}; } catch { saved = {}; }
     if (typeof saved !== 'object' || Array.isArray(saved)) saved = {};
+    if (adopt()) store();
+  }
+  // Old drafts (Quiet Table, House Rules, or Full Table under a narrowed worlds list) are copied to the matching
+  // Full Table key when that key has none; old keys stay. get() trims a copy that breaks today's quotas.
+  function adopt() {
+    let changed = false;
+    for (const preset of OLD) {
+      for (const k of Object.keys(saved)) {
+        const part = k.split('|');
+        if (part.length !== 4 || part[0] !== preset || (preset === 'Standard' && part[2] === WORLDS)) continue;
+        const to = ['Standard', part[1], WORLDS, part[3]].join('|');
+        if (Array.isArray(saved[k]) && !Array.isArray(saved[to])) { saved[to] = saved[k].slice(); changed = true; }
+      }
+    }
+    return changed;
   }
   function store() { try { localStorage.setItem('cmDecks', JSON.stringify(saved)); } catch {} }
   const cfg = () => CM.settings;
   const standard = () => cfg().clock === 'move';
   const size = () => standard() ? cfg().deckSize : formats[cfg().format][2];
   const cap = id => cards[id][0] >= 4 ? 1 : 2;
-  const key = seat => [cfg().preset, standard() ? 'Deck' + size() : cfg().format, cfg().worlds.join(','), seat].join('|');
+  const key = seat => [cfg().preset, standard() ? 'Deck' + size() : cfg().format, WORLDS, seat].join('|');
+  // Full Table: every card. Chaos: no world cards (the opening world holds all game). Unhinged: no Pandemonium.
   function pool() {
-    const {preset, worlds} = cfg();
-    return Object.keys(cards).filter(k => preset === 'Quiet Table' ? cards[k][0] < 3
-      : preset === 'House Rules' && cards[k][0] === 5 ? worlds.includes(k) : true);
+    const {preset} = cfg();
+    return Object.keys(cards).filter(k => preset === 'Chaos' ? cards[k][0] < 5 : preset === 'Unhinged' ? k !== 'chaos' : true);
   }
   function quotas() {
     const n = size(), tier = n <= 6 ? 'Bullet' : n <= 10 ? 'Blitz' : 'Rapid';
     let q = LIMITS[tier].slice();
-    if (cfg().preset === 'Quiet Table') {
-      q.fill(0, 3);
-      if (tier === 'Rapid') [q[0], q[1]] = [8, 6];
-    }
     if (n > 18) q = q.map(x => Math.ceil(x * n / 18));
-    if (cfg().preset === 'House Rules') {
-      q[5] = Math.min(q[5], pool().filter(id => cards[id][0] === 5).length);
-    }
+    if (cfg().preset === 'Chaos') q[5] = 0;
+    if (cfg().preset === 'Unhinged') q[5] = Math.min(q[5], pool().filter(id => cards[id][0] === 5).length);
     return q;
   }
   const copies = (list, id) => list.filter(k => k === id).length;

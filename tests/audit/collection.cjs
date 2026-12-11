@@ -159,17 +159,20 @@ async function desktop() {
 
     // Settings change: cards outside the preset move to the dimmed group without node churn.
     await page.mutations.start(['.cl-tile', '.cl-row-slot']);
-    await page.eval('CM.settings.set({preset: "Quiet Table"})'); await page.wait(300);
+    await page.eval('CM.settings.set({preset: "Chaos"})'); await page.wait(300);
     const out = await page.eval(() => {
       const outs = [...document.querySelectorAll('.cl-tile.is-out')], heading = document.querySelector('[data-group="out"]');
       const top = heading.getBoundingClientRect().top;
-      return {n: outs.length, ranksOk: outs.every(t => cards[t.dataset.id][0] >= 3), below: outs.every(t => t.getBoundingClientRect().top > top), shown: !heading.hidden,
+      return {n: outs.length, ranksOk: outs.every(t => cards[t.dataset.id][0] === 5), below: outs.every(t => t.getBoundingClientRect().top > top), shown: !heading.hidden,
         summary: document.querySelector('.cl-summary__text').textContent, off: document.querySelectorAll('.cl-quota__item.is-off').length};
     });
-    ok(out.n === 14 && out.ranksOk && out.below && out.shown, 'Quiet Table: 14 cards in the "Not allowed" group ' + JSON.stringify(out));
-    ok(out.summary === 'Blitz \u00b7 Quiet Table \u00b7 10-card decks' && out.off === 3, 'summary and quotas follow settings');
+    ok(out.n === 4 && out.ranksOk && out.below && out.shown, 'Chaos: the 4 world cards in the "Not allowed" group ' + JSON.stringify(out));
+    ok(out.summary === 'Blitz \u00b7 Chaos \u00b7 10-card decks' && out.off === 1, 'summary and quotas follow settings');
+    await page.eval('CM.settings.set({preset: "Unhinged"})'); await page.wait(300);
+    ok(await page.eval('[...document.querySelectorAll(".cl-tile.is-out")].map(t => t.dataset.id).join() === "chaos"'), 'Unhinged: only Pandemonium is not allowed');
+    await page.eval('CM.settings.set({preset: "Chaos"})'); await page.wait(300);
     await page.eval('document.querySelector("[data-group=out]").scrollIntoView({block: "start"})'); await page.wait(100);
-    await page.screenshot(path.join(SHOTS, 'collection-quiet-1440x900.png'));
+    await page.screenshot(path.join(SHOTS, 'collection-chaos-1440x900.png'));
     await page.eval('CM.settings.set({clock: "move", deckSize: 20, preset: "Standard"})'); await page.wait(300);
     ok(await page.eval('document.querySelector(".cl-summary__text").textContent') === 'Standard \u00b7 Full Table \u00b7 20-card decks', 'summary follows the Standard deck size');
     await page.eval('CM.settings.set({clock: "game", preset: "Standard"})'); await page.wait(300);

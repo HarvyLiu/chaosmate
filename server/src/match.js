@@ -64,7 +64,7 @@
 // Lobby changes (join, connect, drop, ready, grace) never change it.
 //
 // Room shape (stored as one JSON value):
-//   {code, created, settings: {format, preset, worlds}, v, state: 'waiting'|'ready'|'playing'|'over',
+//   {code, created, settings: {clock, format | moveSec + deckSize, preset, world (Chaos only)}, v, state: 'waiting'|'ready'|'playing'|'over',
 //    expiresAt, liveAt, matches, rematch: {White, Black}, sockets: {sid: helloDeadline},
 //    seats: {White: Seat, Black: Seat}, m: Match | null}
 //   (plus `pending` only while an end check is pending; see "End check")
@@ -274,10 +274,21 @@ function tryStart(room, now, random) {
   return [];
 }
 
+// Table rules (docs/design/table-rules.md): a Chaos room starts with its world in force (Random is drawn here, before
+// the shuffles, as session.js begin() does) and announces it with a 'world' {id, opening: true} event; Unhinged starts
+// the engine's slot laws. A room stored before the change with an old preset plays as Standard.
+const WORLD_IDS = Object.keys(cards).filter(id => cards[id][0] === 5);
+function openingWorld(settings, random) {
+  if (settings.preset !== 'Chaos') return null;
+  return WORLD_IDS.includes(settings.world) ? settings.world : WORLD_IDS[Math.floor(random() * WORLD_IDS.length)];
+}
+
 function startMatch(room, now, random) {
-  const {format, preset} = room.settings, std = room.settings.clock === 'move';
+  const {format} = room.settings, std = room.settings.clock === 'move';
+  const preset = ['Standard', 'Chaos', 'Unhinged'].includes(room.settings.preset) ? room.settings.preset : 'Standard';
+  const opening = openingWorld({...room.settings, preset}, random);
   const m = {
-    s: newGame(), hands: {White: [], Black: []}, decks: {White: [], Black: []},
+    s: newGame({mode: opening, table: preset === 'Unhinged' ? 'unhinged' : null}), hands: {White: [], Black: []}, decks: {White: [], Black: []},
     clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, result: '', lastMove: null,
     used: {White: [], Black: []}, fresh: {White: false, Black: false}, fight: null, format, preset, phase: 'play', running: null, since: now,
     clock: std ? 'move' : 'game', moveSec: std ? room.settings.moveSec : null, deckSize: std ? room.settings.deckSize : null
@@ -293,7 +304,9 @@ function startMatch(room, now, random) {
   room.v++; room.matches++;
   room.rematch = {White: false, Black: false};
   for (const seat of SEATS) Object.assign(room.seats[seat], {ready: false, deck: null, graceUntil: null});
-  return updates(room, [{name: 'start', detail: {format, preset, online: true}}], now);
+  const events = [{name: 'start', detail: {format, preset, online: true}}];
+  if (opening) events.push({name: 'world', detail: {id: opening, opening: true}});
+  return updates(room, events, now);
 }
 
 // ---- clocks and results ----

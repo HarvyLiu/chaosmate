@@ -113,10 +113,15 @@ async function sizes() {
       ok(srules.length === 0, `${tag}: setup rules: ${srules.join('; ')}`);
       if (SHOT_SIZES.includes(tag)) await page.screenshot(path.join(shots, `setup-${tag}.png`));
       if (tag === '1440x900' || tag === '390x844') {
-        await page.eval('CM.settings.set({preset: "House Rules"}); CM.decks.remove("Black", CM.decks.get("Black")[0])');
-        await page.wait(150);
-        await page.screenshot(path.join(shots, `setup-house-${tag}.png`));
-        ok(await page.eval('document.documentElement.scrollWidth <= innerWidth'), `${tag}: setup (house rules) overflow`);
+        await page.eval('CM.settings.set({preset: "Chaos", world: "chaos"}); CM.decks.remove("Black", CM.decks.get("Black")[0])');
+        await page.wait(400);
+        await page.screenshot(path.join(shots, `setup-chaos-${tag}.png`));
+        ok(await page.eval('document.documentElement.scrollWidth <= innerWidth'), `${tag}: setup (Chaos world row) overflow`);
+        // The world chips stay inside the options column, none clipped or wrapped mid-name (Pandemonium is the longest).
+        const chips = await page.eval(() => [...document.querySelectorAll('[data-world]')].map(b => { const r = b.getBoundingClientRect(), p = b.closest('.setup__section').getBoundingClientRect();
+          return {id: b.dataset.world, inside: r.left >= p.left - 1 && r.right <= p.right + 1, oneLine: r.height < 48, fits: b.scrollWidth <= b.clientWidth + 1}; }));
+        ok(chips.length === 5 && chips.every(c => c.inside && c.oneLine && c.fits), `${tag}: world chips fit: ${JSON.stringify(chips.filter(c => !(c.inside && c.oneLine && c.fits)))}`);
+        await page.eval('CM.settings.set({preset: "Standard", world: "random"})');
       }
       ok(problems(page).length === 0, `${tag}: page errors: ` + problems(page).join('\n'));
     });
@@ -226,13 +231,23 @@ async function interactions() {
     ok(await page.eval('/short/.test(document.querySelector("[data-reason]").textContent) && /Incomplete/.test(document.querySelector(".deck-slot[data-seat=White] [data-status]").textContent)'), 'reason and status shown');
     await page.eval('CM.decks.reset("White")');
     ok(await page.eval('!document.querySelector("[data-start]").disabled && document.querySelector("[data-reason]").textContent === ""'), 'Start enabled after reset');
-    // House Rules: worlds appear; the last one cannot be switched off
-    await page.click('[data-preset="House Rules"]');
-    ok(await page.eval('!document.querySelector("[data-worlds]").hidden'), 'House Rules shows worlds');
-    for (const id of ['duel', 'race', 'hill', 'chaos']) await page.click(`[data-world="${id}"]`);
-    ok(await page.eval('CM.settings.worlds.length === 1 && CM.settings.worlds[0] === "chaos"'), 'one Chaos world stays on');
-    await page.click('[data-world="duel"]'); await page.click('[data-preset="Standard"]');
-    ok(await page.eval('document.querySelector("[data-worlds]").hidden'), 'Standard hides worlds');
+    // Table rules (docs/design/table-rules.md): three presets; Chaos shows a pick-one world row, Random first with a die.
+    ok(await page.eval('[...document.querySelectorAll("[data-preset]")].map(b => b.textContent).join() === "Full Table,Chaos,Unhinged"'), 'three presets: Full Table, Chaos, Unhinged');
+    ok(await page.eval('document.querySelector("[data-worlds]").hidden && getComputedStyle(document.querySelector("[data-worlds]")).display === "none"'), 'Full Table hides the world row');
+    await page.click('[data-preset="Chaos"]');
+    ok(await page.eval('!document.querySelector("[data-worlds]").hidden && getComputedStyle(document.querySelector("[data-worlds]")).display !== "none"'), 'Chaos shows the world row');
+    ok(await page.eval('[...document.querySelectorAll("[data-world]")].map(b => b.dataset.world).join() === "random,duel,race,hill,chaos"'), 'Random first, then the four worlds');
+    ok(await page.eval(() => { const d = document.querySelector('[data-world=random] .setup__world-die'), r = d && d.getBoundingClientRect();
+      return !!d && Math.round(r.width) === 16 && Math.round(r.height) === 16 && d.querySelectorAll('circle').length === 5 && getComputedStyle(d).color !== getComputedStyle(d.parentElement).color; }), 'Random has a 16 px five-pip die in the Chaos colour');
+    ok(await page.eval('document.querySelectorAll("[data-world] .setup__world-gem").length === 4 && !document.querySelector("[data-world=random] .setup__world-gem")'), 'worlds keep the gem');
+    ok(await page.eval('document.querySelector("[data-world=random]").getAttribute("aria-pressed") === "true" && /drawn at random/.test(document.querySelector("[data-world-note]").textContent)'), 'Random is the default, with its note');
+    await page.click('[data-world="race"]');
+    ok(await page.eval('CM.settings.world === "race" && document.querySelectorAll("[data-world][aria-pressed=true]").length === 1 && /^Crown Run: How to win/.test(document.querySelector("[data-world-note]").textContent)'), 'pick one world; its rule shows');
+    ok(await page.eval('CM.decks.reason([], "duel") === "Outside preset" && document.querySelector("[data-preset-text]").textContent === "A Chaos world rules from the first move."'), 'Chaos: world cards leave the decks; description');
+    await page.click('[data-preset="Unhinged"]');
+    ok(await page.eval('document.querySelector("[data-worlds]").hidden && /becomes a law/.test(document.querySelector("[data-preset-text]").textContent)'), 'Unhinged hides the world row; its description');
+    await page.click('[data-preset="Standard"]');
+    ok(await page.eval('document.querySelector("[data-worlds]").hidden && CM.settings.world === "race"'), 'Full Table hides the world row and keeps the choice');
     // Edit deck -> collection for that seat
     await page.click('[data-edit="Black"]');
     await settled(page, 'collection');

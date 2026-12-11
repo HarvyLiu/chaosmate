@@ -1,14 +1,16 @@
 'use strict';
-// CM.settings: {clock, moveSec, deckSize, format, preset, worlds}, persisted in localStorage['cm.settings'].
+// CM.settings: {clock, moveSec, deckSize, format, preset, world}, persisted in localStorage['cm.settings'].
+// preset (docs/design/table-rules.md): 'Standard' (shown Full Table), 'Chaos' (world: 'random' or a world id is in force
+// from move 1) or 'Unhinged' (law cards become slot laws). Old presets (Quiet Table, House Rules) read as Standard.
 // clock 'move' = Standard (moveSec per move, deckSize cards; the default), 'game' = Classic (format: Bullet/Blitz/Rapid).
 // docs/design/time-control.md. Settings saved before the time-control change have no clock and get Standard.
 // CM.settings.set(patch) validates, persists and emits 'settings' with the new values.
 (function () {
   const KEY = 'cm.settings';
   const FORMATS = ['Bullet', 'Blitz', 'Rapid'];
-  const PRESETS = ['Standard', 'Quiet Table', 'House Rules'];
+  const PRESETS = ['Standard', 'Chaos', 'Unhinged'];
   const CHAOS = Object.keys(cards).filter(id => cards[id][0] === 5);
-  // Worlds are kept in catalog order so deck storage keys match v2 exactly.
+  const WORLDS = ['random', ...CHAOS];
   function clean(v) {
     v = v && typeof v === 'object' ? v : {};
     return {
@@ -17,7 +19,7 @@
       deckSize: DECK_SIZES.includes(v.deckSize) ? v.deckSize : 15,
       format: FORMATS.includes(v.format) ? v.format : 'Blitz',
       preset: PRESETS.includes(v.preset) ? v.preset : 'Standard',
-      worlds: Array.isArray(v.worlds) ? CHAOS.filter(id => v.worlds.includes(id)) : CHAOS.slice()
+      world: WORLDS.includes(v.world) ? v.world : 'random'
     };
   }
   // One line for a time control, e.g. 'Standard \u00b7 30 s a move' or 'Blitz \u00b7 3 + 2' (table, lobby, online).
@@ -30,7 +32,7 @@
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { saved = {}; }
   const S = {};
-  const values = () => ({clock: S.clock, moveSec: S.moveSec, deckSize: S.deckSize, format: S.format, preset: S.preset, worlds: S.worlds.slice()});
+  const values = () => ({clock: S.clock, moveSec: S.moveSec, deckSize: S.deckSize, format: S.format, preset: S.preset, world: S.world});
   Object.assign(S, clean(saved));
   Object.defineProperties(S, {
     formats: {value: FORMATS},
@@ -41,6 +43,7 @@
     presetName: {value: p => p === 'Standard' ? 'Full Table' : p},
     presets: {value: PRESETS},
     chaos: {value: CHAOS},
+    worlds: {value: WORLDS},
     values: {value: values},
     set: {value(patch) {
       Object.assign(S, clean({...values(), ...(patch || {})}));
