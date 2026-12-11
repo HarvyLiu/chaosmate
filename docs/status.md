@@ -3,13 +3,13 @@
 Repo: https://github.com/HarvyLiu/chaosmate (public), branch `main`. Old UI preserved on branch `backup/ui-v2`. Vercel: CLI 68.9.0 installed, not linked or deployed (user: finish the game first).
 
 ## What exists
-- **Engine (unchanged):** `game.js` (27 cards, rules), `pieces.js`, `card-art.js`; `tests/engine.cjs` 19 tests.
+- **Engine:** `game.js` (27 cards, rules; changed in M3 stage 1, see below), `pieces.js`, `card-art.js`; `tests/engine.cjs` 38 tests.
 - **Core:** `app/core/` bus, settings, decks, session (DOM-free match controller with phases and `settle()`), shell (router with View Transitions, dialogs, toast, fullscreen + orientation lock, viewport classes, clock loop, `CM.motion`). `app/ui/card.js` + `cards.css` card frame.
 - **Screens:** title + setup (A), table (B, board centred, persistent DOM, FLIP piece motion), hand (C, Hearthstone-style fan with stationary hit slots, inspect dialog), moments (D, handoff curtain, chaos die, world banner, duel, promotion, game over, pause, how to play), collection (E, deck builder).
 - **Spec:** `docs/design/ui-v3.md`; research `docs/research/ui-v3.md`; briefs `tasks/v3/`.
 
 ## Checks (run from repo root; all pass at last run)
-`node --test tests/engine.cjs` (20) · `node tests/audit/smoke.cjs` and `--reduced` (18 each, includes `tests/flow.html` 227 and `tests/online-flow.html` 120) · `node tests/audit/{title,table,hand,moments,collection}.cjs` (168 / 120 / 302 / 304 / 79; title +12 for the Online tile and Return item). Smoke was 16 before M2; +2 for the online-flow page. Online: `cd server && npm test` (60) and `npm run test:int` (18 cases, starts wrangler dev on 8787), `node tests/audit/online.cjs` (2867, starts wrangler dev on 8787 and a static server on 8897; run alone). Card plate contact sheet: `node tests/audit/plates.cjs [ids|all] [--draft dir] [--out png]` (a picture, not a check).
+`node --test tests/engine.cjs` (38) · `node tests/audit/smoke.cjs` and `--reduced` (18 each, includes `tests/flow.html` 233 and `tests/online-flow.html` 130) · `node tests/audit/{title,table,hand,moments,collection}.cjs` (168 / 120 / 304 / 304 / 79; title +12 for the Online tile and Return item). Smoke was 16 before M2; +2 for the online-flow page. Online: `cd server && npm test` (78) and `npm run test:int` (18 cases, starts wrangler dev on 8787), `node tests/audit/online.cjs` (3007, starts wrangler dev on 8787 and a static server on 8897; run alone). Card plate contact sheet: `node tests/audit/plates.cjs [ids|all] [--draft dir] [--out png]` (a picture, not a check).
 
 ## Lessons from this milestone (read before the next one)
 - **Frame checks:** headless Chrome on this machine stalls ~350–420 ms in DXGI Present (GPU process) on some frames; a visible window shows 4–21 ms for the same flow. Audits therefore assert main-thread work per Long Animation Frame (`page.jank`, worst < 50 ms) and only log rAF gaps. Don't chase rAF gaps from headless runs.
@@ -136,8 +136,29 @@ Design: `docs/design/chaos-engine.md` (decisions D1-D9, stages, rules). Order st
   - Saved drafts that break a new quota are trimmed, not replaced by the starter.
   - An engine hash in `hello` prevents client/server rule skew between a Vercel push and a wrangler deploy.
 
+## M3 stage 1: foundations (built 2026-12-11; server not yet deployed)
+Spec: `docs/design/chaos-engine.md` section 3 (amended in 3.2, 3.3 and 3.4). Built in the main session (no workflow; see the lesson below).
+- **Rules (`game.js`, engine tests first):** Cold Feet Rare, Broken Compass Mythic. Treaty sets `loanMask = 0`. New `locked(s, card)`: Banners waits while a loan runs (`'loan'`), and Banners and Treaty wait when the mover also made the previous ply (`'twice'`). New `duelOpens()`: a capture whose lost duel would expose the king resolves at once as won, and `legal()` lost its defended-outcome gate. Claim the Throne wins at the start of the holder's turn, not in check. Order in `ending()`: throne, Crown Run, mate or stalemate.
+- **Refactor (no behaviour change):** `targets()` reads `s.laws` (empty) as move sources, so `threat()` sees them. `lastMove.effects` (always `[]`) and `applyEffects()` (throws on any kind; stage 2 adds them). A public `used` pile per seat in session, match and view. `STAMINA` and `duelRound()` moved into `game.js`.
+- **Drafts:** `CM.decks.get()` keeps the longest valid prefix of a saved draft and stores it back (`CM.decks.trim`); only a missing or non-list draft gives the starter.
+- **Engine version:** FNV-1a 32 over `game.js` + NUL + `decks.js` with `\r` removed (a Windows checkout has CRLF; Vercel serves LF). `gen-engine.mjs` writes `ENGINE_HASH`. `CM.online` fetches the two script URLs the page loaded and sends `engine` in `hello`. A missing or other hash gets `error outdated` plus close 4001 before the hello is processed. The client stops but keeps the stored room, so after a reload "Return to room" works. Copy: "A new version is out. Reload to play."
+- **Hand:** Banners and Treaty, when locked, show a "Waiting" seal (not "Dormant") with the reason in inspect.
+- **User decision:** close the 3-plies gap by blocking control cards after a second ply in a row (the invariant test found it).
+- **Decisions I made:**
+  - Card texts are shorter than the design's: the design's 117- and 105-character texts overflowed the compact hand spread, where about 92 characters fit. They are "How to win: checkmate. Non-king captures open a secret duel unless losing would expose your king." and "How to win: start your turn with your king on a center square, not in check, or checkmate."
+  - A missing engine hash counts as outdated.
+  - The parity fuzz no longer requires a pending end check. Since D6, random games rarely mate a defender with 2+ playable cards; the full-hand tests still assert pending parity.
+- **CPU (int CPU case, wrangler dev, local):** fresh servers: worst chunked invocation 3 ms vs unchunked 13 ms (0.23). Case 16, in the long-lived isolate after 15 cases: mating move max 11 ms, alarm chunks max 11 ms in the final run; an earlier run the same day gave 4 and 3. Same pattern as M2 (machine load and a warm isolate double it). Production must be re-checked with `wrangler tail` after the deploy.
+- **Lessons:**
+  - Write the invariant test before trusting a rule decision: D5 as written still allowed 3 plies in a row.
+  - Card text has a length budget of about 92 characters (hand audit, 844 px touch spread).
+  - `loanMask` bit 0 flips the current ply's controller. Fixtures that only need "a loan runs" should use `loanMask: 2`.
+  - The browser test pages run on file://, so the engine hash is null there. Only `tests/audit/online.cjs` (http) checks a real hash against wrangler.
+  - Process: the user wants every milestone or stage to open with a question-tool ask about running it as a workflow (global CLAUDE.md updated).
+- **Deploy order:** push to main first (Vercel), then `cd server && npx wrangler deploy` (user's yes). Until both are live, clients and server disagree on the hash and online play shows the reload message. That is intended.
+
 ## Open / next
 - Portrait (390×844) still has empty space between the bottom bar and the hand; landscape is the recommended phone layout.
 - Not tested: real iOS/Android devices, Safari, Firefox, screen readers.
-- Next: M3 chaos engine stage 1 (foundations), in a fresh session, from `docs/design/chaos-engine.md` section 3. Then Solo and tutorial. Redeploy the server with `cd server && npx wrangler deploy` after server changes (logged in as the user). Vercel already deploys the static site from `main`. Chaos ideas under discussion: `docs/ideas/chaos.md` (another session).
+- Next: deploy the stage 1 server (user's yes), then M3 stage 2 (Cards A) in a fresh session from `docs/design/chaos-engine.md` section 4. Then Solo and tutorial. Redeploy the server with `cd server && npx wrangler deploy` after server changes (logged in as the user). Vercel already deploys the static site from `main`. Chaos ideas under discussion: `docs/ideas/chaos.md` (another session).
 - Token review due (milestone 3+): not yet done; no token totals available in this session.

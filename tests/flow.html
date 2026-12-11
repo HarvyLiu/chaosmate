@@ -88,8 +88,16 @@ async function run() {
   eq(JSON.parse(localStorage.getItem('cmDecks'))['Standard|Blitz|duel,race,hill|White'], list, 'deck persisted under v2 key');
   CM.decks.reload(); eq(CM.decks.get('White'), list, 'deck survives a storage round trip');
   CM.decks.reset('White'); eq(CM.decks.get('White'), CM.decks.starter(), 'reset restores the starter');
-  localStorage.setItem('cmDecks', JSON.stringify({'Standard|Blitz|duel,race,hill|Black': ['tower','tower']})); CM.decks.reload();
-  eq(CM.decks.get('Black'), CM.decks.starter(), 'invalid saved deck falls back to starter');
+  // Drafts that break today's rules keep their longest valid prefix and are stored back (chaos-engine 3.1).
+  localStorage.setItem('cmDecks', JSON.stringify({'Standard|Blitz|duel,race,hill|Black': ['tower','tower','boots']})); CM.decks.reload();
+  eq(CM.decks.get('Black'), ['tower'], 'over-quota saved draft keeps its longest valid prefix');
+  eq(JSON.parse(localStorage.getItem('cmDecks'))['Standard|Blitz|duel,race,hill|Black'], ['tower'], 'trimmed draft stored back');
+  localStorage.setItem('cmDecks', JSON.stringify({'Standard|Blitz|duel,race,hill|Black': {x: 1}})); CM.decks.reload();
+  eq(CM.decks.get('Black'), CM.decks.starter(), 'a saved value that is not a list falls back to starter');
+  CM.settings.set({preset: 'Quiet Table'});
+  localStorage.setItem('cmDecks', JSON.stringify({[CM.decks.key('White')]: ['boots', 'leap', 'compass', 'watch']})); CM.decks.reload();
+  eq(CM.decks.get('White'), ['boots', 'leap'], 'Broken Compass (now Mythic) leaves a Quiet Table draft, and what follows it');
+  CM.settings.set({preset: 'Standard'});
   localStorage.removeItem('cmDecks'); CM.decks.reload();
 
   // --- engine (v2 checks)
@@ -97,7 +105,7 @@ async function run() {
   eq(perft(start(), 3), 8902, 'perft 3');
   { let n = start(); for (const [i, j] of [[53,45],[12,28],[54,38],[3,39]]) n = advance(n, i, j); eq(ending(n), 'Black wins · checkmate', "fool's mate"); }
   { let n = start(), h = [], d = ['hill','race']; draw(n, d, h, () => 0); ok(!n.awake && h.length === 1, 'dormant roll'); draw(n, d, h, () => .99); ok(n.awake && h.length === 2, 'six awakens'); }
-  { let n = start(); n.b = Array(64).fill(''); n.turn = 'Black'; n.b[0] = 'k'; n.b[35] = 'K'; n.mode = 'hill'; ok(ending(n).includes('Throne'), 'throne win'); n.b[35] = ''; n.b[7] = 'K'; n.mode = 'race'; ok(ending(n).includes('Crown Run'), 'crown run win'); }
+  { let n = start(); n.b = Array(64).fill(''); n.turn = 'Black'; n.b[0] = 'k'; n.b[35] = 'K'; n.mode = 'hill'; ok(!ending(n).includes('Throne'), 'D7: no throne win on landing'); n.turn = 'White'; ok(ending(n) === 'White wins \u00b7 Claim the Throne', 'throne win when the holder\'s turn starts'); n.turn = 'Black'; n.b[35] = ''; n.b[7] = 'K'; n.mode = 'race'; ok(ending(n).includes('Crown Run'), 'crown run win'); }
 
   // --- session: start, determinism, phases
   eq(M.phase, 'idle', 'idle before start');
@@ -136,6 +144,8 @@ async function run() {
   ok(M.hands.Black.length === 1 && legal(M.s, 36, 'boots').includes(35), 'second hand dealt; boots preview');
   M.hands.White = ['boots', 'duel', 'watch'];
   ok(!S.playable('duel') && !S.arm(1) && M.held === -1, 'dormant chaos cannot be armed');
+  { const g = M.s; M.s = {...g, loanMask: 2}; ok(!S.playable('borrow') && S.playable('swap'), 'Banners waits while a loan runs; Treaty does not');
+    M.s = {...g, lastMove: {mover: S.activeSeat()}}; ok(!S.playable('borrow') && !S.playable('swap') && S.playable('watch'), 'control cards wait after a second ply in a row'); M.s = g; }
   S.select(36); eq(M.selected, -1, 'blocked pawn is not movable');
   ok(S.arm(0) && M.held === 0, 'arm boots'); S.select(36); eq(M.selected, 36, 'boots makes the pawn movable');
   eq(S.targets().cardOnly.sort(), [35, 37], 'card-only targets');

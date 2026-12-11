@@ -70,11 +70,12 @@ Stages 1-3 and 4-6 can count as two milestones (M3a, M3b) for the token review a
   - Playing `swap` sets `loanMask = 0`. The treaty replaces the loan.
   - `borrow` has no legal moves while `loanMask !== 0`, so it shows as unplayable in the hand, with the reason "A loan is already running."
 - **Invariant (engine test, random games plus forced sequences):** no seat moves more than 2 plies in a row. Borrowed Banners alone still gives W W B B. That is the card's identity, and the card text stays.
+- **Amendment (user, 2026-12-11, stage 1):** the invariant test showed that D5 alone is not enough. A seat that just made the second borrowed ply of a loan could, on its next own ply, play Banners (or Treaty) and move 3 plies in a row. So **Banners and Treaty also can't be played by a seat that made the previous ply too.** Engine `locked(s, card)` returns `'loan'` or `'twice'`. The hand shows the card as "Waiting", with "A loan is already running." or "You also made the last move, so this card must wait a turn." Treaty during a loan still works on the other seat's borrowed ply.
 
 ### 3.3 Trial by Combat and check (D6)
 - New pure function `duelOpens(s, i, j, card)` in `game.js`: `contested(...)` and the defended outcome leaves the mover's king safe. `legal()` drops the `|| safe('defended')` gate. A capture is legal when the won outcome is safe. A duel opens only when `duelOpens` is true; otherwise the capture resolves at once as a win.
 - `session.js attempt()` and `server/src/match.js` call `duelOpens` instead of `contested`.
-- **Card text:** "How to win: checkmate. Captures between non-kings open a secret-choice duel, unless losing it would expose your king."
+- **Card text:** "How to win: checkmate. Captures between non-kings open a secret-choice duel, unless losing it would expose your king." Shipped shorter in stage 1 (117 characters overflowed the hand's compact spread; the longest text that fits is about 92): "How to win: checkmate. Non-king captures open a secret duel unless losing would expose your king."
 - **Tests:**
   - A non-king can now capture the checking piece with no duel.
   - A pinned piece can capture along the pin with no duel.
@@ -88,7 +89,7 @@ Stages 1-3 and 4-6 can count as two milestones (M3a, M3b) for the token review a
   2. Crown Run for the previous mover, unchanged.
   3. Mate or stalemate.
 - If the defender's ply checks the king, mates it, or the king had to leave, there is no win.
-- **Card text:** "How to win: start your turn with your king on one of the four center squares, not in check, or checkmate."
+- **Card text:** "How to win: start your turn with your king on one of the four center squares, not in check, or checkmate." Shipped shorter in stage 1 for the same reason: "How to win: start your turn with your king on a center square, not in check, or checkmate."
 - **Online:** a throne win is decided in the same `ending()` call as today (after the defender's move), so the chunked end check is unchanged.
 - **Tests:**
   - The ply-11 line from Playtest 2 game B no longer wins on landing.

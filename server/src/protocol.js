@@ -8,7 +8,8 @@ export const P = 1;
 export const ERR = Object.freeze({
   bad_request: 'bad_request', protocol: 'protocol', bad_settings: 'bad_settings', bad_code: 'bad_code',
   not_found: 'not_found', rate_limited: 'rate_limited', bad_token: 'bad_token',
-  not_your_turn: 'not_your_turn', illegal: 'illegal', stale: 'stale', bad_deck: 'bad_deck', server: 'server'
+  not_your_turn: 'not_your_turn', illegal: 'illegal', stale: 'stale', bad_deck: 'bad_deck', server: 'server',
+  outdated: 'outdated'
 });
 
 export const CLOSE = Object.freeze({
@@ -56,6 +57,8 @@ const field = {
   card: x => (x === undefined || x === null ? [true, null] : [isCard(x), x]),
   promo: x => (x === undefined || x === null ? [true, null] : [PROMOS.includes(x), x]),
   token: x => [typeof x === 'string' && TOKEN_RE.test(x), x],
+  // Engine hash (chaos-engine design 3.5); optional in the schema, the room answers `outdated` unless it matches.
+  engine: x => (x === undefined ? [true, undefined] : [typeof x === 'string' && /^[0-9a-f]{8}$/.test(x), x]),
   deck: x => [Array.isArray(x) && x.length <= MAX_DECK && x.every(isCard), Array.isArray(x) ? x.slice() : x]
 };
 
@@ -68,7 +71,7 @@ const debugField = {
 
 // Client -> server schema: t -> {field name: reader}.
 const SCHEMA = {
-  hello: {token: field.token},
+  hello: {token: field.token, engine: field.engine},
   ready: {deck: field.deck},
   move: {v: field.v, from: field.square, to: field.square, card: field.card, promo: field.promo},
   duel: {v: field.v, pick: field.pick},

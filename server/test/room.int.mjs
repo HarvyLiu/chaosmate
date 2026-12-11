@@ -13,7 +13,7 @@ import {randomBytes} from 'node:crypto';
 import net from 'node:net';
 import http from 'node:http';
 import assert from 'node:assert/strict';
-import {makeDecks, cards} from '../src/gen/engine.js';
+import {makeDecks, cards, ENGINE_HASH} from '../src/gen/engine.js';
 import {CHUNK} from '../src/match.js';
 import {validDeck} from '../src/protocol.js';
 import {ALPHABET, CODE_COPY} from '../src/codes.js';
@@ -119,7 +119,7 @@ const tokProto = token => ({'Sec-WebSocket-Protocol': 'cm1, tok.' + token});
 // ---- socket client ----
 // Like app/core/online.js, a client with a token offers subprotocols ['cm1', 'tok.<token>'].
 class Client {
-  constructor(code, {token = null, ip = '127.0.0.1', origin = 'null', ping = true, p = 1,
+  constructor(code, {token = null, ip = '127.0.0.1', origin = 'null', ping = true, p = 1, engine = ENGINE_HASH,
     protocols = token ? ['cm1', 'tok.' + token] : undefined} = {}) {
     this.code = code; this.token = token; this.queue = []; this.all = []; this.waiters = [];
     this.closed = new Promise(r => { this.onClosed = r; });
@@ -138,7 +138,7 @@ class Client {
       this.closeInfo = {code: e.code, reason: e.reason}; clearInterval(this.pinger); this.onClosed(this.closeInfo); this.wake(); };
     this.opened = new Promise(resolve => {
       this.ws.onopen = () => {
-        if (token) this.send({t: 'hello', token});
+        if (token) this.send(engine ? {t: 'hello', token, engine} : {t: 'hello', token});
         if (ping) this.pinger = setInterval(() => { try { this.ws.send('ping'); } catch {} }, 1000);
         resolve(true);
       };
@@ -220,7 +220,7 @@ async function move(mover, other, v, from, to, card = null) {
 
 // Card ids may appear only in these fields of a message to a seat (draw ids only for its own draws).
 const ALLOWED = [/^view\.hand\.\d+$/, /^events\.\d+\.name$/, /^view\.phase$/, /^view\.worlds\.\d+$/, /^view\.s\.mode$/,
-  /^view\.lastMove\.(card|world)$/, /^events\.\d+\.detail\.(card|id)$/];
+  /^view\.lastMove\.(card|world)$/, /^events\.\d+\.detail\.(card|id)$/, /^view\.used\.(White|Black)\.\d+$/];
 function audit(msg, seat) {
   const walk = (x, path) => {
     if (typeof x === 'string' && Object.hasOwn(cards, x)) assert.ok(ALLOWED.some(re => re.test(path)), `card id ${x} at ${path}`);
@@ -306,6 +306,16 @@ it('create, join (good, full), hello, bad token, first frame must be hello', asy
   await rude.opened;
   rude.send({t: 'resign'});
   await rude.closedWith(4003);
+  // Engine skew (chaos-engine design 3.5): another or no engine hash gets `outdated` and close 4001 before
+  // the hello is processed, so the seat's own socket is untouched.
+  for (const engine of ['00000000', null]) {
+    const stale = connect(c.code, {token: c.token, ip: c.ip, engine});
+    const e = await stale.t('error');
+    assert.equal(e.code, 'outdated'); assert.equal(e.message, 'A new version is out. Reload to play.');
+    await stale.closedWith(4001);
+  }
+  await sleep(200);
+  assert.equal(A.closeInfo, null, 'the seated socket stays open');
 });
 
 it('joined seat freed when no hello arrives in 30 s', async () => {
@@ -388,7 +398,7 @@ it('seeded game: start, redaction, rejections each followed by welcome, mate', a
   await A.rejected('bad_request');
   A.send({t: 'castle'});
   await A.rejected('bad_request');
-  A.send({t: 'hello', token: r.tokA});
+  A.send({t: 'hello', token: r.tokA, engine: ENGINE_HASH});
   await A.rejected('bad_request');
   A.send({t: 'ready', deck});
   await A.rejected('bad_request');

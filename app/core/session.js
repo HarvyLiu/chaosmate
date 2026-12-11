@@ -12,12 +12,11 @@
 (function () {
   const SEATS = ['White', 'Black'];
   const MATERIAL = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0};
-  const STAMINA = {p: 2, n: 3, b: 3, r: 4, q: 5};
   const emit = (name, detail) => CM.bus.emit(name, detail);
   const newGame = start; // engine start(); local names below avoid the engine's globals.
   const blank = () => ({
     s: null, hands: {White: [], Black: []}, decks: {White: [], Black: []},
-    clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, phase: 'idle',
+    clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, used: {White: [], Black: []}, phase: 'idle',
     selected: -1, held: -1, result: '', lastMove: null, fresh: {White: false, Black: false},
     fight: null, promotion: null, format: null, preset: null
   });
@@ -33,7 +32,8 @@
 
   const activeSeat = () => M.s ? controller(M.s, M.s.turn) : null;
   const armyOf = seat => M.s ? SEATS.find(army => controller(M.s, army) === seat) : null;
-  const playable = id => !!cards[id] && (cards[id][0] !== 5 || (!!M.s && !!M.s.awake && !M.s.mode));
+  // Chaos cards need an awake table and no world in force; Banners and Treaty follow engine locked().
+  const playable = id => !!cards[id] && (cards[id][0] !== 5 || (!!M.s && !!M.s.awake && !M.s.mode)) && !(M.s && locked(M.s, id));
   const armed = () => M.s && M.held >= 0 ? M.hands[activeSeat()][M.held] : undefined;
   const material = (pos, army) => pos.b.reduce((sum, p) => sum + (side(p) === army ? MATERIAL[p.toLowerCase()] : 0), 0);
   const running = () => M.phase === 'play' || M.phase === 'promote';
@@ -152,13 +152,13 @@
     return true;
   }
 
-  // A move either opens a duel (Trial by Combat) or commits. The clock stops here.
+  // A move either opens a duel (Trial by Combat, only when engine duelOpens: D6) or commits. The clock stops here.
   function attempt(from, to, promo) {
     if (link) return onlineAttempt(from, to, promo);
     if (pause()) return;
     M.promotion = null;
     const card = armed();
-    if (contested({...M.s, mode: M.s.mode || (card === 'duel' ? 'duel' : null)}, from, to)) {
+    if (duelOpens(M.s, from, to, card)) {
       const army = M.s.turn, attacker = activeSeat();
       M.phase = 'duel';
       M.fight = {
@@ -177,8 +177,8 @@
     return {stage, seat: f.chooser, attacker: f.attacker, defender: f.defender, army: f.army,
       from: f.from, to: f.to, h: f.h.slice(), round: f.round, last: f.last && f.last.slice(), ...extra};
   }
-  // Guard beats Strike, Feint beats Guard, Strike beats Feint.
-  // A tie drains both; the defender holds a double knockout.
+  // Round rules live in the engine (duelRound): Guard beats Strike, Feint beats Guard, Strike beats Feint;
+  // a tie drains both and the defender holds a double knockout.
   function duelChoose(n, seat) {
     if (link) return onlineDuel(n, seat);
     if (M.phase !== 'duel' || ![0, 1, 2].includes(n) || !M.fight || seat !== M.fight.chooser) return false;
@@ -189,12 +189,10 @@
       emit('duel', duelDetail('sealed'));
       return true;
     }
-    const [a, b] = f.choices;
-    if (a === b || b === (a + 1) % 3) f.h[0]--;
-    if (a === b || a === (b + 1) % 3) f.h[1]--;
-    f.choices = []; f.last = [a, b];
-    if (Math.min(...f.h) <= 0) {
-      const outcome = f.h[0] <= 0 ? 'defended' : 'capture won';
+    const [a, b] = f.choices, round = duelRound(f, a, b);
+    f.h = round.h; f.choices = []; f.last = [a, b];
+    if (round.outcome) {
+      const outcome = round.outcome;
       const detail = duelDetail('done', {outcome, seat: null});
       M.fight = null;
       const g = generation;
@@ -217,7 +215,8 @@
     M.s = s;
     const gain = Math.max(0, before - material(s, lostArmy));
     M.scores[scorer] += gain;
-    if (card) M.hands[seat].splice(M.held, 1);
+    if (card) { M.hands[seat].splice(M.held, 1); M.used[seat].push(card); }
+    applyEffects(M, seat, s.lastMove.effects, random);
     M.clocks[seat] += formats[M.format][1] * 1000 + s.lastMove.clockBonusMs;
     const wasAwake = !!s.awake, dealt = M.decks[seat].length > 0;
     const rollText = draw(s, M.decks[seat], M.hands[seat], random);
@@ -313,6 +312,7 @@
       s: v.s || null, hands, decks: {White: nulls(count(v.deckCount, 'White')), Black: nulls(count(v.deckCount, 'Black'))},
       clocks: {White: num(v.clocks, 'White'), Black: num(v.clocks, 'Black')},
       scores: {White: num(v.scores, 'White'), Black: num(v.scores, 'Black')},
+      used: {White: Array.isArray(v.used && v.used.White) ? v.used.White.slice() : [], Black: Array.isArray(v.used && v.used.Black) ? v.used.Black.slice() : []},
       phase: phaseOf(v), selected: -1, held: -1, result: v.result || '', lastMove: v.lastMove || null, fresh,
       fight: v.fight ? {...v.fight, choices: []} : null, promotion: null, format: v.format || null, preset: v.preset || null
     };

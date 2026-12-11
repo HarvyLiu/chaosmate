@@ -173,6 +173,27 @@ async function wideRun() {
     await page.key('Escape');
     await page.waitFor('!document.getElementById("dialog").open', 2000);
     ok(await page.eval('document.activeElement === document.querySelectorAll(".hand__slot")[3]'), 'inspect returns focus to the card');
+    // Control-card lock (chaos-engine 3.2): Banners waits while a loan runs; its seal reads Waiting, not Dormant.
+    const lock = await page.eval(async () => {
+      const M = CM.match, seat = CM.session.activeSeat();
+      M.hands[seat] = [...M.hands[seat], 'borrow']; M.s = {...M.s, loanMask: 2}; CM.bus.emit('select', {}); // bit 1: a loan runs, this ply keeps its seat
+      await new Promise(r => setTimeout(r, 400));
+      const slot = [...document.querySelectorAll('.hand__slot')].pop();
+      return {id: slot.querySelector('[data-card]') && slot.querySelector('[data-card]').dataset.card, locked: slot.classList.contains('is-locked'),
+        seal: slot.querySelector('.hand__seal').textContent, label: slot.getAttribute('aria-label')};
+    });
+    ok(lock.locked && lock.seal === 'Waiting' && /, waiting$/.test(lock.label), 'Banners during a loan: locked, seal Waiting ' + JSON.stringify(lock));
+    await page.eval(() => [...document.querySelectorAll('.hand__slot')].pop().click());
+    await page.waitFor('document.getElementById("dialog").open', 2000);
+    ok(await page.eval('document.getElementById("dialog").textContent.includes("A loan is already running.")'), 'inspect gives the loan reason');
+    await page.key('Escape');
+    await page.waitFor('!document.getElementById("dialog").open', 2000);
+    await page.eval(async () => {
+      const M = CM.match, seat = CM.session.activeSeat();
+      M.hands[seat] = M.hands[seat].slice(0, -1); M.s = {...M.s, loanMask: 0}; CM.bus.emit('select', {});
+      await new Promise(r => setTimeout(r, 400));
+      document.querySelectorAll('.hand__slot')[3].focus();
+    });
     await page.mouse(5, 5, 'move');
     await page.key('ArrowLeft'); await page.key('ArrowLeft');
     await page.key('Enter');

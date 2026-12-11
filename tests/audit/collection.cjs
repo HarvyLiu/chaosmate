@@ -110,13 +110,13 @@ async function desktop() {
     ok(await page.eval('document.querySelector(".cl-tile[data-id=boots] .cl-tile__cap").textContent') === 'Copy limit', 'copy limit reason in caption');
     ok(/Copy limit/.test(await page.eval('document.getElementById("toast").textContent')), 'copy limit reason in toast');
     ok(await page.eval(deckLen('White')) === 2, 'blocked add changes nothing');
-    for (const id of ['watch', 'watch', 'retreat']) { await clickTile(page, id); await page.wait(80); }
+    for (const id of ['watch', 'watch', 'tiptoe']) { await clickTile(page, id); await page.wait(80); }
     ok(await page.eval('document.querySelector("[data-quota=\'0\'] .cl-quota__num").textContent') === '5/5', 'Normal quota 5/5');
     await clickTile(page, 'relay'); await page.wait(60);
     ok(await page.eval('document.querySelector(".cl-tile[data-id=relay] .cl-tile__cap").textContent') === 'Normal limit', 'Normal limit reason shown');
     await clickTile(page, 'leap'); await page.wait(380);
     ok(await page.eval(deckLen('White')) === 6, 'rare added after normal quota');
-    ok(await page.eval('[...document.querySelectorAll(".cl-row-slot")].map(r => r.dataset.id).join()') === 'retreat,watch,boots,leap', 'rows sorted by rarity then name');
+    ok(await page.eval('[...document.querySelectorAll(".cl-row-slot")].map(r => r.dataset.id).join()') === 'watch,boots,tiptoe,leap', 'rows sorted by rarity then name');
     // Keyboard add: Enter on a focused tile.
     await page.eval('document.querySelector(".cl-tile[data-id=feint] .cl-tile__hit").focus()');
     await page.key('Enter'); await page.wait(380);
@@ -137,7 +137,7 @@ async function desktop() {
     // Filters and search.
     await page.click('[data-filter="1"]'); await page.wait(50);
     const rare = await page.eval(visibleTiles);
-    ok(rare.length === 5 && await page.eval(ids => ids.every(id => cards[id][0] === 1), rare), 'Rare chip narrows the grid: ' + rare.length);
+    ok(rare.length === 6 && await page.eval(ids => ids.every(id => cards[id][0] === 1), rare), 'Rare chip narrows the grid: ' + rare.length);
     await page.click('[data-filter="-1"]');
     await page.eval('document.querySelector("[data-search]").focus()');
     for (const ch of 'boots') await page.key(ch);
@@ -166,7 +166,7 @@ async function desktop() {
       return {n: outs.length, ranksOk: outs.every(t => cards[t.dataset.id][0] >= 3), below: outs.every(t => t.getBoundingClientRect().top > top), shown: !heading.hidden,
         summary: document.querySelector('.cl-summary__text').textContent, off: document.querySelectorAll('.cl-quota__item.is-off').length};
     });
-    ok(out.n === 11 && out.ranksOk && out.below && out.shown, 'Quiet Table: 11 cards in the "Not allowed" group ' + JSON.stringify(out));
+    ok(out.n === 12 && out.ranksOk && out.below && out.shown, 'Quiet Table: 12 cards in the "Not allowed" group ' + JSON.stringify(out));
     ok(out.summary === 'Blitz \u00b7 Quiet Table \u00b7 10-card decks' && out.off === 3, 'summary and quotas follow settings');
     await page.eval('document.querySelector("[data-group=out]").scrollIntoView({block: "start"})'); await page.wait(100);
     await page.screenshot(path.join(SHOTS, 'collection-quiet-1440x900.png'));

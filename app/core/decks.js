@@ -1,6 +1,8 @@
 'use strict';
 // CM.decks: deck rules and storage, ported from v2 binder.js/ui.js.
 // Storage: localStorage.cmDecks = {"preset|format|worlds|seat": [ids]} (same keys as v2).
+// A saved draft that breaks today's rules (a rarity change, a narrower preset) keeps its longest valid
+// prefix and is stored back; only a missing or non-list draft falls back to the starter deck.
 (function () {
   const LIMITS = {Bullet: [3, 2, 2, 1, 1, 1], Blitz: [5, 4, 3, 2, 1, 2], Rapid: [7, 5, 4, 3, 2, 2]};
   const SEATS = ['White', 'Black'];
@@ -62,10 +64,23 @@
     throw new Error(`Insufficient legal cards for ${cfg().preset} / ${cfg().format}`);
   }
   function check(seat) { if (!SEATS.includes(seat)) throw new Error('Unknown seat ' + seat); }
+  // Longest prefix of `list` that is a valid draft under the current settings.
+  function trim(list) {
+    const prefix = [];
+    for (const id of list.slice(0, size())) {
+      if (typeof id !== 'string' || reason(prefix, id)) break;
+      prefix.push(id);
+    }
+    return prefix;
+  }
   function get(seat) {
     check(seat);
-    const draft = saved[key(seat)];
-    return valid(draft) ? draft.slice() : starter();
+    const k = key(seat), draft = saved[k];
+    if (!Array.isArray(draft)) return starter();
+    if (valid(draft)) return draft.slice();
+    saved[k] = trim(draft);
+    store();
+    return saved[k].slice();
   }
   function commit(seat, list) {
     saved[key(seat)] = list;
@@ -93,5 +108,5 @@
   }
   const ready = seat => get(seat).length === size();
   reload();
-  CM.decks = {pool, size, cap, quotas, reason, valid, starter, get, add, remove, reset, ready, key, reload};
+  CM.decks = {pool, size, cap, quotas, reason, valid, trim, starter, get, add, remove, reset, ready, key, reload};
 })();

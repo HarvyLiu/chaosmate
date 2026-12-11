@@ -23,6 +23,7 @@
     stale: 'The board changed first. Try again.',
     bad_deck: 'Your deck does not fit these rules. Edit it and try Ready again.',
     server: 'Cannot reach the server. Check your connection and try again.',
+    outdated: 'A new version is out. Reload to play.',
     replaced: 'This seat was opened in another tab or window.',
     expired: 'The room expired. Create a new one.',
     abandoned: 'Your friend left, so the match ended.',

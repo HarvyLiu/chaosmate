@@ -5,10 +5,10 @@
 //   clockLeft(m, seat, now)  ms left for `seat` as of `now` (the running seat is charged up to now)
 //   startsIn(m, now)         ms until the running clock starts counting (settle allowance), 0..480
 //   view(room, seat, now)    redacted view for `seat`, or null when the room has no match yet:
-//     {s, hand, handCount, deckCount, fresh, clocks, running, scores, result, lastMove, format,
+//     {s, hand, handCount, deckCount, used, fresh, clocks, running, scores, result, lastMove, format,
 //      preset, worlds, phase, fight}
 //     - s: engine state as is (public); hand: only `seat`'s ids; the opponent's hand and both deck
-//       orders never appear; fight: session.js fields without `choices`, plus `sealed`.
+//       orders never appear; used: both seats' spent cards (public, design 3.5); fight: session.js fields without `choices`, plus `sealed`.
 //   redact(events, seat)     events for `seat`: move/world/duel/over/start unchanged (copied),
 //                            draw unchanged for its owner and with id: null for the other seat;
 //                            every other name (arm, select, promote, reveal, clock, handoff) dropped.
@@ -43,6 +43,7 @@ export function view(room, seat, now) {
     hand: m.hands[seat].slice(),
     handCount: {White: m.hands.White.length, Black: m.hands.Black.length},
     deckCount: {White: m.decks.White.length, Black: m.decks.Black.length},
+    used: copy(m.used || {White: [], Black: []}),
     fresh: !!m.fresh[seat],
     clocks: {White: clockLeft(m, 'White', now), Black: clockLeft(m, 'Black', now)},
     running: m.running || null,

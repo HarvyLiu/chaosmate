@@ -20,13 +20,15 @@ import * as M from './match.js';
 import {parseFrame, takeFrame, CLOSE, protocolHeaders} from './protocol.js';
 import {hashToken} from './codes.js';
 import {isLoopback} from './gate.js';
+import {ENGINE_HASH} from './gen/engine.js';
 
 const STALE_MS = 45000; // liveness: last auto-response (or frame) older than this closes the socket
 const OPEN = 1;
 const MESSAGES = {
   bad_request: 'That is not possible right now.',
   bad_token: 'That seat token is not valid.',
-  not_found: 'That room is not open.'
+  not_found: 'That room is not open.',
+  outdated: 'A new version is out. Reload to play.'
 };
 
 const attOf = ws => { try { return ws.deserializeAttachment() || {}; } catch { return {}; } };
@@ -196,6 +198,14 @@ export class Room extends DurableObject {
       if (!f.ok && f.close) { kind = 'too_big'; this.close(ws, f.close, 'too_big'); await this.lost(ws); return; }
       if (!att.hash) { // the first frame must be a good hello
         kind = 'hello';
+        // Engine skew (design 3.5): a client whose rules differ from ours never joins the match.
+        if (f.ok && f.msg.t === 'hello' && f.msg.engine !== ENGINE_HASH) {
+          kind = 'outdated';
+          this.error(ws, 'outdated', null, now);
+          this.close(ws, CLOSE.protocol, 'outdated');
+          await this.lost(ws);
+          return;
+        }
         if (f.ok && f.msg.t === 'hello') return await this.hello(ws, att, f.msg.token, now);
         this.error(ws, 'bad_request', null, now);
         this.close(ws, CLOSE.hello, 'hello');

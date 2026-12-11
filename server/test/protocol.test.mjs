@@ -16,7 +16,7 @@ const okMove = {t: 'move', v: 3, from: 52, to: 36, card: null, promo: null};
 test('constants: p, error codes, close codes (design section 2)', () => {
   assert.equal(P, 1);
   assert.deepEqual(Object.keys(ERR).sort(), ['bad_request', 'protocol', 'bad_settings', 'bad_code', 'not_found',
-    'rate_limited', 'bad_token', 'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server'].sort());
+    'rate_limited', 'bad_token', 'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server', 'outdated'].sort());
   for (const [k, v] of Object.entries(ERR)) assert.equal(k, v);
   assert.deepEqual({...CLOSE}, {replaced: 4000, protocol: 4001, hello: 4003, gone: 4004, rate_limited: 4008, too_big: 1009});
   assert.equal(MAX_FRAME_BYTES, 4096);
@@ -32,6 +32,8 @@ test('formats and presets match app/core/settings.js', () => {
 
 test('parseFrame: each message type, unknown fields dropped', () => {
   assert.deepEqual(frame({t: 'hello', token: TOKEN, extra: 1}), {ok: true, msg: {t: 'hello', token: TOKEN}});
+  assert.deepEqual(frame({t: 'hello', token: TOKEN, engine: '0a1b2c3d'}), {ok: true, msg: {t: 'hello', token: TOKEN, engine: '0a1b2c3d'}});
+  for (const engine of [null, 7, 'ABCDEF12', '0a1b2c3', '0a1b2c3d4']) assert.equal(frame({t: 'hello', token: TOKEN, engine}).ok, false, String(engine));
   assert.deepEqual(frame({t: 'ready', deck: ['boots', 'duel'], seat: 'White'}), {ok: true, msg: {t: 'ready', deck: ['boots', 'duel']}});
   assert.deepEqual(frame({...okMove, x: 1}), {ok: true, msg: okMove});
   assert.deepEqual(frame({t: 'move', v: 0, from: 0, to: 63, card: 'swap', promo: 'n'}),

@@ -25,7 +25,9 @@
   // Why a card in hand cannot be played right now ('' when it can).
   function lockReason(id) {
     if (!cards[id] || CM.session.playable(id)) return '';
-    const s = CM.match.s;
+    const s = CM.match.s, why = s ? locked(s, id) : '';
+    if (why === 'loan') return 'A loan is already running.';
+    if (why === 'twice') return 'You also made the last move, so this card must wait a turn.';
     if (cards[id][0] === 5 && s && s.awake && s.mode) return 'A world rule is already in force, so this Chaos card cannot be played.';
     return 'Dormant. Chaos cards wake for both hands when a drawn Chaos card rolls a 6.';
   }
@@ -280,10 +282,13 @@
         if (hidden) return;
         const [rank, name] = cards[it.id];
         const locked = !!lockReason(it.id), armed = live && i === M.held;
+        // Chaos cards sleep until the die wakes them; Banners and Treaty only wait a turn (engine locked()).
+        const seal = rank === 5 ? 'dormant' : 'waiting';
+        it.anim.lastChild.textContent = seal === 'dormant' ? 'Dormant' : 'Waiting';
         it.slot.classList.toggle('is-locked', locked);
         it.slot.classList.toggle('is-armed', armed);
         it.slot.setAttribute('aria-pressed', String(armed));
-        it.slot.setAttribute('aria-label', `${name}, ${ranks[rank]}${locked ? ', dormant' : armed ? ', armed' : ''}`);
+        it.slot.setAttribute('aria-label', `${name}, ${ranks[rank]}${locked ? ', ' + seal : armed ? ', armed' : ''}`);
       });
       if (!live) setHover(-1);
       root.setAttribute('aria-label', items.length ? `Your hand, ${items.length} card${items.length === 1 ? '' : 's'}` : 'Your hand');

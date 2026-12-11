@@ -18,11 +18,34 @@ window.CM = window.CM || {};
   const SEATS = ['White', 'Black'];
   const STATUS = {400: 'bad_request', 404: 'not_found', 426: 'protocol', 429: 'rate_limited'};
   const CODES = ['bad_request', 'protocol', 'bad_settings', 'bad_code', 'not_found', 'rate_limited', 'bad_token',
-    'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server'];
+    'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server', 'outdated'];
   const st = {state: 'closed', code: null, seat: null, lobby: null, error: null, reason: null};
   let sock = null, token = null, server = null, retry = 0, retryTimer = null, pingTimer = null, pongTimer = null;
   let pingAt = 0, rtt = null, own = null, roomSettings = null, pendingDeck = null, welcomed = false;
   let seatAtOver = null;
+  // Engine version (chaos-engine design 3.5): FNV-1a 32 over the game.js and decks.js this page loaded, \r
+  // removed, the same as server/scripts/gen-engine.mjs engineHash(). Sent in `hello`; a server with other
+  // rules answers `error outdated`. undefined while loading, null when the files cannot be read.
+  let engine;
+  function engineHash(gameText, decksText) {
+    const text = gameText.replace(/\r/g, '') + '\0' + decksText.replace(/\r/g, '');
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(16).padStart(8, '0');
+  }
+  const scriptUrl = tail => { const el = [...document.scripts].find(s => s.src && new URL(s.src).pathname.endsWith(tail)); return el ? el.src : null; };
+  const engineReady = (async () => {
+    try {
+      const urls = [scriptUrl('/game.js'), scriptUrl('/app/core/decks.js')];
+      if (urls.some(u => !u)) return (engine = null);
+      const [g, d] = await Promise.all(urls.map(u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })));
+      return (engine = engineHash(g, d));
+    } catch { return (engine = null); }
+  })();
+  function hello(ws) {
+    const go = () => { if (ws === sock) send(engine ? {t: 'hello', token, engine} : {t: 'hello', token}); };
+    if (engine === undefined) engineReady.then(go); else go();
+  }
 
   const emitNet = () => CM.bus.emit('net', {state: st.state, code: st.code, seat: st.seat, lobby: st.lobby,
     error: st.error, reason: st.reason});
@@ -149,7 +172,7 @@ window.CM = window.CM || {};
     sock = ws;
     ws.onopen = () => {
       if (ws !== sock) return;
-      send({t: 'hello', token});
+      hello(ws);
       pingTimer = setInterval(ping, PING_MS);
     };
     ws.onmessage = e => { if (ws === sock) message(e.data); };
@@ -246,6 +269,8 @@ window.CM = window.CM || {};
       const error = failure(msg.code, msg.message);
       if (error.code === 'bad_token') return end(null, error);
       if (error.code === 'protocol') return end(null, error);
+      // Rules differ from the server's: stop, but keep the stored room so the reloaded page can return to it.
+      if (error.code === 'outdated') return end(null, error, {keep: true});
       set({error});
     } else if (msg.t === 'closed') {
       end(typeof msg.reason === 'string' ? msg.reason : null, null);
@@ -286,5 +311,5 @@ window.CM = window.CM || {};
   })();
   addEventListener('online', () => { if (st.state === 'reconnecting') { retry = 0; open(); } });
 
-  CM.online = {create, join, ready, resume, leave, state, stored};
+  CM.online = {create, join, ready, resume, leave, state, stored, engineHash, engine: () => engine, engineReady: () => engineReady};
 })();

@@ -4,8 +4,9 @@
 // and join deadlines, expiry and the 4 h cap, rematch with colour swap, nextAlarm, purity, CPU.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import * as R from '../src/match.js';
-import {GAME_SRC, DECKS_SRC, cards, controller, ending, legal, side, makeDecks} from '../src/gen/engine.js';
+import {GAME_SRC, DECKS_SRC, ENGINE_HASH, cards, controller, ending, legal, side, makeDecks} from '../src/gen/engine.js';
 import {read, json, mulberry32, scripted, die, deckFor, startedRoom, errorsIn, msgsTo, eventsOf, drain, moveList,
   promoting, TOKENS, SETTINGS, T0} from './helpers/harness.mjs';
 
@@ -40,6 +41,20 @@ test('generated engine embeds game.js and decks.js verbatim, no eval', () => {
   const gen = read('server/src/gen/engine.js');
   assert.ok(gen.includes(read('game.js')) && gen.includes(read('app/core/decks.js')));
   assert.ok(!/\beval\s*\(|new\s+Function/.test(gen));
+});
+
+test('ENGINE_HASH: the generator, the current files and the client agree (design 3.5)', async () => {
+  const {engineHash} = await import('../scripts/gen-engine.mjs');
+  assert.match(ENGINE_HASH, /^[0-9a-f]{8}$/);
+  assert.equal(ENGINE_HASH, engineHash(read('game.js'), read('app/core/decks.js')));
+  assert.equal(engineHash('a\r\nb', 'c'), engineHash('a\nb', 'c'), 'CR is ignored (CRLF checkout vs LF on Vercel)');
+  assert.notEqual(engineHash(read('game.js') + ' ', read('app/core/decks.js')), ENGINE_HASH);
+  // app/core/online.js computes it in the page; load it with no scripts on the page and call its function.
+  const ctx = vm.createContext({window: {}, document: {scripts: []}, URL, localStorage: null, addEventListener() {}});
+  ctx.window.CM = ctx.CM = {bus: {emit() {}, on() {}}};
+  vm.runInContext('var CM = window.CM;' + read('app/core/online.js'), ctx);
+  assert.equal(ctx.window.CM.online.engineHash(read('game.js'), read('app/core/decks.js')), ENGINE_HASH);
+  assert.equal(await ctx.window.CM.online.engineReady(), null, 'no script tags: no hash, so hello carries none');
 });
 
 test('protocol version agrees with protocol.js', async () => {

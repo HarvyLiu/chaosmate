@@ -27,7 +27,7 @@ function pair({settings = SETTINGS, decks, rng, chunk = R.CHUNK}) {
 
 function compare(p, label, sessionEvents, roomEvents) {
   const S = p.sess.match, m = p.room.m;
-  for (const k of ['s', 'hands', 'decks', 'scores', 'result', 'lastMove']) {
+  for (const k of ['s', 'hands', 'decks', 'used', 'scores', 'result', 'lastMove']) {
     assert.deepStrictEqual(json(m[k]), json(S[k]), `${label}: ${k}`);
   }
   assert.equal(m.phase, S.phase, `${label}: phase`);
@@ -169,6 +169,22 @@ for (const [name, picks, outcome] of [
   });
 }
 
+test('Trial by Combat: capturing the checking piece opens no duel (D6)', () => {
+  const p = pair({decks: decks(), rng: () => scripted(SKIP)});
+  inject(p, st => {
+    st.s = {...start(), rights: '', mode: 'duel', b: Array(64).fill('')};
+    Object.assign(st.s.b, {0: 'k', 60: 'K', 36: 'r', 46: 'N', 9: 'p'});
+    st.hands = {White: [], Black: []};
+  });
+  const events = step(p, mv(46, 36));
+  assert.ok(!events.some(e => e.name === 'duel'), 'no duel');
+  assert.equal(p.room.m.s.b[36], 'N');
+  assert.equal(p.room.m.phase, 'play');
+  play(p, [mv(9, 17)]);
+  step(p, mv(36, 19)); // N takes nothing: a quiet move
+  assert.equal(p.room.m.phase, 'play');
+});
+
 test('Crown Run', () => {
   const p = pair({decks: decks(), rng: () => scripted(SKIP)});
   inject(p, st => {
@@ -185,6 +201,8 @@ test('Claim the Throne from the opening, Chaos die 6', () => {
     rng: () => scripted(SKIP, [die(6)])});
   play(p, [mv(52, 36), mv(6, 21), mv(60, 52, 'hill'), mv(21, 6), mv(52, 44), mv(6, 21), mv(44, 35)]);
   assert.equal(p.seen.awakened, 1);
+  assert.equal(p.room.m.result, '', 'D7: landing on the throne does not win yet');
+  play(p, [mv(21, 6)]);
   assert.equal(p.room.m.result, 'White seat wins (White army) \u00b7 Claim the Throne');
 });
 
@@ -249,5 +267,7 @@ test('seeded random games agree ply by ply', () => {
   }
   test.diagnostic?.(JSON.stringify(seen));
   console.log('fuzz coverage', JSON.stringify(seen));
-  assert.ok(seen.duel > 0 && seen.world > 0 && seen.awakened > 0 && seen.dormant > 0 && seen.pending > 0, JSON.stringify(seen));
+  // Pending end checks are not required here: since D6 (stage 1) random games rarely mate a defender who
+  // holds 2+ playable cards. The full-hand tests above assert a pending check and its parity.
+  assert.ok(seen.duel > 0 && seen.world > 0 && seen.awakened > 0 && seen.dormant > 0, JSON.stringify(seen));
 });

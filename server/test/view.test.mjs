@@ -12,7 +12,8 @@ const isCard = x => typeof x === 'string' && Object.hasOwn(cards, x);
 // Paths ('#' = any index) where a card id may legitimately appear for seat X.
 const PUBLIC_PATHS = new Set(['view.worlds.#', 'view.s.mode', 'view.lastMove.card', 'view.lastMove.world',
   'view.fight.card', 'view.phase', 'events.#.name', 'events.#.detail.card',
-  'events.#.detail.id']); // world ids; draw ids are checked per event below
+  'events.#.detail.id', 'view.used.White.#', 'view.used.Black.#']); // world ids; draw ids are checked per event below;
+  // used piles are public (chaos-engine design 3.5): both seats saw every card played
 
 function audit(msg, seat, room) {
   const other = seat === 'White' ? 'Black' : 'White';
@@ -72,8 +73,9 @@ test('view: fields, own hand, counts, sealed fight without choices, clocks as of
   room.m.phase = 'duel';
   const v = view(room, 'Black', T0 + 1260);
   assert.deepStrictEqual(Object.keys(v).sort(), ['clocks', 'deckCount', 'fight', 'format', 'fresh', 'hand', 'handCount',
-    'lastMove', 'phase', 'preset', 'result', 'running', 's', 'scores', 'worlds'].sort());
+    'lastMove', 'phase', 'preset', 'result', 'running', 's', 'scores', 'used', 'worlds'].sort());
   assert.deepStrictEqual(v.hand, ['swap']);
+  assert.deepStrictEqual(v.used, {White: [], Black: []}, 'used piles are public');
   assert.deepStrictEqual(v.handCount, {White: 2, Black: 1});
   assert.deepStrictEqual(v.deckCount, {White: 18, Black: 18});
   assert.equal(v.fight.sealed, true); assert.equal('choices' in v.fight, false);

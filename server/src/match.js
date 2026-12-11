@@ -83,8 +83,8 @@
 // whose last match ended by abandonment expires.
 // An intent that arrives after the running flag fell is answered only by the `update [over]`.
 
-import {cards, formats, enemy, start as newGame, legal, resolveMove, controller, contested, ending, draw,
-  side, makeDecks} from './gen/engine.js';
+import {cards, formats, enemy, start as newGame, legal, resolveMove, controller, ending, draw,
+  side, makeDecks, duelOpens, duelRound, STAMINA, applyEffects, locked} from './gen/engine.js';
 import {view, redact, lobby as lobbyOf, startsIn, clockLeft} from './view.js';
 
 export const P = 1;
@@ -102,7 +102,6 @@ const DEFER_MAX = 8; // intents kept per seat while an end check is pending; mor
 const chunkOf = c => c === Infinity ? c : Math.max(1, Math.floor(c)) || CHUNK;
 const MATE = /\u00b7 (checkmate|stalemate)$/;
 const MATERIAL = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0};
-const STAMINA = {p: 2, n: 3, b: 3, r: 4, q: 5};
 const MESSAGES = {
   bad_request: 'That is not possible right now.',
   not_your_turn: 'It is not your turn.',
@@ -115,7 +114,9 @@ const MESSAGES = {
 
 const clone = x => JSON.parse(JSON.stringify(x));
 const blankSeat = () => ({hash: null, creator: false, connected: false, ready: false, deck: null, graceUntil: null, helloBy: null});
-const playable = (id, s) => !!cards[id] && (cards[id][0] !== 5 || (!!s && !!s.awake && !s.mode));
+const playable = (id, s) => !!cards[id] && (cards[id][0] !== 5 || (!!s && !!s.awake && !s.mode)) && !(s && locked(s, id));
+// Public used-card pile per seat (design 3.5). Rooms stored before stage 1 have none.
+const usedOf = m => m.used || (m.used = {White: [], Black: []});
 const material = (pos, army) => pos.b.reduce((sum, p) => sum + (side(p) === army ? MATERIAL[p.toLowerCase()] : 0), 0);
 const activeSeat = m => controller(m.s, m.s.turn);
 
@@ -262,7 +263,7 @@ function startMatch(room, now, random) {
   const m = {
     s: newGame(), hands: {White: [], Black: []}, decks: {White: [], Black: []},
     clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, result: '', lastMove: null,
-    fresh: {White: false, Black: false}, fight: null, format, preset, phase: 'play', running: null, since: now
+    used: {White: [], Black: []}, fresh: {White: false, Black: false}, fight: null, format, preset, phase: 'play', running: null, since: now
   };
   for (const seat of SEATS) { // White shuffle, then Black shuffle: session.js begin() order
     m.decks[seat] = shuffled(room.seats[seat].deck, random);
@@ -452,8 +453,8 @@ function move(room, seat, msg, now, random, chunk) {
   const m = room.m, s = m.s;
   const {from, to} = msg, card = msg.card == null ? null : msg.card, promo = msg.promo == null ? null : msg.promo;
   room.v++;
-  // session.js attempt(): a contested capture opens a duel; the attacker's clock keeps running.
-  if (contested({...s, mode: s.mode || (card === 'duel' ? 'duel' : null)}, from, to)) {
+  // session.js attempt(): a capture opens a duel when duelOpens (D6); the attacker's clock keeps running.
+  if (duelOpens(s, from, to, card || undefined)) {
     const army = s.turn;
     m.phase = 'duel';
     m.fight = {
@@ -486,12 +487,10 @@ function pick(room, seat, msg, now, random, chunk) {
     m.running = f.chooser; m.since = now;
     return {room, out: updates(room, [{name: 'duel', detail: duelDetail(f, 'sealed')}], now)};
   }
-  const [a, b] = f.choices;
-  if (a === b || b === (a + 1) % 3) f.h[0]--;
-  if (a === b || a === (b + 1) % 3) f.h[1]--;
-  f.choices = []; f.last = [a, b];
-  if (Math.min(...f.h) <= 0) {
-    const outcome = f.h[0] <= 0 ? 'defended' : 'capture won';
+  const [a, b] = f.choices, round = duelRound(f, a, b);
+  f.h = round.h; f.choices = []; f.last = [a, b];
+  if (round.outcome) {
+    const outcome = round.outcome;
     const event = {name: 'duel', detail: duelDetail(f, 'done', {outcome, seat: null})};
     m.fight = null;
     return {room, out: commit(room, f.from, f.to, f.promo, f.card, outcome, now, random, [event], chunk)};
@@ -512,7 +511,8 @@ function commit(room, from, to, promo, card, outcome, now, random, lead = [], ch
   m.s = s;
   const gain = Math.max(0, before - material(s, lostArmy));
   m.scores[scorer] += gain;
-  if (card) m.hands[seat].splice(m.hands[seat].indexOf(card), 1);
+  if (card) { m.hands[seat].splice(m.hands[seat].indexOf(card), 1); usedOf(m)[seat].push(card); }
+  applyEffects(m, seat, s.lastMove.effects, random);
   m.clocks[seat] += formats[m.format][1] * 1000 + s.lastMove.clockBonusMs;
   const wasAwake = !!s.awake, dealt = m.decks[seat].length > 0;
   const rollText = draw(s, m.decks[seat], m.hands[seat], random);

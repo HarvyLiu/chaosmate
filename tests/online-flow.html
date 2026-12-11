@@ -242,6 +242,11 @@ async function online() {
     return new Response(JSON.stringify(r.body), {status: r.status, headers: {'content-type': 'application/json'}});
   };
   const O = CM.online;
+  // Engine hash (chaos-engine 3.5): known once the page's game.js and decks.js were read; null on file://.
+  await O.engineReady();
+  const hello = token => O.engine() ? {t: 'hello', token, engine: O.engine()} : {t: 'hello', token};
+  ok(O.engine() === null || /^[0-9a-f]{8}$/.test(O.engine()), 'engine hash is 8 hex digits or null');
+  eq(O.engineHash('a\r\nb', 'c'), O.engineHash('a\nb', 'c'), 'engine hash ignores CR');
   localStorage.removeItem('cm.online');
   CM.settings.set({format: 'Rapid', preset: 'Quiet Table'});
   const mine = CM.settings.values();
@@ -277,7 +282,7 @@ async function online() {
   eq(CM.decks.get('Black'), alt, 'Black draft saved under the room settings');
   ok(JSON.stringify(CM.decks.get('White')) !== JSON.stringify(CM.decks.get('Black')), 'the two seats hold different decks');
   ws.open();
-  eq(ws.sent[0], {t: 'hello', token: 'tok-black'}, 'hello first');
+  eq(ws.sent[0], hello('tok-black'), 'hello first');
   ws.deliver(welcome(0, null));
   eq([O.state().state, O.state().code, O.state().seat, last('net').state], ['lobby', 'KXRT', 'Black', 'lobby'], 'lobby after welcome');
   ok(O.ready(), 'ready');
@@ -300,7 +305,7 @@ async function online() {
   ok(await until(() => sockets.length > n, 2000), 'a new socket within the first backoff step');
   ws = sockets[sockets.length - 1];
   ws.open();
-  eq(ws.sent[0], {t: 'hello', token: 'tok-black'}, 'hello again');
+  eq(ws.sent[0], hello('tok-black'), 'hello again');
   from = events.length;
   ws.deliver(welcome(2, viewFor({s: resolveMove(start(), 52, 36), format: 'Bullet', worlds: ['hill'], running: 'Black'})));
   eq([O.state().state, names(from).filter(n => n !== 'net')], ['playing', ['start']], 'welcome rebuilds the match');
@@ -335,7 +340,7 @@ async function online() {
   eq(O.stored().code, 'KXRT', 'stored() sees a fresh entry');
   ok(O.resume(), 'resume');
   ws = sockets[sockets.length - 1]; ws.open();
-  eq([ws.sent[0], CM.settings.format], [{t: 'hello', token: 'tok-r'}, 'Bullet'], 'resume says hello with the stored token');
+  eq([ws.sent[0], CM.settings.format], [hello('tok-r'), 'Bullet'], 'resume says hello with the stored token');
   ws.drop(4004);
   eq([O.state().state, O.stored(), CM.settings.values()], ['closed', null, mine], 'room gone: closed, cleared, restored');
   // reload while a match is over: the welcome shows phase over, so the rematch uses the swapped seat
@@ -353,6 +358,14 @@ async function online() {
   eq([O.state().state, O.stored(), CM.settings.values()], ['closed', null, mine], 'closed after the reload case');
   localStorage.setItem('cm.online', JSON.stringify({server: 'ws://127.0.0.1:8787', code: 'KXRT', seat: 'Black', token: 'x', at: Date.now() - 5 * 3600 * 1000}));
   ok(O.stored() === null && !O.resume(), 'an entry older than 4 h is ignored');
+  // outdated: the server runs other rules; the page stops but keeps the room for after the reload
+  localStorage.setItem('cm.online', JSON.stringify({server: 'ws://127.0.0.1:8787', code: 'KXRT', seat: 'Black', token: 'tok-u', at: Date.now(), settings: room, own: mine}));
+  ok(O.resume(), 'resume before an outdated answer');
+  ws = sockets[sockets.length - 1]; ws.open();
+  ws.deliver({t: 'error', code: 'outdated', message: 'A new version is out. Reload to play.', v: 0});
+  eq([O.state().state, O.state().error && O.state().error.code, O.stored() && O.stored().code, CM.settings.values()], ['closed', 'outdated', 'KXRT', mine], 'outdated: closed, room kept for the reload, settings restored');
+  if (CM.screens && CM.screens.online) eq(CM.screens.online.copy('outdated'), 'A new version is out. Reload to play.', 'outdated copy');
+  localStorage.removeItem('cm.online');
   ok(errors.length === 0, 'no uncaught errors: ' + errors.join(' | '));
 }
 

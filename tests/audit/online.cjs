@@ -295,7 +295,9 @@ async function synced(p1, p2, tag) {
 }
 
 // ---- privacy: every received frame, parsed as JSON ----
-const PUBLIC = ['view.s.mode', 'view.s.lastMove.card', 'view.lastMove.card', 'view.lastMove.world', 'view.worlds[]', 'view.fight.card', 'events[].detail.card'];
+// view.used: both seats' spent cards, public since chaos-engine stage 1 (design 3.5).
+const PUBLIC = ['view.s.mode', 'view.s.lastMove.card', 'view.lastMove.card', 'view.lastMove.world', 'view.worlds[]', 'view.fight.card', 'events[].detail.card',
+  'view.used.White[]', 'view.used.Black[]'];
 const NOT_CARD = ['events[].name', 't', 'view.phase'];
 function walk(v, p, out) {
   if (typeof v === 'string') out.push([p, v]);
