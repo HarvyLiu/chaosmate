@@ -190,7 +190,11 @@
       caption.append(h('strong', null, `Chaos die: ${m.roll.die}`), result);
       block.append(die.wrap, caption);
       stage.append(block);
-      anim.push(start => tumble(die, caption, six, start + (m.dealt ? 360 : 0)));
+      anim.push(start => {
+        const at = start + (m.dealt ? 360 : 0);
+        tumble(die, caption, six, at);
+        if (CM.fx) later(() => CM.fx.cue(six ? 'wake' : 'roll'), at);
+      });
     }
     const go = button('btn btn--primary btn--large mo-curtain__go', `I'm ${d.to} — reveal`);
     // lead and info are display:contents on wide screens and become two columns on short landscape.
@@ -723,6 +727,31 @@
       {label, kind: 'danger', onClick: act}
     ]});
   }
+  // Sound row for both match menus (docs/review/fx-plan.md): Off / Low / Medium / High in a gliding group.
+  function soundRow() {
+    const row = h('div', 'mo-menu__sound');
+    if (!CM.sound) return row;
+    const label = h('span', 'mo-menu__sound-label', 'Sound');
+    label.id = 'mo-sound-label';
+    const group = h('div', 'segmented mo-menu__seg');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-labelledby', 'mo-sound-label');
+    const names = {off: 'Off', low: 'Low', medium: 'Medium', high: 'High'};
+    const paint = () => { for (const b of group.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.sound === CM.sound.level())); };
+    for (const lv of CM.sound.levels) {
+      const b = button('', names[lv], () => { CM.sound.set(lv); paint(); if (lv !== 'off') CM.sound.play('cast', 2); });
+      b.dataset.sound = lv;
+      group.append(b);
+    }
+    paint();
+    row.append(label, group);
+    requestAnimationFrame(() => {
+      if (!row.isConnected) return;
+      const off = CM.motion.glide(group);
+      if (dlg) dlg.closed.then(off);
+    });
+    return row;
+  }
   function pause() {
     const M = CM.match;
     const body = h('div', 'mo-menu');
@@ -746,7 +775,7 @@
     const quit = button('btn btn--quiet mo-menu__btn', 'Quit to title', () => {
       confirm('Quit to title?', 'This match ends without a result.', 'Quit', () => { CM.session.quit(); CM.shell.go('title'); });
     });
-    body.append(resign, quit);
+    body.append(resign, quit, soundRow());
     return openDialog({title: 'Menu', body, actions: [], dismissible: true, className: 'mo-menu-dialog'});
   }
   function onlineMenu() {
@@ -770,7 +799,7 @@
       if (!live) { leaveRoom(); return; }
       confirm('Leave this match?', 'Leaving counts as resignation, and you leave the room.', 'Leave match', leaveRoom);
     });
-    body.append(resign, leave);
+    body.append(resign, leave, soundRow());
     const rtt = CM.online.state().rtt;
     if (Number.isFinite(rtt)) body.append(h('p', 'mo-menu__rtt', `Connection ${Math.round(rtt)} ms`));
     return openDialog({title: 'Menu', body, actions: [], dismissible: true, className: 'mo-menu-dialog'});

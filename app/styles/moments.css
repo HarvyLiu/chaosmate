@@ -344,6 +344,9 @@
 .mo-menu__btn { width: 100%; }
 .mo-menu-dialog .cm-dialog__title, .mo-menu__note { text-align: center; }
 .mo-menu__btn--danger { color: #e05a4a; }
+.mo-menu__sound { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; padding-top: var(--space-1); }
+.mo-menu__sound-label { font-weight: 700; color: var(--cream-1); }
+.mo-menu__seg > button { min-height: var(--hit-min); padding: 0 var(--space-3); }
 /* Game over: a lighter felt veil so the final position stays readable (no grey cast). */
 .cm-dialog.mo-over-dialog::backdrop { background: rgba(11, 32, 25, .55); }
 .mo-confirm { color: var(--cream-1); }

@@ -129,7 +129,7 @@ Pandemonium rules:
 - **Shown:** a law strip beside the board lists the active laws, like the objective card in the right column. The exact layout is shown to the user in the stage.
 - **CPU:** the laws make every `legal()` dearer. Measure the worst case (all laws active, 18-card hand) against 10 ms before the stage ships.
 
-## 5. Stage 3 FX (direction approved; mockup first)
+## 5. Stage 3 FX (built 2026-12-11; plan and decisions in `docs/review/fx-plan.md`)
 - **`CM.fx`** (new `app/core/fx.js`) subscribes to bus events: `move`, `draw`, `world`, `duel`, `over`, plus `effect` for the stage 2 kinds. It plays a visual and a sound. It never changes game state. It never delays `settle()` beyond the budgets in `docs/status.md` (260/480 ms, 150 ms reduced).
 - **Scale by rarity:**
   - Normal: a short ring on the target square.

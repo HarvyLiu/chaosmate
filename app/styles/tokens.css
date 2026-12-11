@@ -85,6 +85,13 @@
   --dur-glide: 340ms;     /* a selection highlight travelling to a new choice */
   --dur-lift: 280ms;      /* a card rising on hover; it settles back in --dur-settle */
   --dur-settle: 240ms;
+  /* FX (app/core/fx.js, M3 stage 3) */
+  --fx-ring: 520ms;     /* a cast ring on the target square */
+  --fx-trail: 420ms;    /* Rare and up: trail and comet along the move */
+  --fx-pulse: 700ms;    /* Mythic and Legendary: rim glow and board wave */
+  --fx-world: 1100ms;   /* a world played or replaced */
+  --fx-burst: 460ms;    /* capture shards */
+  --fx-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   /* Motion: easings */
   --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
   --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);

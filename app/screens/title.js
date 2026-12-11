@@ -13,6 +13,9 @@
 
   const FS_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
     '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>';
+  // Speaker (docs/review/fx-plan.md): mutes or restores the last sound level; the level itself is set in the match menu.
+  const SND_ICON = on => '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4Z" fill="currentColor"/>' + (on ? '<path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>' : '<path d="m16 9.5 5 5M21 9.5l-5 5"/>') + '</svg>';
   const ORNAMENT = '<svg class="title__ornament" viewBox="0 0 240 16" aria-hidden="true" focusable="false">' +
     '<path d="M4 8 H100" stroke="#c8902a" stroke-width="1.5" stroke-linecap="round"/><path d="M140 8 H236" stroke="#c8902a" stroke-width="1.5" stroke-linecap="round"/>' +
     '<path d="M100 8 l6-3 v6z M140 8 l-6-3 v6z" fill="#c8902a"/>' +
@@ -67,6 +70,7 @@
         '</div>' +
       '</div>' +
       `<button type="button" class="btn btn--quiet btn--icon title__fs" data-fullscreen aria-label="Fullscreen" aria-pressed="false">${FS_ICON}</button>` +
+      (CM.sound ? `<button type="button" class="btn btn--quiet btn--icon title__snd" data-sound-toggle aria-label="Sound" aria-pressed="${CM.sound.on()}">${SND_ICON(CM.sound.on())}</button>` : '') +
       '<p class="title__version">Local playtest \u00b7 Solo coming</p>';
     return el;
   }
@@ -88,7 +92,7 @@
     el.querySelectorAll('.title-card__deal').forEach((d, i) => d.animate(
       [{opacity: 0, transform: 'translate(-60px, 70px) rotate(-14deg) scale(.9)'}, {opacity: 1, transform: 'none'}],
       {duration: 420, delay: 180 + i * 70, easing: ease, fill: 'backwards'}));
-    el.querySelectorAll('.title__fs, .title__version').forEach(n => n.animate(
+    el.querySelectorAll('.title__fs, .title__snd, .title__version').forEach(n => n.animate(
       [{opacity: 0}], {duration: 300, delay: 300, fill: 'backwards'}));
   }
 
@@ -161,6 +165,13 @@
       });
       on(nav, 'pointerleave', rest);
       on(window, 'resize', () => { markerShown = false; rest(); });
+
+      const snd = el.querySelector('[data-sound-toggle]');
+      if (snd) {
+        const show = () => { snd.setAttribute('aria-pressed', String(CM.sound.on())); snd.innerHTML = SND_ICON(CM.sound.on()); };
+        on(snd, 'click', () => CM.sound.toggle());
+        cleanup.push(CM.bus.on('sound', show));
+      }
 
       // Ambient loop (card bob) pause while the tab is hidden.
       const sync = () => el.classList.toggle('is-paused', document.hidden);

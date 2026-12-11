@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en" data-no-boot>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mockup: M3 stage 3 FX (docs/design/chaos-engine.md section 5)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../app/styles/tokens.css">
+<link rel="stylesheet" href="../../app/styles/base.css">
+<link rel="stylesheet" href="../../app/styles/cards.css">
+<style>
+/* Mockup-only page. The fx layer, tokens and effects below are the proposal; the board, bars and
+   panels imitate the table with the app's tokens. Serve over http (python -m http.server) from the repo root. */
+:root {
+  /* new: --fx-* tokens (would live in tokens.css) */
+  --fx-ring: 520ms;     /* Normal cast ring */
+  --fx-trail: 420ms;    /* Rare/Epic trail */
+  --fx-pulse: 700ms;    /* Mythic/Legendary board pulse */
+  --fx-world: 1100ms;   /* world / Pandemonium table effect */
+  --fx-burst: 460ms;    /* capture shards */
+  --fx-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+body { overflow: auto; background: radial-gradient(ellipse at 50% 40%, var(--felt-3), var(--felt-2) 45%, var(--felt-0)); min-height: 100vh; }
+.mk { padding: 20px 24px 40px; color: var(--cream-0); font-family: var(--font-ui); display: grid; gap: 18px; }
+.mk h1 { margin: 0; font: var(--display-weight) 1.6rem/1.1 var(--font-display); letter-spacing: var(--display-tracking); }
+.mk h2 { margin: 0 0 8px; font: 700 .74rem/1 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--cream-2); }
+.mk p.note { margin: 4px 0 0; font-size: .86rem; color: var(--cream-2); max-width: 78ch; line-height: 1.45; }
+.stage { display: grid; grid-template-columns: auto 240px minmax(280px, 1fr); gap: 22px; align-items: start; }
+@media (max-width: 1100px) { .stage { grid-template-columns: auto 1fr; } .ctl { grid-column: 1 / -1; } }
+
+/* ---- imitation table ---- */
+.tblx { --board: min(480px, 86vw); display: grid; gap: 14px; justify-items: center; position: relative; }
+.barx { width: var(--board); height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 12px;
+  background: rgba(11, 32, 25, .6); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .09); position: relative; }
+.barx__disc { width: 26px; height: 26px; border-radius: 50%; background: var(--cream-0); box-shadow: inset 0 0 0 2px var(--felt-0); }
+.barx--top .barx__disc { background: #283a39; box-shadow: inset 0 0 0 2px var(--cream-2); }
+.barx__name { font: 700 .95rem/1 var(--font-ui); }
+.barx__army { font-size: .78rem; color: var(--cream-2); margin-left: 4px; }
+.barx__stack { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.pile { --card-w: 24px; width: 30px; height: 36px; position: relative; }
+.pile .cm-card { position: absolute; left: 2px; top: 2px; }
+.fanx { --card-w: 22px; width: 40px; height: 34px; position: relative; }
+.fanx .cm-card { position: absolute; top: 2px; }
+.clockx { font: var(--clock-weight) 1.05rem/1 var(--font-ui); font-variant-numeric: tabular-nums; padding: 6px 10px; border-radius: 8px; background: var(--cream-0); color: var(--ink-0); position: relative; }
+.barx--top .clockx { background: rgba(255, 250, 240, .14); color: var(--cream-0); }
+.board { position: relative; width: var(--board); height: var(--board); border-radius: var(--radius-board);
+  box-shadow: 0 0 0 5px var(--felt-0), 0 9px 0 0 var(--felt-0), 0 14px 32px rgba(0, 0, 0, .45); }
+.board__sq { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); border-radius: inherit; overflow: hidden; }
+.sq { position: relative; background: var(--board-light); }
+.sq--dark { background: var(--board-dark); }
+.sq.is-last::before { content: ""; position: absolute; inset: 0; background: var(--hl-last); }
+.sq.is-check { background-image: var(--hl-check); }
+.board__pc { position: absolute; inset: 0; pointer-events: none; }
+.pc { position: absolute; width: 12.5%; height: 12.5%; }
+.pc .chessman { width: 100%; height: 100%; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .22)); }
+.side { display: grid; gap: 12px; }
+.obj { position: relative; padding: 14px 16px; border-radius: var(--radius-panel); background: var(--cream-1); color: var(--ink-0); box-shadow: var(--elevation); overflow: hidden; }
+.obj__k { font: 700 .7rem/1 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2); }
+.obj__t { display: block; margin: 6px 0 4px; font: var(--display-weight) 1.25rem/1.1 var(--font-display); }
+.obj__x { font-size: .85rem; line-height: 1.35; color: var(--ink-1); }
+.laws { padding: 12px 8px 8px; border-radius: var(--radius-panel); background: rgba(11, 32, 25, .55);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .09), inset 3px 0 0 var(--chaos); }
+.laws h3 { margin: 0 0 6px 12px; font: 700 .74rem/1 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--cream-2); }
+.laws ol { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: 32px; gap: 2px; }
+.law { position: relative; display: grid; grid-template-columns: 10px 1fr; align-items: center; gap: 10px; padding: 0 12px; border-radius: 8px; font: 650 .95rem/1 var(--font-ui); color: var(--cream-1); overflow: hidden; }
+.law__gem { width: 9px; height: 9px; transform: rotate(45deg); box-shadow: 0 0 0 1.5px var(--felt-0); background: var(--rarity-epic); }
+.played { padding: 12px; border-radius: var(--radius-panel); background: rgba(11, 32, 25, .4); min-height: 150px; position: relative; }
+.played h3 { margin: 0 0 8px; font: 700 .74rem/1 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--cream-2); }
+.played__slot { --card-w: 96px; height: 134px; }
+.handx { width: var(--board); height: 26px; position: relative; }
+.toastx { position: absolute; left: 50%; top: 46%; transform: translateX(-50%); padding: 10px 14px; border-radius: 10px; background: var(--ink-0); color: var(--cream-0); font-size: .9rem; box-shadow: 0 6px 14px rgba(0, 0, 0, .4); opacity: 0; pointer-events: none; white-space: nowrap; z-index: 9; }
+
+/* ---- new: the fx layers ---- */
+.fx { position: absolute; inset: 0; pointer-events: none; z-index: 4; }           /* over the board, under the pieces' drag layer */
+.fx--table { position: fixed; inset: 0; z-index: 8; }                            /* whole table, for worlds and mate */
+.fx-ring { position: absolute; border-radius: 50%; box-shadow: inset 0 0 0 4px var(--c), 0 0 0 2px rgba(11, 32, 25, .35); opacity: 0; }
+.fx-diamond { position: absolute; background: var(--c); box-shadow: 0 0 0 2px var(--ink-0); transform: rotate(45deg); opacity: 0; }
+.fx-trail { position: absolute; height: 6px; margin-top: -3px; transform-origin: 0 50%; border-radius: 3px;
+  background: linear-gradient(90deg, transparent, var(--c) 70%, var(--cream-0)); opacity: 0; }
+.fx-comet { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--cream-0); box-shadow: 0 0 0 3px var(--c); opacity: 0; }
+.fx-glow { position: absolute; inset: -5px; border-radius: 9px; box-shadow: 0 0 0 4px var(--c), inset 0 0 40px 6px var(--c); opacity: 0; }
+.fx-wave { position: absolute; border-radius: 50%; box-shadow: inset 0 0 0 6px var(--c), 0 0 24px 4px var(--c); opacity: 0; }
+.fx-shard { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: var(--c); box-shadow: 0 0 0 1.5px var(--e); opacity: 0; }
+.fx-sweep { position: absolute; inset: 0; border-radius: var(--radius-board); overflow: hidden; }
+.fx-sweep i { position: absolute; top: -50%; bottom: -50%; left: 0; width: 40%; background: linear-gradient(90deg, transparent, var(--c), transparent); opacity: 0; }
+.fx-vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, transparent 35%, rgba(224, 90, 74, .55) 100%); opacity: 0; }
+.fx-veil { position: absolute; inset: 0; background: var(--c); opacity: 0; mix-blend-mode: screen; }
+.fx-beam { position: absolute; transform-origin: 50% 100%; background: linear-gradient(0deg, var(--gold), rgba(244, 193, 79, 0)); opacity: 0; }
+.fx-puff { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #9aa39a; opacity: 0; }
+.fx-hatch { position: absolute; border-radius: 50%; background: radial-gradient(var(--felt-0) 55%, var(--ink-1)); opacity: 0; }
+.fx-float { position: absolute; font: 800 1rem/1 var(--font-ui); color: var(--gold); text-shadow: 0 2px 0 var(--felt-0); opacity: 0; white-space: nowrap; }
+.fx-fly { position: absolute; --card-w: 34px; opacity: 0; }
+.fx-lawlight { position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(244, 193, 79, .55), transparent); opacity: 0; }
+.fx-objglow { position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 3px var(--chaos), inset 0 0 30px rgba(224, 90, 74, .5); opacity: 0; }
+
+/* ---- controls ---- */
+.ctl { display: grid; gap: 14px; align-content: start; }
+.ctl fieldset { margin: 0; padding: 12px; border: 0; border-radius: 12px; background: rgba(11, 32, 25, .5); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .09); }
+.ctl legend { padding: 0; float: left; width: 100%; margin-bottom: 8px; font: 700 .72rem/1 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--cream-2); }
+.btns { display: flex; flex-wrap: wrap; gap: 6px; clear: both; }
+.b { border: 0; border-radius: 8px; padding: 7px 10px; font: 650 .84rem/1 var(--font-ui); color: var(--cream-0); background: rgba(255, 250, 240, .1); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.b:hover { background: rgba(255, 250, 240, .18); }
+.b[aria-pressed="true"] { background: var(--gold); color: var(--ink-0); }
+.b i { width: 8px; height: 8px; transform: rotate(45deg); box-shadow: 0 0 0 1.5px var(--felt-0); }
+.b small { opacity: .7; font-weight: 500; }
+.specs { width: 100%; border-collapse: collapse; font-size: .84rem; color: var(--cream-1); }
+.specs th, .specs td { text-align: left; padding: 6px 8px; border-top: 1px solid rgba(255, 250, 240, .09); vertical-align: top; }
+.specs th { color: var(--cream-2); font-weight: 700; font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; }
+.specs td:first-child { white-space: nowrap; font-weight: 700; }
+.wild-only { color: var(--chaos); font-weight: 700; }
+</style>
+</head>
+<body>
+<main class="mk">
+  <div><h1>M3 stage 3 FX: mockup</h1>
+    <p class="note">Press any effect. Every visual is transform and opacity only (WAAPI) on one overlay above the board, plus a table overlay for worlds and mate. Sound is synthesized with WebAudio (no files). <b>Wild</b> was chosen (2026-12-11): the board jolts on Mythic and Legendary casts, worlds, duel wins and mate, captures throw more shards, and worlds sweep twice. <b>Calm</b> (the design as first written) stays here for comparison. "Reduced motion" shows what players with that setting get: fades only, no movement, no screen-wide pulse.</p></div>
+  <div class="stage">
+    <div class="tblx" id="tbl">
+      <div class="barx barx--top" id="barTop"><span class="barx__disc"></span><span class="barx__name">Black</span><span class="barx__army">Ink army</span>
+        <span class="barx__stack"><span class="fanx" id="oppFan"></span><span class="clockx" id="clkTop">0:30</span></span></div>
+      <div class="board" id="board"><div class="board__sq" id="sqs"></div><div class="board__pc" id="pcs"></div><div class="fx" id="fx"></div></div>
+      <div class="barx barx--bottom" id="barBot"><span class="barx__disc"></span><span class="barx__name">White</span><span class="barx__army">Ivory army</span>
+        <span class="barx__stack"><span class="pile" id="pile"></span><span class="clockx" id="clkBot">0:30</span></span></div>
+      <div class="handx" id="handx"></div>
+      <div class="toastx" id="toast"></div>
+    </div>
+    <div class="side">
+      <section class="obj" id="obj"><span class="obj__k" id="objK">Objective</span><strong class="obj__t" id="objT">Checkmate</strong><span class="obj__x" id="objX">Trap the enemy king.</span></section>
+      <section class="laws" id="laws"><h3>Laws</h3><ol id="lawList">
+        <li class="law"><i class="law__gem" style="background:var(--rarity-rare)"></i><span>Cold Feet</span></li>
+        <li class="law"><i class="law__gem" style="background:var(--rarity-normal)"></i><span>Rain Boots</span></li></ol></section>
+      <section class="played"><h3>Last played</h3><div class="played__slot" id="played"></div></section>
+    </div>
+    <div class="ctl">
+      <fieldset><legend>Look</legend><div class="btns" data-group="look">
+        <button class="b" aria-pressed="false" data-look="calm">Calm</button><button class="b" aria-pressed="true" data-look="wild">Wild</button>
+        <button class="b" aria-pressed="false" data-rm>Reduced motion</button></div></fieldset>
+      <fieldset><legend>Sound</legend><div class="btns">
+        <button class="b" aria-pressed="true" data-snd>Sound on</button>
+        <button class="b" aria-pressed="false" data-vol="0.35">Low</button><button class="b" aria-pressed="true" data-vol="0.7">Medium</button><button class="b" aria-pressed="false" data-vol="1">High</button></div></fieldset>
+      <fieldset><legend>Every move</legend><div class="btns">
+        <button class="b" data-fx="move">Move</button><button class="b" data-fx="capture">Capture</button>
+        <button class="b" data-fx="check">Check</button><button class="b" data-fx="promote">Promotion</button></div></fieldset>
+      <fieldset><legend>Card casts, by rarity</legend><div class="btns">
+        <button class="b" data-fx="c0"><i style="background:var(--rarity-normal)"></i>Rain Boots <small>Normal</small></button>
+        <button class="b" data-fx="c1"><i style="background:var(--rarity-rare)"></i>Cold Feet <small>Rare</small></button>
+        <button class="b" data-fx="c2"><i style="background:var(--rarity-epic)"></i>Echoing Hooves <small>Epic, capture</small></button>
+        <button class="b" data-fx="c3"><i style="background:var(--rarity-mythic)"></i>Orbital Crown <small>Mythic</small></button>
+        <button class="b" data-fx="c4"><i style="background:var(--rarity-legendary)"></i>The Bell Tower <small>Legendary</small></button></div></fieldset>
+      <fieldset><legend>Card effects</legend><div class="btns">
+        <button class="b" data-fx="post">Second Post <small>draw</small></button><button class="b" data-fx="found">Lost and Found <small>return</small></button>
+        <button class="b" data-fx="pickpocket">Pickpocket <small>discard</small></button><button class="b" data-fx="drummer">Drummer Boy <small>place</small></button>
+        <button class="b" data-fx="understudy">Understudy <small>swap</small></button><button class="b" data-fx="phoenix">Ashen Foal</button>
+        <button class="b" data-fx="tunnel">Trapdoor</button><button class="b" data-fx="swap">Treaty</button>
+        <button class="b" data-fx="borrow">Borrowed Banners</button><button class="b" data-fx="watch">Pocket Watch</button></div></fieldset>
+      <fieldset><legend>Worlds and laws</legend><div class="btns">
+        <button class="b" data-fx="world"><i style="background:var(--rarity-chaos)"></i>World played <small>Crown Run</small></button>
+        <button class="b" data-fx="replace">World replaced</button><button class="b" data-fx="wake">Die wakes a world</button>
+        <button class="b" data-fx="miss">Die, no match</button><button class="b" data-fx="law">Pandemonium law</button></div></fieldset>
+      <fieldset><legend>Moments</legend><div class="btns">
+        <button class="b" data-fx="duelWon">Duel won</button><button class="b" data-fx="duelHeld">Duel defended</button>
+        <button class="b" data-fx="mate">Checkmate</button><button class="b" data-fx="timeout">Time ran out</button></div></fieldset>
+    </div>
+  </div>
+  <section><h2>What each event gets</h2>
+    <table class="specs"><thead><tr><th>Event</th><th>Visual</th><th>Sound</th><th>Reduced motion</th></tr></thead><tbody>
+      <tr><td>Move</td><td>none beyond today's piece glide</td><td>wood tick</td><td>same</td></tr>
+      <tr><td>Capture</td><td>6 shards in the captured army's colour fly out of the square <span class="wild-only">(Wild: 10 shards)</span></td><td>thud</td><td>square flash, fades</td></tr>
+      <tr><td>Check</td><td>red ring on the king (the red glow stays as today)</td><td>two-note warning</td><td>ring fades in place</td></tr>
+      <tr><td>Promotion</td><td>gold beam rises on the square</td><td>rising chime</td><td>beam fades</td></tr>
+      <tr><td>Normal card</td><td>ring on the target in the rarity colour</td><td>one chime note</td><td>ring fades, no scale</td></tr>
+      <tr><td>Rare, Epic</td><td>ring plus a trail and comet along the path</td><td>two / three-note arpeggio</td><td>ring and trail fade, no comet</td></tr>
+      <tr><td>Mythic, Legendary</td><td>ring, trail, board rim glow and a wave across the board <span class="wild-only">(Wild: board jolt)</span></td><td>arpeggio plus a low bell</td><td>ring and trail only, no wave or rim</td></tr>
+      <tr><td>World played or replaced</td><td>red vignette over the table, a sweep across the board, the objective panel glows; the existing banner follows <span class="wild-only">(Wild: jolt, double sweep)</span></td><td>gong and drone</td><td>objective glow only</td></tr>
+      <tr><td>Die roll</td><td>today's die tumble (curtain) or toast (online)</td><td>rattle; a wake adds the chaos chime</td><td>same</td></tr>
+      <tr><td>Pandemonium / Unhinged law</td><td>the new law row lights with a gold sweep</td><td>soft bell</td><td>row highlight fades</td></tr>
+      <tr><td>Card effects</td><td>draw: a card back flies to the hand; return: the used card flies into the deck; discard: the opponent's lost card pops from their fan and fades; place: dust ring under the new pawn; swap: two crossing comets; Ashen Foal: ash puff; Trapdoor: hatches close and open; Treaty: gold sweep over both bars; Banners: both bars flash; Pocket Watch: "+5 s" rises from the clock</td><td>one sound each</td><td>fades only</td></tr>
+      <tr><td>Duel result</td><td>won: shards; defended: gold shield ring</td><td>clash / clank</td><td>fades</td></tr>
+      <tr><td>Checkmate</td><td>red wave from the king, board dims <span class="wild-only">(Wild: jolt)</span></td><td>low gong, falling notes</td><td>dim only</td></tr>
+      <tr><td>Time ran out</td><td>the clock flashes</td><td>buzz</td><td>same</td></tr>
+    </tbody></table>
+    <p class="note">Privacy: a drawn card (Second Post, the draw step) always flies as a card back with the same sound, so its rarity never shows. Duel picks have no sound; only the revealed result does. Everything that plays is already public in the event it hangs on. The fx layer is cleared on handoff and cover, so nothing runs under the curtain.</p>
+  </section>
+</main>
+<script src="../../pieces.js"></script>
+<script src="../../game.js"></script>
+<script src="../../card-art.js"></script>
+<script src="../../app/core/bus.js"></script>
+<script src="../../app/ui/card.js"></script>
+<script>
+'use strict';
+// ---------------- imitation board ----------------
+const BASE = 'r1bqk2r/ppp2ppp/2n2n2/3pp3/4P3/2N2N2/PPPP1PPP/R1BQKB2';
+const sqs = document.getElementById('sqs'), pcs = document.getElementById('pcs'), fxl = document.getElementById('fx');
+for (let i = 0; i < 64; i++) { const d = document.createElement('div'); d.className = 'sq' + ((((i >> 3) + (i & 7)) % 2) ? ' sq--dark' : ''); sqs.append(d); }
+const N = s => 'abcdefgh'.indexOf(s[0]) + (8 - +s[1]) * 8;
+let pos = [];
+function reset() {
+  pos = []; let i = 0;
+  for (const ch of BASE) { if (ch === '/') continue; if (/\d/.test(ch)) { for (let k = 0; k < +ch; k++) pos[i++] = null; } else pos[i++] = ch; }
+  while (i < 64) pos[i++] = null;
+  pcs.textContent = ''; fxl.textContent = '';
+  for (let k = 0; k < 64; k++) if (pos[k]) put(k, pos[k]);
+  [...sqs.children].forEach(s => s.classList.remove('is-last', 'is-check'));
+  document.getElementById('board').getAnimations().forEach(a => a.cancel());
+  setObj('Objective', 'Checkmate', 'Trap the enemy king.');
+}
+function put(k, p) { const e = document.createElement('div'); e.className = 'pc'; e.dataset.sq = k; place(e, k); e.innerHTML = chessman(p); pcs.append(e); return e; }
+function place(e, k) { e.style.left = (k & 7) * 12.5 + '%'; e.style.top = (k >> 3) * 12.5 + '%'; e.dataset.sq = k; }
+const pcAt = k => pcs.querySelector(`.pc[data-sq="${k}"]`);
+function move(a, b) {
+  const e = pcAt(a), victim = pcAt(b);
+  [...sqs.children].forEach(s => s.classList.remove('is-last'));
+  sqs.children[a].classList.add('is-last'); sqs.children[b].classList.add('is-last');
+  pos[b] = pos[a]; pos[a] = null;
+  if (!e) return Promise.resolve();
+  const dx = ((a & 7) - (b & 7)) * 100, dy = ((a >> 3) - (b >> 3)) * 100;
+  place(e, b);
+  const fin = () => { if (victim && victim !== e) victim.remove(); };
+  if (rm()) { fin(); return wait(0); }
+  return e.animate([{transform: `translate(${dx}%, ${dy}%)`}, {transform: 'none'}], {duration: 260, easing: 'cubic-bezier(0.2, 0, 0, 1)'}).finished.then(fin);
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function setObj(k, t, x) { document.getElementById('objK').textContent = k; document.getElementById('objT').textContent = t; document.getElementById('objX').textContent = x; }
+document.getElementById('pile').innerHTML = CM.cardBack();
+document.getElementById('oppFan').innerHTML = [0, 1, 2].map(i => `<span style="left:${i * 8}px;transform:rotate(${(i - 1) * 8}deg)">${CM.cardBack()}</span>`).join('');
+document.getElementById('played').innerHTML = CM.card('boots', {variant: 'compact'});
+
+// ---------------- state ----------------
+let look = 'wild', rmOn = matchMedia('(prefers-reduced-motion: reduce)').matches, soundOn = true, vol = 0.7;
+const rm = () => rmOn;
+const wild = () => look === 'wild';
+const RC = ['--rarity-normal', '--rarity-rare', '--rarity-epic', '--rarity-mythic', '--rarity-legendary', '--rarity-chaos'];
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const ms = v => parseFloat(css(v));
+
+// ---------------- CM.fx prototype: visuals ----------------
+// Every element is made, animated with WAAPI (transform/opacity only) and removed when its animation ends.
+function el(cls, style, parent) {
+  const e = document.createElement('div'); e.className = cls;
+  for (const [k, v] of Object.entries(style || {})) { if (k.startsWith('--')) e.style.setProperty(k, v); else e.style[k] = v; }
+  (parent || fxl).append(e); return e;
+}
+function run(e, frames, o) { const a = e.animate(frames, Object.assign({fill: 'both', easing: css('--fx-ease') || 'ease-out'}, o)); a.finished.then(() => e.remove(), () => e.remove()); return a; }
+const cx = k => (k & 7) * 12.5 + 6.25, cy = k => (k >> 3) * 12.5 + 6.25;   // square centre, % of the board
+function sqBox(k, inset) { return {left: (k & 7) * 12.5 + inset + '%', top: (k >> 3) * 12.5 + inset + '%', width: 12.5 - 2 * inset + '%', height: 12.5 - 2 * inset + '%'}; }
+function ring(k, c, o) {
+  o = o || {};
+  const e = el('fx-ring', Object.assign(sqBox(k, o.inset ?? 0.6), {'--c': c}));
+  if (rm()) return run(e, [{opacity: 0}, {opacity: .9, offset: .25}, {opacity: 0}], {duration: ms('--fx-ring')});
+  return run(e, [{opacity: 1, transform: 'scale(.35)'}, {opacity: .9, offset: .45}, {opacity: 0, transform: `scale(${o.scale || 1.45})`}], {duration: o.dur || ms('--fx-ring'), delay: o.delay || 0});
+}
+function diamond(k, c) {
+  const e = el('fx-diamond', Object.assign(sqBox(k, 4.1), {'--c': c}));
+  if (rm()) return run(e, [{opacity: 0}, {opacity: 1, offset: .3}, {opacity: 0}], {duration: 400});
+  return run(e, [{opacity: 0, transform: 'rotate(45deg) scale(.2)'}, {opacity: 1, transform: 'rotate(45deg) scale(1.1)', offset: .35}, {opacity: 0, transform: 'rotate(45deg) scale(.6)'}], {duration: 420});
+}
+function trail(a, b, c) {
+  const W = fxl.clientWidth / 100, x1 = cx(a) * W, y1 = cy(a) * W, x2 = cx(b) * W, y2 = cy(b) * W;
+  const len = Math.hypot(x2 - x1, y2 - y1), ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI, d = ms('--fx-trail');
+  const t = el('fx-trail', {left: x1 + 'px', top: y1 + 'px', width: len + 'px', '--c': c});
+  if (rm()) { run(t, [{opacity: 0, transform: `rotate(${ang}deg)`}, {opacity: .9, transform: `rotate(${ang}deg)`, offset: .3}, {opacity: 0, transform: `rotate(${ang}deg)`}], {duration: d + 200}); return; }
+  run(t, [{opacity: .95, transform: `rotate(${ang}deg) scaleX(0)`}, {opacity: .95, transform: `rotate(${ang}deg) scaleX(1)`, offset: .55}, {opacity: 0, transform: `rotate(${ang}deg) scaleX(1)`}], {duration: d + 220});
+  const m = el('fx-comet', {left: x1 + 'px', top: y1 + 'px', '--c': c});
+  run(m, [{opacity: 1, transform: 'translate(0,0) scale(.6)'}, {opacity: 1, transform: `translate(${x2 - x1}px, ${y2 - y1}px) scale(1.1)`, offset: .8}, {opacity: 0, transform: `translate(${x2 - x1}px, ${y2 - y1}px) scale(1.6)`}], {duration: d});
+}
+function boardGlow(c, dur) {
+  const e = el('fx-glow', {'--c': c});
+  run(e, [{opacity: 0}, {opacity: .85, offset: .3}, {opacity: 0}], {duration: dur || ms('--fx-pulse')});
+}
+function wave(k, c, dur) {
+  const s = 12.5 * 2 * 4.2, e = el('fx-wave', {left: cx(k) - s / 2 + '%', top: cy(k) - s / 2 + '%', width: s + '%', height: s + '%', '--c': c});
+  run(e, [{opacity: .8, transform: 'scale(.05)'}, {opacity: 0, transform: 'scale(1)'}], {duration: dur || ms('--fx-pulse')});
+}
+function shards(k, army, n) {
+  const c = army === 'w' ? '#fff5d9' : '#1b2420', edge = army === 'w' ? '#4c4636' : '#0b2019';
+  if (rm()) { const f = el('fx-veil', Object.assign(sqBox(k, 0), {'--c': c, mixBlendMode: 'normal'})); run(f, [{opacity: 0}, {opacity: .5, offset: .3}, {opacity: 0}], {duration: 360}); return; }
+  const W = fxl.clientWidth / 100;
+  for (let i = 0; i < n; i++) {
+    const ang = (i / n) * Math.PI * 2 + Math.random() * .5, r = (0.6 + Math.random() * .6) * 12.5 * W;
+    const e = el('fx-shard', {left: cx(k) + '%', top: cy(k) + '%', '--c': c, '--e': edge});
+    run(e, [{opacity: 1, transform: 'translate(0,0) rotate(45deg) scale(1.1)'},
+      {opacity: 0, transform: `translate(${Math.cos(ang) * r}px, ${Math.sin(ang) * r + 8}px) rotate(${200 + Math.random() * 160}deg) scale(.5)`}],
+      {duration: ms('--fx-burst') + Math.random() * 120, easing: 'cubic-bezier(0.1, 0.6, 0.3, 1)'});
+  }
+}
+function jolt(strength) {
+  if (rm() || !wild()) return;
+  const b = document.getElementById('board'), s = strength || 5;
+  b.animate([{transform: 'none'}, {transform: `translate(${s}px, ${-s / 2}px)`}, {transform: `translate(${-s}px, ${s / 3}px)`}, {transform: `translate(${s / 2}px, 0)`}, {transform: 'none'}], {duration: 240, easing: 'linear'});
+}
+function beam(k) {
+  const e = el('fx-beam', {left: (k & 7) * 12.5 + 2 + '%', width: '8.5%', top: '0', height: ((k >> 3) + 1) * 12.5 + 37.5 + '%'});
+  if (rm()) return run(e, [{opacity: 0}, {opacity: .7, offset: .3}, {opacity: 0}], {duration: 600});
+  run(e, [{opacity: .9, transform: 'scaleY(0)'}, {opacity: .8, transform: 'scaleY(1)', offset: .5}, {opacity: 0, transform: 'scaleY(1)'}], {duration: 650});
+}
+function puff(k) {
+  if (rm()) { const f = el('fx-veil', Object.assign(sqBox(k, 0), {'--c': '#9aa39a', mixBlendMode: 'normal'})); run(f, [{opacity: 0}, {opacity: .6, offset: .3}, {opacity: 0}], {duration: 500}); return; }
+  for (let i = 0; i < 6; i++) {
+    const e = el('fx-puff', {left: cx(k) + (i - 2.5) * 1.6 + '%', top: cy(k) + 3 + '%'});
+    run(e, [{opacity: .75, transform: 'translate(0,0) scale(.5)'}, {opacity: 0, transform: `translate(${(i - 2.5) * 6}px, ${-40 - i * 6}px) scale(1.6)`}], {duration: 600 + i * 40, delay: i * 25});
+  }
+}
+function hatch(k, open, delay) {
+  const e = el('fx-hatch', sqBox(k, 1.2));
+  const f = open ? [{opacity: .95, transform: 'scale(1)'}, {opacity: 0, transform: 'scale(.1)'}] : [{opacity: 0, transform: 'scale(.1)'}, {opacity: .95, transform: 'scale(1)', offset: .6}, {opacity: 0, transform: 'scale(1)'}];
+  run(e, rm() ? [{opacity: 0}, {opacity: .8, offset: .4}, {opacity: 0}] : f, {duration: 380, delay: delay || 0});
+}
+// Anchored to any element of the table (bars, clock, laws): positioned in the table overlay.
+const tblx = document.getElementById('tbl');
+function at(target, cls, style) {
+  const r = target.getBoundingClientRect(), t = tblx.getBoundingClientRect();
+  return el(cls, Object.assign({left: r.left - t.left + 'px', top: r.top - t.top + 'px'}, style || {}), tblx);
+}
+function floatText(target, text) {
+  const e = at(target, 'fx-float'); e.textContent = text; e.style.zIndex = 9;
+  run(e, rm() ? [{opacity: 0}, {opacity: 1, offset: .2}, {opacity: 0}] : [{opacity: 0, transform: 'translate(10px, 0)'}, {opacity: 1, transform: 'translate(10px, -16px)', offset: .3}, {opacity: 0, transform: 'translate(10px, -34px)'}], {duration: 900});
+}
+function fly(fromEl, toEl, html, o) {
+  const a = fromEl.getBoundingClientRect(), b = toEl.getBoundingClientRect(), t = tblx.getBoundingClientRect();
+  const e = el('fx-fly', {left: a.left - t.left + a.width / 2 - 17 + 'px', top: a.top - t.top + a.height / 2 - 24 + 'px', zIndex: 9}, tblx);
+  e.innerHTML = html;
+  const dx = b.left + b.width / 2 - a.left - a.width / 2, dy = b.top + b.height / 2 - a.top - a.height / 2;
+  if (rm()) { e.style.left = parseFloat(e.style.left) + dx + 'px'; e.style.top = parseFloat(e.style.top) + dy + 'px'; return run(e, [{opacity: 0}, {opacity: 1, offset: .3}, {opacity: 0}], {duration: 450}); }
+  return run(e, [{opacity: 0, transform: `translate(0,0) rotate(${(o && o.rot) || 0}deg) scale(1)`}, {opacity: 1, offset: .15},
+    {opacity: 1, transform: `translate(${dx}px, ${dy}px) rotate(0deg) scale(${(o && o.end) || .7})`, offset: .85}, {opacity: 0, transform: `translate(${dx}px, ${dy}px) scale(${(o && o.end) || .7})`}], {duration: 520, easing: 'cubic-bezier(0.3, 0, 0.2, 1)'});
+}
+function flash(target, c, dur) {
+  const r = target.getBoundingClientRect(), t = tblx.getBoundingClientRect();
+  const e = el('fx-veil', {left: r.left - t.left + 'px', top: r.top - t.top + 'px', width: r.width + 'px', height: r.height + 'px', right: 'auto', bottom: 'auto', borderRadius: '12px', '--c': c, zIndex: 9}, tblx);
+  run(e, [{opacity: 0}, {opacity: .55, offset: .25}, {opacity: 0}], {duration: dur || 600});
+}
+function sweepBars(c) {
+  for (const id of ['barTop', 'barBot']) {
+    const bar = document.getElementById(id), w = el('fx-sweep', {borderRadius: '12px', zIndex: 2}, bar);
+    const i = document.createElement('i'); i.style.setProperty('--c', c); w.append(i);
+    if (rm()) run(i, [{opacity: 0, left: '30%'}, {opacity: .8, left: '30%', offset: .3}, {opacity: 0, left: '30%'}], {duration: 600});
+    else run(i, [{opacity: .9, transform: 'translateX(-110%)'}, {opacity: .9, transform: 'translateX(260%)'}], {duration: 650, easing: 'cubic-bezier(0.65, 0, 0.35, 1)'});
+    setTimeout(() => w.remove(), 700);
+  }
+}
+function worldFx(sweeps) {
+  const t = el('fx-vignette', null, document.getElementById('tableFx'));
+  const d = ms('--fx-world');
+  if (!rm()) run(t, [{opacity: 0}, {opacity: 1, offset: .25}, {opacity: 0}], {duration: d});
+  const o = document.getElementById('obj'), g = el('fx-objglow', null, o);
+  run(g, [{opacity: 0}, {opacity: 1, offset: .3}, {opacity: .6, offset: .7}, {opacity: 0}], {duration: d + 300});
+  if (rm()) return;
+  for (let s = 0; s < sweeps; s++) {
+    const w = el('fx-sweep'); const i = document.createElement('i'); i.style.setProperty('--c', 'rgba(224, 90, 74, .55)'); w.append(i);
+    run(i, [{opacity: 1, transform: 'translateX(-110%) skewX(-18deg)'}, {opacity: 1, transform: 'translateX(270%) skewX(-18deg)'}], {duration: d * .7, delay: s * 260, easing: 'cubic-bezier(0.65, 0, 0.35, 1)'});
+    setTimeout(() => w.remove(), d + s * 260);
+  }
+  boardGlow(css('--chaos'), d);
+}
+function lawLight(li) {
+  const e = el('fx-lawlight', null, li);
+  if (rm()) return run(e, [{opacity: 0}, {opacity: 1, offset: .3}, {opacity: 0}], {duration: 700});
+  run(e, [{opacity: 1, transform: 'translateX(-100%)'}, {opacity: 1, transform: 'translateX(100%)'}], {duration: 700, easing: 'cubic-bezier(0.65, 0, 0.35, 1)'});
+}
+function toast(text) { const t = document.getElementById('toast'); t.textContent = text; t.animate([{opacity: 0}, {opacity: 1, offset: .1}, {opacity: 1, offset: .85}, {opacity: 0}], {duration: 2200, fill: 'both'}); }
+
+// ---------------- CM.fx prototype: sound ----------------
+let ac = null, master = null, noiseBuf = null;
+function audio() {
+  if (!soundOn) return null;
+  if (!ac) {
+    ac = new AudioContext(); master = ac.createGain(); master.connect(ac.destination);
+    noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  if (ac.state === 'suspended') ac.resume();
+  master.gain.value = vol * 0.6;
+  return ac;
+}
+function tone(f, t0, dur, o) {
+  o = o || {}; const a = ac, osc = a.createOscillator(), g = a.createGain();
+  osc.type = o.type || 'sine'; osc.frequency.setValueAtTime(f, t0);
+  if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t0 + dur);
+  if (o.detune) osc.detune.value = o.detune;
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(o.gain || .3, t0 + (o.attack || .005));
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  let out = g;
+  if (o.lp) { const f2 = a.createBiquadFilter(); f2.type = 'lowpass'; f2.frequency.value = o.lp; g.connect(f2); out = f2; }
+  osc.connect(g); out.connect(master); osc.start(t0); osc.stop(t0 + dur + .05);
+}
+function noise(t0, dur, o) {
+  o = o || {}; const a = ac, s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+  s.buffer = noiseBuf; f.type = o.type || 'bandpass'; f.frequency.setValueAtTime(o.f || 1800, t0); f.Q.value = o.q || 1;
+  if (o.to) f.frequency.exponentialRampToValueAtTime(o.to, t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(o.gain || .3, t0 + (o.attack || .004)); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  s.connect(f); f.connect(g); g.connect(master); s.start(t0); s.stop(t0 + dur + .05);
+}
+const NOTES = [659.3, 784, 880, 987.8, 1174.7, 1318.5];
+const SFX = {
+  move(t) { noise(t, .05, {f: 2400, q: 2, gain: .35}); tone(190, t, .08, {gain: .25, to: 120}); },
+  capture(t) { tone(130, t, .22, {gain: .5, to: 55}); noise(t, .12, {type: 'lowpass', f: 900, gain: .4}); noise(t, .04, {f: 3000, q: 2, gain: .25}); },
+  check(t) { tone(660, t, .14, {type: 'triangle', gain: .25, lp: 2400}); tone(880, t + .13, .2, {type: 'triangle', gain: .25, lp: 2400}); },
+  promote(t) { [523, 659, 784, 1047].forEach((f, i) => tone(f, t + i * .07, .35, {type: 'triangle', gain: .18})); },
+  cast(t, rank) {
+    const n = Math.min(rank + 1, 3);
+    for (let i = 0; i < n; i++) { tone(NOTES[rank + i * 2 > 5 ? 5 : rank + i * 2] , t + i * .08, .6, {gain: .2}); tone(NOTES[rank] * 2, t + i * .08, .3, {gain: .05}); }
+    if (rank >= 3) { tone(rank === 4 ? 98 : 131, t, 1.1, {gain: .3}); tone((rank === 4 ? 98 : 131) * 2.76, t, .7, {gain: .08}); }
+  },
+  world(t) { tone(73.4, t, 1.6, {gain: .45, attack: .02}); tone(73.4 * 2.76, t, 1.1, {gain: .12}); tone(73.4 * 5.4, t, .7, {gain: .05});
+    tone(55, t, 1.4, {type: 'sawtooth', gain: .12, attack: .25, lp: 400}); noise(t, 1.2, {type: 'lowpass', f: 300, to: 3000, gain: .12, attack: .3}); },
+  roll(t) { for (let i = 0; i < 6; i++) noise(t + i * .07 + Math.random() * .03, .035, {f: 1500 + Math.random() * 1500, q: 3, gain: .3}); },
+  wake(t) { SFX.roll(t); [0, 2, 4].forEach((k, i) => tone(NOTES[k] * .75, t + .5 + i * .06, .7, {type: 'triangle', gain: .18})); tone(98, t + .5, .9, {gain: .25}); },
+  law(t) { tone(1318.5, t, .6, {gain: .12}); tone(1975, t + .05, .5, {gain: .06}); },
+  draw(t) { noise(t, .16, {f: 500, to: 3500, q: 1.5, gain: .25, attack: .03}); },
+  ret(t) { noise(t, .2, {f: 3500, to: 500, q: 1.5, gain: .25, attack: .03}); tone(392, t + .15, .2, {gain: .12}); },
+  discard(t) { noise(t, .14, {f: 2500, to: 700, q: 1, gain: .3}); tone(220, t + .08, .25, {type: 'triangle', gain: .2, to: 150}); },
+  place(t) { tone(150, t, .2, {gain: .5, to: 60}); noise(t, .08, {type: 'lowpass', f: 1200, gain: .3}); tone(150, t + .14, .14, {gain: .3, to: 70}); },
+  swapSfx(t) { noise(t, .25, {f: 800, to: 2400, q: 4, gain: .2}); noise(t + .05, .25, {f: 2400, to: 800, q: 4, gain: .2}); },
+  ash(t) { noise(t, .5, {f: 600, to: 200, q: .7, gain: .25, attack: .05}); tone(330, t + .2, .4, {type: 'triangle', gain: .1}); },
+  hatchSfx(t) { tone(110, t, .12, {type: 'square', gain: .12, lp: 600}); tone(140, t + .22, .12, {type: 'square', gain: .12, lp: 600}); },
+  treaty(t) { [392, 494, 587].forEach((f, i) => tone(f, t + i * .05, .9, {type: 'triangle', gain: .14})); },
+  banners(t) { tone(440, t, .15, {type: 'square', gain: .08, lp: 1800}); tone(587, t + .12, .25, {type: 'square', gain: .08, lp: 1800}); },
+  tick(t) { tone(1760, t, .05, {gain: .15}); tone(1760, t + .12, .05, {gain: .15}); tone(2093, t + .24, .2, {gain: .12}); },
+  clash(t) { noise(t, .2, {f: 4000, q: 6, gain: .35}); tone(800, t, .25, {type: 'square', gain: .06, lp: 3000}); tone(110, t, .25, {gain: .4, to: 60}); },
+  clank(t) { tone(523, t, .5, {type: 'triangle', gain: .2}); tone(1046 * 1.5, t, .3, {gain: .06}); noise(t, .06, {f: 2000, gain: .2}); },
+  mate(t) { tone(65.4, t, 2.2, {gain: .5, attack: .02}); tone(65.4 * 2.76, t, 1.4, {gain: .1}); [392, 330, 262, 196].forEach((f, i) => tone(f, t + .3 + i * .18, .6, {type: 'triangle', gain: .14})); },
+  buzz(t) { tone(110, t, .4, {type: 'sawtooth', gain: .12, lp: 700}); }
+};
+function sfx(name, arg) { if (!audio()) return; SFX[name](ac.currentTime + .01, arg); }
+
+// ---------------- demos ----------------
+const R = r => css(RC[r]);
+async function cast(rank, a, b, opts) {
+  sfx('cast', rank);
+  document.getElementById('played').innerHTML = CM.card(opts.id, {variant: 'compact'});
+  const cap = pos[b];
+  const mv = move(a, b);
+  if (rank >= 1) trail(a, b, R(rank));
+  await mv;
+  ring(b, R(rank)); diamond(b, R(rank));
+  if (cap) { sfx('capture'); shards(b, cap === cap.toUpperCase() ? 'w' : 'b', wild() ? 10 : 6); }
+  if (rank >= 3 && !rm()) { boardGlow(R(rank)); wave(b, R(rank)); jolt(rank === 4 ? 6 : 4); }
+}
+const DEMO = {
+  move: () => { sfx('move'); return move(N('d2'), N('d3')); },
+  async capture() { await move(N('f3'), N('e5')); sfx('capture'); shards(N('e5'), 'b', wild() ? 10 : 6); },
+  async check() { await move(N('f1'), N('b5')); sfx('check'); sqs.children[N('e8')].classList.add('is-check'); ring(N('e8'), css('--chaos'), {scale: 1.6}); },
+  async promote() { pos[N('a7')] = null; pcAt(N('a7')).remove(); pcAt(N('a8')).remove(); pos[N('a8')] = null; const p = put(N('a6'), 'P'); pos[N('a6')] = 'P'; await wait(120); await move(N('a6'), N('a7')); await wait(250);
+    await move(N('a7'), N('a8')); p.innerHTML = chessman('Q'); sfx('promote'); beam(N('a8')); ring(N('a8'), css('--gold')); },
+  c0: () => cast(0, N('e4'), N('d4'), {id: 'boots'}),
+  c1: () => cast(1, N('e4'), N('e3'), {id: 'retreat'}),
+  c2: () => cast(2, N('c3'), N('e5'), {id: 'echo'}),
+  c3: () => cast(3, N('d1'), N('e3'), {id: 'orbit'}),
+  c4: () => cast(4, N('a1'), N('b3'), {id: 'tower'}),
+  async post() { await cast(0, N('a2'), N('a3'), {id: 'post'}); await wait(120); sfx('draw'); fly(document.getElementById('pile'), document.getElementById('handx'), CM.cardBack(), {end: 1.1}); },
+  async found() { await cast(1, N('b2'), N('b3'), {id: 'found'}); await wait(100); sfx('ret'); fly(document.getElementById('played'), document.getElementById('pile'), CM.card('boots', {variant: 'mini'}), {rot: -8, end: .5}); },
+  async pickpocket() { await cast(2, N('g2'), N('g3'), {id: 'pickpocket'}); await wait(100); sfx('discard');
+    const f = document.getElementById('oppFan'); flash(document.getElementById('barTop'), css('--chaos'), 500);
+    fly(f, document.getElementById('barTop'), CM.card('leap', {variant: 'mini'}), {rot: 12, end: 1.4}); toast('Pickpocket: Black discards Leap Year.'); },
+  async drummer() { await cast(2, N('d2'), N('d3'), {id: 'drummer'}); await wait(80); const p = put(N('d2'), 'P'); pos[N('d2')] = 'P'; sfx('place');
+    if (!rm()) p.animate([{transform: 'translateY(-30%)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 220, easing: 'cubic-bezier(0.5, 0, 0.75, 0)'}); else p.animate([{opacity: 0}, {opacity: 1}], {duration: 150});
+    setTimeout(() => { ring(N('d2'), 'rgba(241, 226, 189, .9)', {scale: 1.25, dur: 380}); }, rm() ? 0 : 200); },
+  async understudy() { sfx('cast', 1); sfx('swapSfx'); document.getElementById('played').innerHTML = CM.card('understudy', {variant: 'compact'});
+    const a = N('d1'), b = N('c1'), pa = pcAt(a), pb = pcAt(b); trail(a, b, R(1)); trail(b, a, R(1));
+    place(pa, b); place(pb, a); if (!rm()) { pa.animate([{transform: 'translate(100%, -40%)'}, {transform: 'none'}], {duration: 300}); pb.animate([{transform: 'translate(-100%, 40%)'}, {transform: 'none'}], {duration: 300}); }
+    await wait(300); ring(a, R(1)); ring(b, R(1)); },
+  async phoenix() { await cast(4, N('f3'), N('e5'), {id: 'phoenix'}); sfx('ash'); puff(N('f3')); await wait(rm() ? 0 : 260); const p = put(N('f3'), 'P'); pos[N('f3')] = 'P'; p.animate([{opacity: 0}, {opacity: 1}], {duration: 300}); },
+  async tunnel() { sfx('cast', 3); sfx('hatchSfx'); document.getElementById('played').innerHTML = CM.card('tunnel', {variant: 'compact'});
+    hatch(N('a1'), false); const p = pcAt(N('a1')); await wait(rm() ? 0 : 200); p.animate([{opacity: 1}, {opacity: 0}], {duration: 120, fill: 'forwards'});
+    await wait(130); place(p, N('h1')); pos[N('h1')] = 'R'; pos[N('a1')] = null; hatch(N('h1'), true); p.animate([{opacity: 0}, {opacity: 1}], {duration: 200, fill: 'forwards'});
+    [...sqs.children].forEach(s => s.classList.remove('is-last')); sqs.children[N('a1')].classList.add('is-last'); sqs.children[N('h1')].classList.add('is-last');
+    ring(N('h1'), R(3)); if (!rm()) { boardGlow(R(3)); wave(N('h1'), R(3)); jolt(4); } },
+  async swap() { await cast(4, N('d2'), N('d4'), {id: 'swap'}); sfx('treaty'); sweepBars('rgba(244, 193, 79, .6)'); toast('Treaty of Two Crowns: controllers reversed for good.'); },
+  async borrow() { await cast(4, N('d2'), N('d4'), {id: 'borrow'}); sfx('banners'); flash(document.getElementById('barTop'), css('--gold'), 700); flash(document.getElementById('barBot'), css('--gold'), 700); },
+  async watch() { await cast(0, N('h2'), N('h3'), {id: 'watch'}); sfx('tick'); floatText(document.getElementById('clkBot'), '+5 s'); },
+  async world() { document.getElementById('played').innerHTML = CM.card('race', {variant: 'compact'}); await move(N('d2'), N('d4')); sfx('world'); jolt(7); worldFx(wild() ? 2 : 1);
+    setTimeout(() => setObj('World in play', 'Crown Run', 'How to win: reach the opposite back rank with your king, or checkmate.'), 250); },
+  async replace() { setObj('World in play', 'Claim the Throne', 'How to win: start your turn with your king on a center square, not in check, or checkmate.'); await wait(300);
+    document.getElementById('played').innerHTML = CM.card('race', {variant: 'compact'}); await move(N('d2'), N('d4')); sfx('world'); jolt(7); worldFx(wild() ? 2 : 1);
+    setTimeout(() => { setObj('World in play', 'Crown Run', 'How to win: reach the opposite back rank with your king, or checkmate.'); toast('Crown Run replaces Claim the Throne.'); }, 250); },
+  wake() { sfx('wake'); toast('White rolled 2: Crown Run wakes for both players.'); setTimeout(() => { const g = el('fx-objglow', null, document.getElementById('obj')); run(g, [{opacity: 0}, {opacity: .7, offset: .3}, {opacity: 0}], {duration: 800}); }, 500); },
+  miss() { sfx('roll'); toast('Black rolled 5: no world card wakes.'); },
+  async law() { setObj('World in play', 'Pandemonium', 'How to win: checkmate. Every move card played from now on becomes a law for both sides.');
+    await cast(2, N('c3'), N('e5'), {id: 'echo'});
+    const ol = document.getElementById('lawList'), li = document.createElement('li'); li.className = 'law';
+    li.innerHTML = '<i class="law__gem"></i><span>Echoing Hooves</span>'; ol.prepend(li); if (ol.children.length > 4) ol.lastElementChild.remove();
+    if (!rm()) li.animate([{opacity: 0, transform: 'translateY(-8px)'}, {opacity: 1, transform: 'none'}], {duration: 240});
+    sfx('law'); lawLight(li); },
+  async duelWon() { await move(N('f3'), N('e5')); sfx('clash'); shards(N('e5'), 'b', wild() ? 10 : 6); ring(N('e5'), css('--chaos'), {scale: 1.3}); jolt(4); },
+  async duelHeld() { const p = pcAt(N('f3')); if (!rm()) await p.animate([{transform: 'none'}, {transform: 'translate(-50%, -100%)'}, {transform: 'none'}], {duration: 380, easing: 'cubic-bezier(0.3, 0, 0.3, 1)'}).finished;
+    sfx('clank'); ring(N('e5'), css('--gold'), {scale: 1.2}); shards(N('f3'), 'w', wild() ? 10 : 6); p.remove(); pos[N('f3')] = null; },
+  async mate() { await move(N('d1'), N('h5')); await move(N('h5'), N('f7')); sfx('mate'); sqs.children[N('e8')].classList.add('is-check');
+    const dim = el('fx-veil', {'--c': 'rgba(11, 32, 25, .5)', mixBlendMode: 'normal'}); run(dim, [{opacity: 0}, {opacity: 1}], {duration: 900, fill: 'forwards'}).finished.then(() => {}, () => {});
+    if (!rm()) { wave(N('e8'), css('--chaos'), 1000); ring(N('e8'), css('--chaos'), {scale: 2.2, dur: 800}); jolt(8); } },
+  timeout() { sfx('buzz'); flash(document.getElementById('clkBot'), css('--chaos'), 700); toast('Time ran out: a random move was played for you.'); setTimeout(() => { sfx('move'); move(N('h2'), N('h3')); }, 400); }
+};
+let busy = false;
+document.querySelectorAll('[data-fx]').forEach(b => b.addEventListener('click', async () => {
+  if (busy) return; busy = true; reset(); [...document.getElementById('lawList').querySelectorAll('.law')].slice(2).forEach(x => x.remove());
+  try { await DEMO[b.dataset.fx](); } finally { setTimeout(() => { busy = false; }, 200); }
+}));
+document.querySelectorAll('[data-look]').forEach(b => b.addEventListener('click', () => { look = b.dataset.look; document.querySelectorAll('[data-look]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }));
+const rmb = document.querySelector('[data-rm]'); rmb.setAttribute('aria-pressed', String(rmOn));
+rmb.addEventListener('click', () => { rmOn = !rmOn; rmb.setAttribute('aria-pressed', String(rmOn)); });
+const sb = document.querySelector('[data-snd]');
+sb.addEventListener('click', () => { soundOn = !soundOn; sb.setAttribute('aria-pressed', String(soundOn)); sb.textContent = soundOn ? 'Sound on' : 'Sound off'; });
+document.querySelectorAll('[data-vol]').forEach(b => b.addEventListener('click', () => { vol = +b.dataset.vol; document.querySelectorAll('[data-vol]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); sfx('cast', 2); }));
+document.body.insertAdjacentHTML('beforeend', '<div class="fx fx--table" id="tableFx"></div>');
+reset();
+</script>
+</body>
+</html>
