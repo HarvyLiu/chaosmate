@@ -31,7 +31,9 @@ for (const name of ['select','arm','move','draw','world','handoff','reveal','due
 const last = name => { for (let i = events.length - 1; i >= 0; i--) if (events[i][0] === name) return events[i][1]; return null; };
 const count = name => events.filter(e => e[0] === name).length;
 const backup = {settings: localStorage.getItem('cm.settings'), decks: localStorage.getItem('cmDecks')};
-function defaults() { CM.settings.set({format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}); }
+// Classic Blitz unless a check says otherwise; Standard (per-move budget) has its own block below.
+function defaults() { CM.settings.set({clock: 'game', format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}); }
+function beginStandard(seed = 3) { CM.settings.set({clock: 'move', moveSec: 30, deckSize: 15, format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}); t = 0; ok(S.start({random: seeded(seed), now}), 'start Standard'); }
 function begin(seed = 1) { defaults(); t = 0; ok(S.start({random: seeded(seed), now}), 'start'); }
 function fisherYates(list, rng) { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 // Privacy rule during a handoff: no element in #screen, #overlay or #dialog may show the name of any
@@ -276,6 +278,32 @@ async function run() {
   begin(); play(52, 36); ok(!S.resign(), 'resign ignored during resolving');
   begin(); t = 180001; S.tick(t); eq([M.result, M.phase, M.clocks.White], ['Black seat wins · time', 'over', 0], 'timeout');
   begin(); play(52, 36); pass(); t = 180000 + 1; S.tick(t); eq(M.result, 'White seat wins · time', 'Black times out after reveal at t=0');
+
+  // --- Standard time control (docs/design/time-control.md): a fresh budget each ply, a random move on timeout
+  CM.settings.set({clock: 'move', deckSize: 25}); eq([CM.decks.size(), CM.decks.key('White').split('|')[1]], [25, 'Deck25'], 'Standard deck size and draft key');
+  ok([6, 10, 15, 20, 25].every(n => ['Standard','House Rules','Quiet Table'].every(p => { CM.settings.set({deckSize: n, preset: p}); return CM.decks.get('White').length === n && CM.decks.valid(CM.decks.get('Black')); })), 'starter decks fill every Standard size and preset');
+  CM.settings.set({clock: 'nonsense', moveSec: 31, deckSize: 7}); eq([CM.settings.clock, CM.settings.moveSec, CM.settings.deckSize], ['move', 30, 15], 'invalid Standard values fall back to the defaults');
+  eq([CM.settings.label({clock: 'move', moveSec: 45}), CM.settings.label({clock: 'game', format: 'Rapid'})], ['Standard \u00b7 45 s a move', 'Rapid \u00b7 10 + 5'], 'time-control labels');
+  beginStandard();
+  eq([M.clock, M.moveSec, M.deckSize, M.clocks.White, M.clocks.Black, M.decks.White.length], ['move', 30, 15, 30000, 30000, 15], 'Standard budgets and deck size');
+  t = 10000; S.tick(t); eq(M.clocks.White, 20000, 'the budget runs');
+  play(52, 36); eq([M.clocks.White, M.lastMove.timeout], [30000, false], 'the mover gets a fresh budget, no increment');
+  pass(); t += 5000; S.tick(t); eq(M.clocks.Black, 25000, "Black's budget starts at reveal");
+  let moves = count('move'); t += 25000; S.tick(t);
+  eq([count('move') - moves, M.phase, M.lastMove.timeout, M.lastMove.seat, M.lastMove.card, M.result, M.s.turn], [1, 'resolving', true, 'Black', null, '', 'White'], 'a spent budget plays a random move');
+  eq(M.clocks.Black, 30000, 'and refills the budget');
+  pass(); play(51, 35); eq(M.lastMove.timeout, false, 'the next move is not a timeout');
+  beginStandard(); M.hands.White = ['watch']; S.arm(0); t = 1000; play(52, 36);
+  eq(M.clocks.White, 35000, 'Pocket Watch adds five seconds to the next budget only'); pass(); play(12, 28); pass();
+  eq(M.clocks.White, 35000, 'the banked budget waits for the next turn'); t += 2000; play(51, 35); eq(M.clocks.White, 30000, 'then budgets are plain again');
+  beginStandard(); M.s = empty({14: 'P'}); M.s.b[4] = ''; M.s.b[0] = 'k'; play(14, 6); eq(M.phase, 'promote', 'promoting');
+  t = 30001; S.tick(t); eq([M.s.b[6], M.lastMove.timeout, M.phase], ['Q', true, 'resolving'], 'a timeout while promoting makes a queen');
+  beginStandard(); M.s = empty({52: 'P'}); M.hands.White = ['drummer']; S.arm(0); play(52, 44); eq(M.phase, 'place', 'placing');
+  t = 30001; S.tick(t); const placed = last('effect');
+  ok(placed && placed.kind === 'place' && placed.at >= 48 && placed.at <= 55 && M.s.b[placed.at] === 'P' && M.lastMove.timeout, 'a timeout while placing picks a random second-rank square');
+  beginStandard(); M.s = empty({35: 'P', 28: 'p'}); M.s.mode = 'duel'; play(35, 28);
+  eq(M.phase, 'duel', 'duel opens in Standard'); t += 60000; S.tick(t); eq([M.phase, M.clocks.White], ['duel', 30000], 'the budget waits during a duel');
+  S.quit(); defaults();
 
   // --- settle requested during move dispatch is deferred until all move events are out
   begin(); const order = []; const offs = ['move','draw','handoff'].map(n => CM.bus.on(n, () => { order.push(n); if (n === 'move') S.settle(); }));

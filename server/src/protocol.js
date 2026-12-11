@@ -1,6 +1,6 @@
 // Message protocol v1 (design section 2): constants, strict frame schema, settings and deck checks,
 // and the per-socket frame token bucket. Pure module: no mutable module-level state.
-import {cards, formats, makeDecks} from './gen/engine.js';
+import {cards, formats, makeDecks, CLOCKS, MOVE_SECS, DECK_SIZES} from './gen/engine.js';
 import {TOKEN_RE} from './codes.js';
 
 export const P = 1;
@@ -32,7 +32,7 @@ export function offeredProtocols(header) {
 export const protocolHeaders = header => offeredProtocols(header).cm1 ? {'Sec-WebSocket-Protocol': SUBPROTOCOL} : {};
 
 export const MAX_FRAME_BYTES = 4096;
-export const MAX_DECK = 32; // Largest format deck is 18; validDeck enforces the exact size.
+export const MAX_DECK = 32; // Largest deck is 25 (Standard); validDeck enforces the exact size.
 export const MAX_V = 2 ** 31 - 1;
 export const MAX_CLOCK_MS = 24 * 3600 * 1000;
 export const MAX_SHIFT_MS = 30 * 24 * 3600 * 1000;
@@ -108,16 +108,22 @@ export function parseFrame(text) {
 }
 
 // Settings from create: normalised like settings.js clean(), but bad values are rejected, not defaulted.
-// -> {format, preset, worlds} (worlds in catalog order) | null
+// Time control (docs/design/time-control.md): clock 'move' (Standard) needs moveSec and deckSize from the engine's
+// lists and drops format; clock 'game' (Classic) needs format. A missing clock means Classic (a client from before
+// the change; its hello then gets error outdated).
+// -> {clock: 'move', moveSec, deckSize, preset, worlds} | {clock: 'game', format, preset, worlds} (worlds in catalog order) | null
 export function validSettings(x) {
   if (!isObj(x)) return null;
-  const {format, preset, worlds} = x;
-  if (typeof format !== 'string' || !FORMATS.includes(format)) return null;
+  const {format, preset, worlds, moveSec, deckSize} = x, clock = x.clock === undefined ? 'game' : x.clock;
+  if (!CLOCKS.includes(clock)) return null;
+  const time = clock === 'move' ? {clock, moveSec, deckSize} : {clock, format};
+  if (clock === 'move' && !(MOVE_SECS.includes(moveSec) && DECK_SIZES.includes(deckSize))) return null;
+  if (clock === 'game' && (typeof format !== 'string' || !FORMATS.includes(format))) return null;
   if (typeof preset !== 'string' || !PRESETS.includes(preset)) return null;
   if (!Array.isArray(worlds) || worlds.length > CHAOS.length) return null;
   if (!worlds.every(id => typeof id === 'string' && CHAOS.includes(id))) return null;
   if (new Set(worlds).size !== worlds.length) return null;
-  return {format, preset, worlds: CHAOS.filter(id => worlds.includes(id))};
+  return {...time, preset, worlds: CHAOS.filter(id => worlds.includes(id))};
 }
 
 // A ready deck: exactly the format's size and valid under the room's settings (decks.js rules).

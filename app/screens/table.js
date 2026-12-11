@@ -309,7 +309,8 @@
       if (B.time.textContent !== txt) B.time.textContent = txt;
       const run = running() && CM.session.activeSeat() === seat;
       B.bar.classList.toggle('is-running', run);
-      B.bar.classList.toggle('is-low', ms < 20000 && !!M.s);
+      // Standard (per-move budget): only the running seat's last 10 s are low; Classic: under 20 s.
+      B.bar.classList.toggle('is-low', !!M.s && (M.clock === 'move' ? run && ms < 10000 : ms < 20000));
     }
     function bars() {
       const winner = M.phase === 'over' ? (describe(M.result).headline.match(/^(White|Black) wins/) || [])[1] : null;
@@ -372,8 +373,7 @@
       }
     }
     function format() {
-      const f = formats[M.format] || formats.Blitz;
-      el.format.textContent = `${M.format || 'Blitz'} \u00b7 ${f[0] / 60} + ${f[1]}`;
+      el.format.textContent = CM.settings.label(M);
     }
     function movesList() {
       const rows = st.history.slice(-6);
@@ -668,6 +668,8 @@
       if (st.playedId || d.card) hidePlayed(false);
       if (d.card) st.playedId = d.card;
       paint(); bars(); counts(); status();
+      // Online there is no curtain: say when a spent Standard budget played the move.
+      if (M.seat && M.lastMove && M.lastMove.timeout) CM.shell.toast(M.lastMove.seat === M.seat ? 'Time ran out: a random move was played for you.' : `${M.lastMove.seat}'s time ran out: a random move was played.`);
       // Reduced motion still waits 150 ms so the played card's fade can show.
       later(() => CM.session.settle(), reduced() ? 150 : d.card ? 480 : 260);
     });

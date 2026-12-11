@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en" data-no-boot>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mockup: Standard and Classic time control</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../app/styles/tokens.css">
+<link rel="stylesheet" href="../../app/styles/base.css">
+<link rel="stylesheet" href="../../app/styles/cards.css">
+<link rel="stylesheet" href="../../app/styles/title.css">
+<link rel="stylesheet" href="../../app/styles/setup.css">
+<link rel="stylesheet" href="../../app/styles/table.css">
+<link rel="stylesheet" href="../../app/styles/hand.css">
+<link rel="stylesheet" href="../../app/styles/moments.css">
+<link rel="stylesheet" href="../../app/styles/collection.css">
+<link rel="stylesheet" href="../../app/styles/online.css">
+<style>
+/* Mockup-only styles. Variant A reuses .segmented; variant B adds a stepper (a new kind of component). */
+.tc-kind { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tc-kind > button { min-height: 52px !important; }
+.tc-rows { display: grid; gap: 10px; margin-top: 10px; }
+.tc-row { display: grid; grid-template-columns: 7.5em 1fr; align-items: center; gap: 10px; }
+.tc-row__name { font-size: .8rem; font-weight: 700; color: var(--cream-2); }
+.tc-row .setup__seg { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tc-row .setup__seg > button { min-height: 40px !important; padding: 4px 2px; }
+.tc-note { margin: 8px 0 0; font-size: .78rem; color: var(--cream-2); }
+.stepper { display: inline-grid; grid-template-columns: 40px 5.5em 40px; align-items: center; border-radius: 999px;
+  background: var(--felt-0); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .1); padding: 4px; }
+.stepper button { height: 36px; border: 0; border-radius: 999px; background: rgba(255, 250, 240, .08); color: var(--cream-0);
+  font-size: 1.1rem; font-weight: 700; }
+.stepper output { text-align: center; font-weight: 700; color: var(--gold); font-variant-numeric: tabular-nums; }
+.mock-bar { position: fixed; right: 12px; bottom: 12px; z-index: 50; display: flex; gap: 6px; padding: 6px;
+  border-radius: 12px; background: #000c; font: 600 12px system-ui; color: #fff; }
+.mock-bar button { font: inherit; padding: 4px 8px; border-radius: 8px; border: 1px solid #fff6; background: none; color: #fff; }
+.mock-bar button[aria-pressed="true"] { background: #f4c14f; color: #000; }
+</style>
+</head>
+<body>
+<main id="screen"></main>
+<div id="overlay"></div>
+<dialog id="dialog" class="cm-dialog"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<div class="mock-bar" aria-label="Mockup variant">Variant
+  <button type="button" data-variant="A" aria-pressed="true">A: choices</button>
+  <button type="button" data-variant="B" aria-pressed="false">B: steppers</button>
+</div>
+<script src="../../pieces.js"></script>
+<script src="../../game.js"></script>
+<script src="../../card-art.js"></script>
+<script src="../../app/core/bus.js"></script>
+<script src="../../app/core/settings.js"></script>
+<script src="../../app/core/decks.js"></script>
+<script src="../../app/core/session.js"></script>
+<script src="../../app/core/config.js"></script>
+<script src="../../app/core/online.js"></script>
+<script src="../../app/core/shell.js"></script>
+<script src="../../app/ui/card.js"></script>
+<script src="../../app/ui/hand.js"></script>
+<script src="../../app/screens/title.js"></script>
+<script src="../../app/screens/setup.js"></script>
+<script src="../../app/screens/table.js"></script>
+<script src="../../app/screens/moments.js"></script>
+<script src="../../app/screens/collection.js"></script>
+<script src="../../app/screens/online.js"></script>
+<script>
+// Mockup only: mounts the real setup screen, then swaps the Time control section for the proposal.
+const mock = {kind: 'move', sec: 30, cards: 15, tier: 'Blitz', variant: 'A'};
+const SECS = [15, 30, 45, 60, 90], DECKS = [6, 10, 15, 20, 25];
+const SEC_STEPS = [10, 15, 20, 30, 45, 60, 90, 120];
+const seg = (attr, list, cur, fmt) => list.map(v =>
+  `<button type="button" data-${attr}="${v}" aria-pressed="${v === cur}"><span class="setup__seg-main">${fmt(v)}</span></button>`).join('');
+function standardRows() {
+  if (mock.variant === 'A') return '<div class="tc-rows">' +
+    `<div class="tc-row"><span class="tc-row__name">Time per move</span><div class="segmented setup__seg" role="group" aria-label="Time per move">${seg('sec', SECS, mock.sec, v => `${v} s`)}</div></div>` +
+    `<div class="tc-row"><span class="tc-row__name">Cards per game</span><div class="segmented setup__seg" role="group" aria-label="Cards per game">${seg('cards', DECKS, mock.cards, v => v)}</div></div>` +
+    '</div><p class="tc-note">When time runs out, a random legal move is played for you.</p>';
+  return '<div class="tc-rows">' +
+    `<div class="tc-row"><span class="tc-row__name">Time per move</span><span class="stepper"><button type="button" data-step="sec" data-d="-1" aria-label="Less time">−</button><output>${mock.sec} s</output><button type="button" data-step="sec" data-d="1" aria-label="More time">+</button></span></div>` +
+    `<div class="tc-row"><span class="tc-row__name">Cards per game</span><span class="stepper"><button type="button" data-step="cards" data-d="-1" aria-label="Fewer cards">−</button><output>${mock.cards}</output><button type="button" data-step="cards" data-d="1" aria-label="More cards">+</button></span></div>` +
+    '</div><p class="tc-note">When time runs out, a random legal move is played for you.</p>';
+}
+function classicRow() {
+  return '<div class="segmented setup__seg" role="group" aria-label="Game clock" style="margin-top:10px">' +
+    Object.keys(formats).map(f => `<button type="button" data-tier="${f}" aria-pressed="${f === mock.tier}">` +
+      `<span class="setup__seg-main">${f} <b>${formats[f][0] / 60}+${formats[f][1]}</b></span><span class="setup__seg-sub">${formats[f][2]}-card decks</span></button>`).join('') +
+    '</div>';
+}
+let offs = [];
+function render() {
+  const sec = document.querySelector('[aria-labelledby="setup-time-label"]');
+  if (!sec) return;
+  offs.forEach(f => f()); offs = [];
+  sec.innerHTML = '<h2 class="setup__label" id="setup-time-label">Time control</h2>' +
+    '<div class="segmented setup__seg tc-kind" role="group" aria-labelledby="setup-time-label">' +
+      `<button type="button" data-kind="move" aria-pressed="${mock.kind === 'move'}"><span class="setup__seg-main">Standard</span><span class="setup__seg-sub">Fixed time per move</span></button>` +
+      `<button type="button" data-kind="game" aria-pressed="${mock.kind === 'game'}"><span class="setup__seg-main">Classic</span><span class="setup__seg-sub">Game clock</span></button>` +
+    '</div>' + (mock.kind === 'move' ? standardRows() : classicRow());
+  sec.querySelectorAll('.segmented').forEach(g => offs.push(CM.motion.glide(g)));
+  // Rename the Table rules preset (display only).
+  const std = document.querySelector('[data-preset="Standard"] .setup__seg-main');
+  if (std) std.textContent = 'Full Table';
+  const size = mock.kind === 'move' ? mock.cards : formats[mock.tier][2];
+  document.querySelectorAll('[data-size]').forEach(n => { n.textContent = size; });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if (d.variant) { mock.variant = d.variant; document.querySelectorAll('[data-variant]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }
+  else if (d.kind) mock.kind = d.kind;
+  else if (d.sec) mock.sec = Number(d.sec);
+  else if (d.cards) mock.cards = Number(d.cards);
+  else if (d.tier) mock.tier = d.tier;
+  else if (d.step === 'sec') { const i = SEC_STEPS.indexOf(mock.sec); mock.sec = SEC_STEPS[Math.max(0, Math.min(SEC_STEPS.length - 1, i + Number(d.d)))]; }
+  else if (d.step === 'cards') mock.cards = Math.max(6, Math.min(25, mock.cards + Number(d.d)));
+  else return;
+  if (d.kind || d.variant || d.step) render();
+  else b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  if (d.cards || d.tier) document.querySelectorAll('[data-size]').forEach(n => { n.textContent = mock.kind === 'move' ? mock.cards : formats[mock.tier][2]; });
+}, true);
+document.addEventListener('DOMContentLoaded', async () => {
+  await CM.shell.boot({screen: 'setup'});
+  setTimeout(render, 50);
+});
+</script>
+</body>
+</html>

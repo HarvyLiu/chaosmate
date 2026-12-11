@@ -79,8 +79,8 @@ test('view: fields, own hand, counts, sealed fight without choices, clocks as of
     chooser: 'Black', round: 1, h: [2, 2], choices: [2], last: null};
   room.m.phase = 'duel';
   const v = view(room, 'Black', T0 + 1260);
-  assert.deepStrictEqual(Object.keys(v).sort(), ['clocks', 'deckCount', 'fight', 'format', 'fresh', 'hand', 'handCount',
-    'lastMove', 'phase', 'preset', 'result', 'running', 's', 'scores', 'used', 'worlds'].sort());
+  assert.deepStrictEqual(Object.keys(v).sort(), ['clock', 'clocks', 'deckCount', 'deckSize', 'fight', 'format', 'fresh', 'hand', 'handCount',
+    'lastMove', 'moveSec', 'phase', 'preset', 'result', 'running', 's', 'scores', 'used', 'worlds'].sort());
   assert.deepStrictEqual(v.hand, ['swap']);
   assert.deepStrictEqual(v.used, {White: [], Black: []}, 'used piles are public');
   assert.deepStrictEqual(v.handCount, {White: 2, Black: 1});

@@ -211,6 +211,11 @@ async function createRoom(page, scenario, touch = false) {
   ok(await page.eval('document.querySelector("[data-start]").textContent.trim()') === 'Create room', `${page.name}: setup shows Create room when Online is chosen`);
   ok(await page.eval('getComputedStyle(document.querySelector(".deck-slot[data-seat=Black]")).display === "none" || document.querySelector(".deck-slot[data-seat=Black]").offsetParent === null'), 'the Black deck slot is hidden online');
   const d = DECKS[scenario];
+  // These scenarios use 10-card decks: Classic Blitz (Standard, 15 cards, is the default since time-control.md).
+  await press(page, '[data-clock="game"]', touch);
+  await page.waitFor('CM.settings.clock === "game" && document.querySelector("[data-format=Blitz]").offsetParent !== null', 3000);
+  await press(page, '[data-format="Blitz"]', touch);
+  await page.waitFor('CM.settings.format === "Blitz"', 3000);
   if (d.settings.preset === 'House Rules') {
     await press(page, '[data-preset="House Rules"]', touch);
     await page.waitFor('document.querySelector("[data-world=race]").offsetParent !== null', 3000);

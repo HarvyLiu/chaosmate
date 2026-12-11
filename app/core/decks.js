@@ -1,6 +1,8 @@
 'use strict';
 // CM.decks: deck rules and storage, ported from v2 binder.js/ui.js.
-// Storage: localStorage.cmDecks = {"preset|format|worlds|seat": [ids]} (same keys as v2).
+// Storage: localStorage.cmDecks = {"preset|format|worlds|seat": [ids]} (same keys as v2). In Standard time control
+// (settings.clock 'move') the format part is 'Deck<size>', e.g. Deck15 (docs/design/time-control.md).
+// Rank quotas follow the deck size: up to 6 the Bullet row, up to 10 Blitz, else Rapid, scaled by size/18 above 18.
 // A saved draft that breaks today's rules (a rarity change, a narrower preset) keeps its longest valid
 // prefix and is stored back; only a missing or non-list draft falls back to the starter deck.
 (function () {
@@ -13,20 +15,24 @@
   }
   function store() { try { localStorage.setItem('cmDecks', JSON.stringify(saved)); } catch {} }
   const cfg = () => CM.settings;
-  const size = () => formats[cfg().format][2];
+  const standard = () => cfg().clock === 'move';
+  const size = () => standard() ? cfg().deckSize : formats[cfg().format][2];
   const cap = id => cards[id][0] >= 4 ? 1 : 2;
-  const key = seat => [cfg().preset, cfg().format, cfg().worlds.join(','), seat].join('|');
+  const key = seat => [cfg().preset, standard() ? 'Deck' + size() : cfg().format, cfg().worlds.join(','), seat].join('|');
   function pool() {
     const {preset, worlds} = cfg();
     return Object.keys(cards).filter(k => preset === 'Quiet Table' ? cards[k][0] < 3
       : preset === 'House Rules' && cards[k][0] === 5 ? worlds.includes(k) : true);
   }
   function quotas() {
-    const q = LIMITS[cfg().format].slice();
+    const n = size(), tier = n <= 6 ? 'Bullet' : n <= 10 ? 'Blitz' : 'Rapid';
+    let q = LIMITS[tier].slice();
     if (cfg().preset === 'Quiet Table') {
       q.fill(0, 3);
-      if (cfg().format === 'Rapid') [q[0], q[1]] = [8, 6];
-    } else if (cfg().preset === 'House Rules') {
+      if (tier === 'Rapid') [q[0], q[1]] = [8, 6];
+    }
+    if (n > 18) q = q.map(x => Math.ceil(x * n / 18));
+    if (cfg().preset === 'House Rules') {
       q[5] = Math.min(q[5], pool().filter(id => cards[id][0] === 5).length);
     }
     return q;
@@ -61,7 +67,7 @@
       for (const id of order) if (!reason(list, id)) list.push(id);
       if (list.length === size()) return list;
     }
-    throw new Error(`Insufficient legal cards for ${cfg().preset} / ${cfg().format}`);
+    throw new Error(`Insufficient legal cards for ${cfg().preset} / ${size()} cards`);
   }
   function check(seat) { if (!SEATS.includes(seat)) throw new Error('Unknown seat ' + seat); }
   // Longest prefix of `list` that is a valid draft under the current settings.

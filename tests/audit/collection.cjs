@@ -16,7 +16,7 @@ const anyDialogOpen = '!!document.querySelector("dialog[open]")';
 async function openCollection(options, params) {
   const page = await cdp.open(URL, options);
   await page.waitFor('window.CM && CM.shell && CM.shell.current() && !document.documentElement.classList.contains("is-transitioning")', 5000);
-  await page.eval(() => { localStorage.clear(); CM.decks.reload(); CM.settings.set({format: 'Blitz', preset: 'Standard'}); });
+  await page.eval(() => { localStorage.clear(); CM.decks.reload(); CM.settings.set({clock: 'game', format: 'Blitz', preset: 'Standard'}); });
   await page.eval(p => CM.shell.go('collection', p), params || {seat: 'White', back: 'setup'});
   await page.waitFor('CM.shell.current() === "collection" && !document.documentElement.classList.contains("is-transitioning")', 3000);
   await page.wait(150);
@@ -170,7 +170,9 @@ async function desktop() {
     ok(out.summary === 'Blitz \u00b7 Quiet Table \u00b7 10-card decks' && out.off === 3, 'summary and quotas follow settings');
     await page.eval('document.querySelector("[data-group=out]").scrollIntoView({block: "start"})'); await page.wait(100);
     await page.screenshot(path.join(SHOTS, 'collection-quiet-1440x900.png'));
-    await page.eval('CM.settings.set({preset: "Standard"})'); await page.wait(300);
+    await page.eval('CM.settings.set({clock: "move", deckSize: 20, preset: "Standard"})'); await page.wait(300);
+    ok(await page.eval('document.querySelector(".cl-summary__text").textContent') === 'Standard \u00b7 Full Table \u00b7 20-card decks', 'summary follows the Standard deck size');
+    await page.eval('CM.settings.set({clock: "game", preset: "Standard"})'); await page.wait(300);
     const churn = await page.mutations.stop();
     ok(churn['.cl-tile'] === 0, 'settings change keeps tile nodes: ' + JSON.stringify(churn));
     ok(await page.eval('document.querySelectorAll(".cl-tile.is-out").length === 0 && document.querySelector("[data-group=out]").hidden'), 'Standard: no excluded cards');

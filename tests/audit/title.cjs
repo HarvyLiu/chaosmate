@@ -209,6 +209,14 @@ async function interactions() {
     await settled(page, 'setup');
     const startNode = await page.eval('window.__start = document.querySelector("[data-start]"), true');
     ok(startNode, 'setup mounted');
+    // Time control (docs/design/time-control.md): Standard is the default, with time per move and cards per game.
+    ok(await page.eval('CM.settings.clock === "move" && !document.querySelector("[data-tc=move]").hidden && document.querySelector("[data-tc=game]").hidden'), 'Standard is the default time control');
+    ok(await page.eval('document.querySelector("[data-sec=\'30\']").getAttribute("aria-pressed") === "true" && document.querySelector(".deck-slot[data-seat=White] [data-size]").textContent === "15"'), 'Standard defaults: 30 s, 15 cards');
+    ok(await page.eval('document.querySelector("[data-preset=Standard]").textContent === "Full Table"'), 'the Standard preset shows as Full Table');
+    await page.click('[data-sec="45"]'); await page.click('[data-cards="20"]');
+    ok(await page.eval('CM.settings.moveSec === 45 && CM.settings.deckSize === 20 && document.querySelector(".deck-slot[data-seat=White] [data-size]").textContent === "20"'), 'time per move and cards per game');
+    await page.click('[data-clock="game"]');
+    ok(await page.eval('CM.settings.clock === "game" && document.querySelector("[data-tc=move]").hidden && !document.querySelector("[data-tc=game]").hidden'), 'Classic shows the game-clock tiers');
     await page.click('[data-format="Rapid"]');
     ok(await page.eval('CM.settings.format === "Rapid" && document.querySelector("[data-format=Rapid]").getAttribute("aria-pressed") === "true"'), 'format \u2192 Rapid');
     ok(await page.eval('document.querySelector(".deck-slot[data-seat=White] [data-size]").textContent === "18"'), 'deck size follows format');

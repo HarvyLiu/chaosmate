@@ -246,7 +246,10 @@ const FUZZ = [
   [{format: 'Rapid', preset: 'Standard', worlds: ['duel', 'race', 'hill']}, 12],
   [{format: 'Blitz', preset: 'House Rules', worlds: ['duel']}, 8],
   [{format: 'Bullet', preset: 'Quiet Table', worlds: ['duel', 'race', 'hill']}, 4],
-  [{format: 'Rapid', preset: 'House Rules', worlds: ['duel', 'hill']}, 8]
+  [{format: 'Rapid', preset: 'House Rules', worlds: ['duel', 'hill']}, 8],
+  // Standard time control (docs/design/time-control.md): deck sizes 25 and 6; clocks are not compared here.
+  [{clock: 'move', moveSec: 30, deckSize: 25, preset: 'Standard', worlds: ['duel', 'race', 'hill']}, 4],
+  [{clock: 'move', moveSec: 15, deckSize: 6, preset: 'Quiet Table', worlds: []}, 2]
 ];
 test('seeded random games agree ply by ply', () => {
   const seen = {duel: 0, world: 0, awakened: 0, dormant: 0, pending: 0, plies: 0, over: 0};

@@ -804,3 +804,76 @@ test('Cards A: Pandemonium makes later move cards laws for both seats; the serve
   assert.deepStrictEqual(errorsIn(r.out), [], 'Black steps sideways with no card: the law');
   assert.equal(r.room.m.s.b[27], 'p');
 });
+
+// ---- Standard time control (docs/design/time-control.md) ----
+const STD = {clock: 'move', moveSec: 30, deckSize: 15, preset: 'Standard', worlds: ['duel', 'race', 'hill']};
+const SEC = 1000;
+const flagOf = room => room.m.since + room.m.clocks[room.m.running]; // match.js flagAt (nextAlarm may be the liveness tick)
+
+test('Standard: per-move budgets, no increment, Pocket Watch adds to the next budget only', () => {
+  let {room} = start(STD);
+  assert.deepStrictEqual([room.m.clock, room.m.moveSec, room.m.deckSize, room.m.clocks], ['move', 30, 15, {White: 30 * SEC, Black: 30 * SEC}]);
+  assert.equal(room.m.decks.White.length + room.m.hands.White.length, 15, 'fifteen-card decks');
+  assert.equal(flagOf(room), T0 + 260 + 30 * SEC);
+  let r = go(room, 'White', mv(room, 52, 36), T0 + 5000);
+  room = r.room;
+  assert.deepStrictEqual(room.m.clocks, {White: 30 * SEC, Black: 30 * SEC}, 'the mover gets a fresh budget');
+  assert.equal(room.m.lastMove.timeout, false);
+  const v = msgsTo(r.out, 'Black', 'update')[0].view;
+  assert.deepStrictEqual([v.clock, v.moveSec, v.deckSize], ['move', 30, 15]);
+  room = json(room); room.m.hands.Black.push('watch');
+  room = go(room, 'Black', mv(room, 12, 28, 'watch'), T0 + 9000).room;
+  assert.equal(room.m.clocks.Black, 35 * SEC, 'Pocket Watch banks five seconds on the next budget');
+  room = go(room, 'White', mv(room, 51, 35), T0 + 12000).room;
+  assert.equal(flagOf(room), T0 + 12000 + 260 + 35 * SEC, 'the banked budget runs on the next turn');
+  room = go(room, 'Black', mv(room, 11, 19), T0 + 14000).room;
+  assert.equal(room.m.clocks.Black, 30 * SEC, 'then plain again');
+});
+
+test('Standard: a spent budget plays a random legal move by alarm; late alarms give the same game', () => {
+  const {room} = start(STD);
+  const flag = T0 + 260 + 30 * SEC;
+  assert.equal(R.alarm(room, {now: flag - 1, random: mulberry32(5)}).room.v, room.v, 'nothing before the flag');
+  const r = R.alarm(room, {now: flag, random: mulberry32(5)});
+  const m = r.room.m;
+  assert.equal(r.room.v, room.v + 1); assert.equal(r.room.state, 'playing');
+  assert.deepStrictEqual(eventsOf(r.out).map(e => e.name).filter(n => n !== 'draw'), ['move']);
+  assert.deepStrictEqual([m.lastMove.seat, m.lastMove.card, m.lastMove.timeout, m.s.turn, m.running], ['White', null, true, 'Black', 'Black']);
+  assert.ok(legal(room.m.s, m.lastMove.from).includes(m.lastMove.to), 'a legal move');
+  assert.equal(m.since, flag + 260, 'the next budget starts from the flag time');
+  assert.equal(m.clocks.White, 30 * SEC);
+  const late = R.alarm(room, {now: flag + 700, random: mulberry32(5)});
+  assert.deepStrictEqual(late.room.m.s, m.s, 'a late alarm plays the same move'); assert.equal(late.room.m.since, m.since);
+  // An intent after the flag finds the move already made.
+  const g = go(room, 'White', mv(room, 52, 36), flag + 50, mulberry32(5));
+  assert.deepStrictEqual(errorsIn(g.out), ['stale']); assert.equal(g.room.m.lastMove.timeout, true);
+  // Both seats away: each flag plays on in turn, at its own time.
+  const far = R.alarm(room, {now: flag + 2 * (30 * SEC + 260) + 10, random: mulberry32(5)});
+  assert.equal(far.room.v, room.v + 3); assert.equal(far.room.m.s.turn, 'Black');
+  // Entry points without a random leave the flag to the alarm, which is already due.
+  const d = R.dropped(room, {seat: 'Black', now: flag + 10});
+  assert.equal(d.room.v, room.v); assert.ok(R.nextAlarm(d.room) <= flag + 10);
+});
+
+test('Standard: duel picks get fresh budgets, a pick timeout picks at random, the defender keeps its next budget', () => {
+  let room = duelRoom(STD);
+  room = json(room); room.m.clocks.Black = 33 * SEC; // as if Black had banked a Pocket Watch
+  room = go(room, 'White', mv(room, 36, 27), T0 + 3000).room;
+  assert.deepStrictEqual([room.m.phase, room.m.running, room.m.clocks.White, room.m.since], ['duel', 'White', 30 * SEC, T0 + 3000]);
+  room = go(room, 'White', {t: 'duel', v: room.v, pick: 1}, T0 + 4000).room;
+  assert.deepStrictEqual([room.m.running, room.m.clocks.Black, room.m.fight.keep], ['Black', 30 * SEC, 33 * SEC]);
+  assert.equal(flagOf(room), T0 + 4000 + 30 * SEC);
+  const r = R.alarm(room, {now: T0 + 4000 + 30 * SEC, random: mulberry32(9)});
+  assert.equal(r.room.v, room.v + 1, 'a random pick'); assert.equal(eventsOf(r.out)[0].name, 'duel');
+  room = r.room;
+  let t = T0 + 40000;
+  while (room.m.phase === 'duel') { t += 100; room = go(room, room.m.fight.chooser, {t: 'duel', v: room.v, pick: 0}, t).room; }
+  assert.equal(room.m.running, 'Black');
+  assert.equal(room.m.clocks.Black, 33 * SEC, "the defender's own next budget is back");
+  assert.equal(room.m.clocks.White, 30 * SEC);
+});
+
+test('Standard rooms keep Classic rooms unchanged: no clock means Classic', () => {
+  const {room} = start(BLITZ);
+  assert.equal(room.m.clock, 'game'); assert.equal(room.m.clocks.White, 180000);
+});

@@ -107,6 +107,7 @@
   }
   function details(m) {
     const out = [];
+    if (m.timeout) out.push('Time ran out: a random move was played');
     if (m.outcome === 'capture won') out.push('Won the duel');
     if (m.outcome === 'defended') out.push('Lost the duel; the attacker fell');
     else if (m.captured) out.push(`Captured a ${PIECE[m.captured.toLowerCase()].toLowerCase()}`);

@@ -295,7 +295,7 @@ it('create, join (good, full), hello, bad token, first frame must be hello', asy
   const dashed = c.code.slice(0, 2).toLowerCase() + '-' + c.code.slice(2).toLowerCase();
   const j = await post(`/api/rooms/${dashed}/join`, {p: 1});
   assert.equal(j.status, 200);
-  assert.deepEqual({code: j.body.code, seat: j.body.seat, settings: j.body.settings}, {code: c.code, seat: 'Black', settings: BLITZ});
+  assert.deepEqual({code: j.body.code, seat: j.body.seat, settings: j.body.settings}, {code: c.code, seat: 'Black', settings: {clock: 'game', ...BLITZ}}); // a request without clock is Classic
   const full = await post(`/api/rooms/${c.code}/join`, {p: 1});
   assert.equal(full.status, 404); assert.equal(full.body.code, 'not_found');
   const A = connect(c.code, {token: c.token, ip: c.ip});
@@ -504,6 +504,21 @@ it('flag falls by alarm with no traffic', async () => {
     assert.deepEqual(m.events.map(e => e.name), ['over']);
     assert.equal(m.view.clocks.White, 0);
   }
+});
+
+// Time control (docs/design/time-control.md): a spent Standard budget plays a random move by alarm.
+it('Standard: a spent move budget plays a random legal move by alarm with no traffic', async () => {
+  const STD = {clock: 'move', moveSec: 15, deckSize: 6, preset: 'Standard', worlds: []};
+  const r = await pair(STD);
+  await begin(r, starter(STD), starter(STD));
+  await r.A.debug({clocks: {White: 800, Black: 15000}});
+  const t0 = Date.now();
+  const m = await r.B.next(x => x.t === 'update' && x.events.some(e => e.name === 'move'), 4000, 'timeout move');
+  assert.ok(Date.now() - t0 >= 600, 'not before the flag');
+  assert.deepEqual([m.view.clock, m.view.moveSec, m.view.deckSize], ['move', 15, 6]);
+  assert.deepEqual([m.view.lastMove.seat, m.view.lastMove.timeout, m.view.lastMove.card, m.view.result, m.view.running],
+    ['White', true, null, '', 'Black']);
+  assert.equal(m.view.clocks.White, 15000, 'the mover has a fresh budget');
 });
 
 it('grace expiry ends the match by abandonment; expiry closes with reason abandoned', async () => {

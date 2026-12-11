@@ -40,6 +40,8 @@ const cards={
 // Pandemonium: cards that only generate moves become laws; effect cards, control cards and worlds never do.
 const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket'].includes(k)));
 const formats={Bullet:[60,0,6],Blitz:[180,2,10],Rapid:[600,5,18]};
+// Standard time control (docs/design/time-control.md): a fixed budget per move and a chosen deck size.
+const CLOCKS=['move','game'],MOVE_SECS=[15,30,45,60,90],DECK_SIZES=[6,10,15,20,25];
 const side=p=>p&& (p===p.toUpperCase()?'White':'Black'), enemy=s=>s==='White'?'Black':'White';
 const xy=(x,y)=>x>=0&&x<8&&y>=0&&y<8?8*y+x:-1, square=i=>'abcdefgh'[i%8]+(8-(i>>3));
 function start(){return {b:('rnbqkbnrpppppppp' + '.'.repeat(32)+'PPPPPPPPRNBQKBNR').split('').map(p=>p==='.'?'':p),turn:'White',rights:'KQkq',ep:-1,mode:null,awake:false};}
@@ -169,4 +171,11 @@ function applyEffects(m,seat,effects=[],random=Math.random){const out=[];for(con
  case 'place':out.push({kind:'place',seat,at:e.at});break;
  default:throw new Error('Unknown effect '+e.kind);}}return out;}
 function draw(s,deck,hand,random=Math.random){if(!deck.length)return '';const id=deck.pop();hand.push(id);if(cards[id][0]!==5||s.awake)return '';const die=1+Math.floor(random()*6);s.awake=die===6;return `Chaos die: ${die}. `+(s.awake?'Both hands awaken!':'Dormant until the next Chaos draw.');}
+// Standard timeout: a uniformly random legal move with no card; only when there is none, a random move over the
+// given (already playable) hand cards. A promotion becomes a queen; Drummer Boy places at a random square. null if none.
+function randomMove(s,random=Math.random,hand=[]){for(const pool of [[null],[...new Set(hand)]]){const moves=[];
+ for(const c of pool)for(let i=0;i<64;i++)for(const j of legal(s,i,c||undefined))moves.push([i,j,c]);if(!moves.length)continue;
+ const [from,to,card]=moves[Math.floor(random()*moves.length)],promo=isPawn(s.b[from])&&endRank(to)?'q':null;
+ let place=null;if(card==='drummer'){const q=placements(s,from,to,promo||undefined);place=q[Math.floor(random()*q.length)];}
+ return {from,to,card,promo,place};}return null;}
 function shuffle(list){const a=list.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}

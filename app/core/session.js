@@ -5,6 +5,9 @@
 // Phases: idle → play → (promote) → (place) → (duel) → resolving → (handoff → play | over).
 // 'place' (Drummer Boy) picks the pawn's square before the move is sent or committed: place(sq | null).
 // Clocks run in 'play', 'promote' and 'place'; they pause in 'resolving', 'handoff', 'duel' and 'over'.
+// Time control (docs/design/time-control.md): M.clock 'game' (Classic) spends a game clock with increment and loses
+// on time; 'move' (Standard) gives each ply a fresh M.moveSec budget (Pocket Watch adds 5 s to the mover's next
+// one), and a budget that runs out plays a random legal move (engine randomMove), marked lastMove.timeout.
 // start() returns false unless both seats' decks are full (CM.decks.ready).
 // After 'move' the table calls CM.session.settle().
 // Duels: duelChoose(n, seat) — n is 0 Strike, 1 Guard, 2 Feint; seat must be the current
@@ -19,11 +22,11 @@
     s: null, hands: {White: [], Black: []}, decks: {White: [], Black: []},
     clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, used: {White: [], Black: []}, phase: 'idle',
     selected: -1, held: -1, result: '', lastMove: null, fresh: {White: false, Black: false},
-    fight: null, promotion: null, placing: null, format: null, preset: null
+    fight: null, promotion: null, placing: null, format: null, preset: null, clock: null, moveSec: null, deckSize: null
   });
   const M = CM.match = blank();
   let random = Math.random, now = () => performance.now(), last = null;
-  let dispatching = false, settleQueued = false, generation = 0;
+  let dispatching = false, settleQueued = false, generation = 0, timedOut = false;
   // Online mode (docs/design/online.md section 6): `link` is null in Pass & Play. Online, the server is
   // the authority: intents go out through link.send, state comes back through receive(msg).
   M.seat = null;
@@ -69,8 +72,33 @@
     last = t;
     emit('clock', {seat, ms: M.clocks[seat]});
     if (M.clocks[seat] > 0) return false;
+    if (M.clock === 'move' && timeout()) return true;
     M.result = `${enemy(seat)} seat wins · time`;
     finishMatch();
+    return true;
+  }
+  // Standard: the budget ran out, so the move is finished at random: in 'place' a random square, in 'promote' a
+  // queen (and a random square if Drummer Boy is armed), in 'play' engine randomMove (no card unless only a card
+  // moves). Returns false only when nothing can move (ending() would already have ended the game).
+  function timeout() {
+    last = null; // the budget is spent: attempt()'s pause() must not charge it again
+    let from, to, promo, at;
+    if (M.phase === 'place') ({from, to, promo} = M.placing);
+    else if (M.phase === 'promote') { ({from, to} = M.promotion); promo = 'q'; }
+    else {
+      const seat = activeSeat(), pick = randomMove(M.s, random, M.hands[seat].filter(id => playable(id)));
+      if (!pick) return false;
+      ({from, to, promo} = pick);
+      if (pick.place != null) at = pick.place;
+      M.held = pick.card ? M.hands[seat].indexOf(pick.card) : -1;
+    }
+    if (at == null && armed() === 'drummer') {
+      const squares = placements(M.s, from, to, promo || undefined);
+      at = squares[Math.floor(random() * squares.length)];
+    }
+    M.selected = -1;
+    timedOut = true;
+    attempt(from, to, promo || undefined, at);
     return true;
   }
   // Stop the clock. Returns true if the final charge ended the match on time.
@@ -90,15 +118,18 @@
     now = typeof o.now === 'function' ? o.now : () => performance.now();
     Object.assign(M, blank());
     M.format = CM.settings.format; M.preset = CM.settings.preset;
+    M.clock = CM.settings.clock === 'move' ? 'move' : 'game';
+    M.moveSec = M.clock === 'move' ? CM.settings.moveSec : null;
+    M.deckSize = M.clock === 'move' ? CM.settings.deckSize : formats[M.format][2];
     M.s = newGame();
     for (const seat of SEATS) {
       M.decks[seat] = shuffled(CM.decks.get(seat));
-      M.clocks[seat] = formats[M.format][0] * 1000;
+      M.clocks[seat] = M.clock === 'move' ? M.moveSec * 1000 : formats[M.format][0] * 1000;
     }
-    dispatching = settleQueued = false;
+    dispatching = settleQueued = timedOut = false;
     M.phase = 'play';
     resume();
-    emit('start', {format: M.format, preset: M.preset});
+    emit('start', {format: M.format, preset: M.preset, clock: M.clock});
     return true;
   }
 
@@ -186,6 +217,7 @@
     M.promotion = null; M.placing = null;
     const card = armed();
     if (duelOpens(M.s, from, to, card, at)) {
+      timedOut = false; // only a move that commits at once is marked as a timeout
       const army = M.s.turn, attacker = activeSeat();
       M.phase = 'duel';
       M.fight = {
@@ -244,7 +276,11 @@
     M.scores[scorer] += gain;
     if (card) { M.hands[seat].splice(M.held, 1); M.used[seat].push(card); }
     const effects = applyEffects(M, seat, s.lastMove.effects, random);
-    M.clocks[seat] += formats[M.format][1] * 1000 + s.lastMove.clockBonusMs;
+    // Standard refills the mover's next budget (plus a banked Pocket Watch); Classic adds increment and the bonus.
+    M.clocks[seat] = M.clock === 'move' ? M.moveSec * 1000 + s.lastMove.clockBonusMs
+      : M.clocks[seat] + formats[M.format][1] * 1000 + s.lastMove.clockBonusMs;
+    const wasTimeout = timedOut;
+    timedOut = false;
     const wasAwake = !!s.awake, dealt = M.decks[seat].length > 0;
     const rollText = draw(s, M.decks[seat], M.hands[seat], random);
     M.fresh[seat] = dealt;
@@ -260,7 +296,7 @@
     const roll = rollText ? Number(rollText.match(/\d/)[0]) : null;
     M.lastMove = {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
       promo: promoted ? (promo || 'q') : null, army, seat, scorer: gain ? scorer : null,
-      world, dealt, roll, rollText, awakened, bonusMs: s.lastMove.clockBonusMs, effects};
+      world, dealt, roll, rollText, awakened, bonusMs: s.lastMove.clockBonusMs, effects, timeout: wasTimeout};
     const g = generation;
     dispatching = true;
     try {
@@ -342,7 +378,8 @@
       scores: {White: num(v.scores, 'White'), Black: num(v.scores, 'Black')},
       used: {White: Array.isArray(v.used && v.used.White) ? v.used.White.slice() : [], Black: Array.isArray(v.used && v.used.Black) ? v.used.Black.slice() : []},
       phase: phaseOf(v), selected: -1, held: -1, result: v.result || '', lastMove: v.lastMove || null, fresh,
-      fight: v.fight ? {...v.fight, choices: []} : null, promotion: null, placing: null, format: v.format || null, preset: v.preset || null
+      fight: v.fight ? {...v.fight, choices: []} : null, promotion: null, placing: null, format: v.format || null, preset: v.preset || null,
+      clock: v.clock === 'move' ? 'move' : 'game', moveSec: v.moveSec || null, deckSize: v.deckSize || null
     };
   }
   function takeView(msg) {

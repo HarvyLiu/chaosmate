@@ -82,9 +82,17 @@
 // seat leaving closes the room. Closed reasons: 'left' (to the seat that left; 'friend_left' to the other), 'expired', or 'abandoned' when a room
 // whose last match ended by abandonment expires.
 // An intent that arrives after the running flag fell is answered only by the `update [over]`.
+//
+// Time control (docs/design/time-control.md): room.settings.clock 'game' (Classic, also every room stored
+// before the change) is the game clock above. 'move' (Standard): m.clocks[seat] is a per-ply budget. Commit sets
+// the mover's next budget to moveSec (+5 s Pocket Watch) instead of adding increment; a duel pick gets a fresh
+// moveSec (the defender's own next budget is kept in fight.keep and restored at commit). When a Standard flag
+// falls, due-time processing plays for the running seat at the flag time: a random legal move (engine
+// randomMove, lastMove.timeout true) or a random duel pick. Only entry points that receive `random` do this
+// (hello, intent, alarm); join and dropped leave a fallen Standard flag to the alarm, which fires at once.
 
 import {cards, formats, enemy, start as newGame, legal, resolveMove, controller, ending, draw,
-  side, makeDecks, duelOpens, duelRound, STAMINA, applyEffects, cardReady, placements} from './gen/engine.js';
+  side, makeDecks, duelOpens, duelRound, STAMINA, applyEffects, cardReady, placements, randomMove} from './gen/engine.js';
 import {view, redact, lobby as lobbyOf, startsIn, clockLeft} from './view.js';
 
 export const P = 1;
@@ -97,6 +105,8 @@ export const SEATS = Object.freeze(['White', 'Black']);
 // wrangler dev, 18-card mate, worst invocation vs unchunked in the same run: CHUNK 4 = 4 vs 11 ms
 // (0.36), CHUNK 3 = 3 vs 11 ms (0.27, two runs). See docs/status.md "R1".
 export const CHUNK = 3;
+// Standard timeouts handled in one due-time call at most (each is a full move; the rest wait for the next alarm).
+const AUTO_MAX = 8;
 const DEFER_MAX = 8; // intents kept per seat while an end check is pending; more are refused at once
 // Under Pandemonium every scan is dearer (laws are move sources for both sides): the commit runs only the
 // no-card scan and each alarm chunk holds at most LAW_CHUNK cards (M3 stage 2 CPU check, docs/status.md).
@@ -214,7 +224,7 @@ export function unopened(input, {sid}) {
 
 export function hello(input, {sid, hash, now, random}) {
   // A hello that arrives wins over its own (not yet processed) 10 s deadline.
-  const pre = due(sid != null && input ? unopened(input, {sid}).room : input, now);
+  const pre = due(sid != null && input ? unopened(input, {sid}).room : input, now, random);
   const room = pre.room;
   if (!room) return {room, out: pre.out, error: 'not_found'};
   const seat = seatOf(room, hash);
@@ -265,15 +275,16 @@ function tryStart(room, now, random) {
 }
 
 function startMatch(room, now, random) {
-  const {format, preset} = room.settings;
+  const {format, preset} = room.settings, std = room.settings.clock === 'move';
   const m = {
     s: newGame(), hands: {White: [], Black: []}, decks: {White: [], Black: []},
     clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, result: '', lastMove: null,
-    used: {White: [], Black: []}, fresh: {White: false, Black: false}, fight: null, format, preset, phase: 'play', running: null, since: now
+    used: {White: [], Black: []}, fresh: {White: false, Black: false}, fight: null, format, preset, phase: 'play', running: null, since: now,
+    clock: std ? 'move' : 'game', moveSec: std ? room.settings.moveSec : null, deckSize: std ? room.settings.deckSize : null
   };
   for (const seat of SEATS) { // White shuffle, then Black shuffle: session.js begin() order
     m.decks[seat] = shuffled(room.seats[seat].deck, random);
-    m.clocks[seat] = formats[format][0] * 1000;
+    m.clocks[seat] = std ? m.moveSec * 1000 : formats[format][0] * 1000;
   }
   m.running = activeSeat(m);
   m.since = now + TIMES.settle;
@@ -305,7 +316,7 @@ function finish(room, result, now) {
 }
 
 // Time-driven changes, in the order they fell due. Returns {room, out}; room may be null.
-function due(input, now) {
+function due(input, now, random) {
   if (!input) return {room: input, out: []};
   const room = clone(input);
   const out = [];
@@ -321,12 +332,20 @@ function due(input, now) {
       out.push(...lobbyOut(room));
     }
   }
-  if (room.state === 'playing' && !room.pending) { // a pending end check resolves first
+  // Standard timeouts play on at each flag time, so several can fall due in one call (both seats away).
+  for (let n = 0; n < AUTO_MAX && room.state === 'playing' && !room.pending; n++) { // a pending end check resolves first
     const m = room.m, f = flagAt(m);
     const graced = SEATS.filter(seat => room.seats[seat].graceUntil != null && !room.seats[seat].connected)
       .sort((a, b) => room.seats[a].graceUntil - room.seats[b].graceUntil)[0];
     const g = graced ? room.seats[graced].graceUntil : null;
-    if (f != null && now >= f && (g == null || f <= g)) {
+    const flag = f != null && now >= f && (g == null || f <= g);
+    if (flag && m.clock === 'move') {
+      if (typeof random !== 'function') break; // left to the alarm (nextAlarm is already past)
+      const before = room.v;
+      out.push(...autoPlay(room, f, random));
+      if (room.v !== before) continue;
+    }
+    if (flag) {
       const loser = m.running;
       charge(m, now);
       room.v++;
@@ -336,6 +355,7 @@ function due(input, now) {
       room.v++;
       out.push(...updates(room, [finish(room, `${enemy(graced)} seat wins \u00b7 abandoned`, now)], now));
     } else if (room.liveAt != null && now >= room.liveAt) room.liveAt = now + TIMES.live;
+    break;
   }
   if (expired(room, now)) {
     const c = closeRoom(room.m && room.m.result.endsWith('\u00b7 abandoned') ? 'abandoned' : 'expired');
@@ -344,8 +364,25 @@ function due(input, now) {
   return {room, out};
 }
 
+// Standard: the running seat's budget ran out at `at`; play for it (see "Time control" above).
+// Returns the updates; room.v is unchanged only if nothing could be played (then the caller ends on time).
+function autoPlay(room, at, random) {
+  const m = room.m;
+  charge(m, at);
+  if (m.phase === 'duel' && m.fight) {
+    return pick(room, m.fight.chooser, {t: 'duel', v: room.v, pick: Math.floor(random() * 3)}, at, random, CHUNK).out;
+  }
+  const seat = activeSeat(m);
+  const mv = randomMove(m.s, random, m.hands[seat].filter(id => playable(id, m, seat)));
+  if (!mv) return [];
+  m.auto = true;
+  const r = move(room, seat, {t: 'move', v: room.v, from: mv.from, to: mv.to, card: mv.card, promo: mv.promo, place: mv.place}, at, random, CHUNK);
+  delete m.auto;
+  return r.out;
+}
+
 export function alarm(input, {now, random, chunk: size = CHUNK}) {
-  if (!input || !input.pending) return due(input, now);
+  if (!input || !input.pending) return due(input, now, random);
   const room = clone(input), p = room.pending, chunk = chunkOf(size), n = chunkIn(room.m.s, chunk);
   const verdict = ending(room.m.s, p.cards.slice(0, n), false);
   p.cards = p.cards.slice(n);
@@ -353,7 +390,7 @@ export function alarm(input, {now, random, chunk: size = CHUNK}) {
   if (!verdict) r = resolve(room, true, now, random, chunk);
   else if (!p.cards.length) r = resolve(room, false, now, random, chunk);
   else p.at = now;
-  const after = due(r.room, now);
+  const after = due(r.room, now, random);
   return {room: after.room, out: [...r.out, ...after.out]};
 }
 
@@ -386,7 +423,7 @@ function resolve(input, escaped, now, random, chunk) {
 // ---- intents ----
 export function intent(input, {seat, msg, now, random, chunk: size = CHUNK}) {
   const chunk = chunkOf(size);
-  const pre = due(input, now);
+  const pre = due(input, now, random);
   const room = pre.room;
   if (!room) return pre;
   const wasPlaying = input.state === 'playing';
@@ -472,6 +509,7 @@ function move(room, seat, msg, now, random, chunk) {
       h: [STAMINA[s.b[from].toLowerCase()], STAMINA[(s.b[to] || 'p').toLowerCase()]],
       choices: [], last: null
     };
+    if (m.clock === 'move') { m.clocks[seat] = m.moveSec * 1000; m.since = now; } // Standard: a fresh budget for the pick
     return {room, out: updates(room, [{name: 'duel', detail: duelDetail(m.fight, 'choose')}], now)};
   }
   return {room, out: commit(room, from, to, promo, card, undefined, now, random, [], chunk, at)};
@@ -480,6 +518,13 @@ function move(room, seat, msg, now, random, chunk) {
 function duelDetail(f, stage, extra) {
   return {stage, seat: f.chooser, attacker: f.attacker, defender: f.defender, army: f.army,
     from: f.from, to: f.to, h: f.h.slice(), round: f.round, last: f.last && f.last.slice(), ...extra};
+}
+
+// Standard: each duel pick gets a fresh budget; the defender's own next budget waits in fight.keep.
+function budget(m, f) {
+  if (m.clock !== 'move') return;
+  if (f.chooser === f.defender && f.keep == null) f.keep = m.clocks[f.defender];
+  m.clocks[f.chooser] = m.moveSec * 1000;
 }
 
 // session.js duelChoose(). Picks get no settle allowance: the next chooser's clock starts now.
@@ -493,6 +538,7 @@ function pick(room, seat, msg, now, random, chunk) {
   f.choices.push(n);
   if (f.choices.length === 1) {
     f.chooser = f.defender;
+    budget(m, f);
     m.running = f.chooser; m.since = now;
     return {room, out: updates(room, [{name: 'duel', detail: duelDetail(f, 'sealed')}], now)};
   }
@@ -502,9 +548,11 @@ function pick(room, seat, msg, now, random, chunk) {
     const outcome = round.outcome;
     const event = {name: 'duel', detail: duelDetail(f, 'done', {outcome, seat: null})};
     m.fight = null;
+    if (f.keep != null) m.clocks[f.defender] = f.keep; // Standard: the defender's own next budget
     return {room, out: commit(room, f.from, f.to, f.promo, f.card, outcome, now, random, [event], chunk, f.place == null ? null : f.place)};
   }
   f.round++; f.chooser = f.attacker;
+  budget(m, f);
   m.running = f.chooser; m.since = now;
   return {room, out: updates(room, [{name: 'duel', detail: duelDetail(f, 'round')}], now)};
 }
@@ -522,7 +570,11 @@ function commit(room, from, to, promo, card, outcome, now, random, lead = [], ch
   m.scores[scorer] += gain;
   if (card) { m.hands[seat].splice(m.hands[seat].indexOf(card), 1); usedOf(m)[seat].push(card); }
   const effects = applyEffects(m, seat, s.lastMove.effects, random);
-  m.clocks[seat] += formats[m.format][1] * 1000 + s.lastMove.clockBonusMs;
+  // Standard refills the mover's next budget (plus a banked Pocket Watch); Classic adds increment and the bonus.
+  m.clocks[seat] = m.clock === 'move' ? m.moveSec * 1000 + s.lastMove.clockBonusMs
+    : m.clocks[seat] + formats[m.format][1] * 1000 + s.lastMove.clockBonusMs;
+  const timeout = !!m.auto;
+  delete m.auto;
   const wasAwake = !!s.awake, dealt = m.decks[seat].length > 0;
   const rollText = draw(s, m.decks[seat], m.hands[seat], random);
   m.fresh[seat] = dealt;
@@ -543,7 +595,7 @@ function commit(room, from, to, promo, card, outcome, now, random, lead = [], ch
   const roll = rollText ? Number(rollText.match(/\d/)[0]) : null;
   m.lastMove = {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
     promo: promoted ? (promo || 'q') : null, army, seat, scorer: gain ? scorer : null,
-    world, dealt, roll, rollText, awakened, bonusMs: s.lastMove.clockBonusMs, effects};
+    world, dealt, roll, rollText, awakened, bonusMs: s.lastMove.clockBonusMs, effects, timeout};
   const events = [...lead, {name: 'move', detail: {from, to, piece, captured: s.lastMove.captured, gain, card,
     outcome: outcome || null, promo: m.lastMove.promo, army, seat}}, ...effects.map(detail => ({name: 'effect', detail}))];
   if (world) events.push({name: 'world', detail: {id: world}});

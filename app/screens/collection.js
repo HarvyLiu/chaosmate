@@ -121,9 +121,10 @@
     const E = st.el, seat = st.seat, list = CM.decks.get(seat), size = CM.decks.size(), pool = CM.decks.pool();
     const S = CM.settings, quotas = CM.decks.quotas();
     for (const b of E.seats) b.setAttribute('aria-pressed', String(b.dataset.seat === seat));
-    E.summary.textContent = `${S.format} \u00b7 ${S.preset} \u00b7 ${size}-card decks`;
+    const kind = S.clock === 'move' ? 'Standard' : S.format, rules = S.presetName(S.preset);
+    E.summary.textContent = `${kind} \u00b7 ${rules} \u00b7 ${size}-card decks`;
     E.name.textContent = `${seat}'s deck`;
-    E.fmt.textContent = `${S.format} \u00b7 ${S.preset}`;
+    E.fmt.textContent = `${S.clock === 'move' ? `${size}-card` : S.format} \u00b7 ${rules}`;
     E.n.textContent = String(list.length);
     E.size.textContent = `/ ${size}`;
     E.bar.setAttribute('aria-valuemax', String(size));
@@ -352,7 +353,7 @@
     const seat = st.seat, S = CM.settings;
     CM.shell.dialog({
       title: 'Reset to starter?',
-      body: `<p>${esc(seat)}'s ${esc(S.format)} \u00b7 ${esc(S.preset)} deck goes back to the starter list. Your changes to it are lost.</p>`,
+      body: `<p>${esc(seat)}'s ${esc(S.clock === 'move' ? `${CM.decks.size()}-card` : S.format)} \u00b7 ${esc(S.presetName(S.preset))} deck goes back to the starter list. Your changes to it are lost.</p>`,
       actions: [{label: 'Keep my deck', kind: 'quiet', autofocus: true}, {label: 'Reset deck', kind: 'danger', onClick: () => CM.decks.reset(seat)}]
     });
   }

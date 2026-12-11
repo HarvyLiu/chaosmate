@@ -139,9 +139,23 @@
 .setup__seg--rules > button { min-height: 48px; }
 .is-wide .setup__seg > button { min-height: 68px; }
 .is-wide .setup__seg--rules > button { min-height: 54px; }
+.is-wide .setup__seg--kind > button { min-height: 50px; }
+.is-wide .setup__seg--five > button { min-height: 40px; }
+.is-wide .setup__tc { gap: 6px; margin-top: 10px; }
 .is-wide .deck-slot { padding: var(--space-4) var(--space-5) var(--space-4) var(--space-4); }
 .is-wide .deck-slot__pile { --card-w: 64px; width: 78px; }
 .setup__desc { margin-top: var(--space-3); color: var(--cream-2); font-size: .95rem; }
+
+/* ---------- Time control (docs/design/time-control.md): kind, then Standard rows or Classic tiers ---------- */
+.setup__seg--kind { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.setup__seg--kind > button { min-height: 52px; }
+.setup__tc { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
+.setup__tc[hidden] { display: none; }
+.setup__tc-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: center; gap: var(--space-3); }
+.setup__tc-name { font-size: .82rem; font-weight: 700; color: var(--cream-2); }
+.setup__seg--five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.setup__seg--five > button { min-height: 42px; padding: 4px 2px; }
+.setup__tc-note { margin: 2px 0 0; font-size: .8rem; color: var(--cream-2); }
 
 .setup__worlds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
 .setup__worlds[hidden] { display: none; }
@@ -215,6 +229,9 @@
 .is-compact .mode-tile.is-locked .mode-tile__badge--soon { position: static; }
 .is-compact .setup__seg > button { min-height: 46px; padding: 4px 6px; }
 .is-compact .setup__seg--rules > button { min-height: 40px; }
+.is-compact .setup__seg--kind > button, .is-compact .setup__seg--five > button { min-height: 38px; }
+.is-compact .setup__tc { margin-top: 6px; gap: 6px; }
+.is-compact .setup__tc-note { font-size: .72rem; }
 .is-compact .setup__seg-main { font-size: .92rem; }
 .is-compact .setup__seg-sub { font-size: .7rem; }
 .is-compact .setup__desc { margin-top: 6px; font-size: .85rem; }
@@ -251,6 +268,9 @@
 .is-portrait .mode-tile.is-locked .mode-tile__badge { position: static; }
 .is-portrait .setup__seg > button { min-height: 52px; padding: 6px 4px; }
 .is-portrait .setup__seg--rules > button { min-height: 44px; }
+.is-portrait .setup__seg--kind > button { min-height: 48px; }
+.is-portrait .setup__seg--five > button { min-height: 44px; }
+.is-portrait .setup__tc-row { grid-template-columns: 6.6em minmax(0, 1fr); gap: var(--space-2); }
 .is-portrait .setup__seg-main { font-size: .95rem; }
 .is-portrait .setup__seg-sub { font-size: .72rem; }
 .is-portrait .deck-slot { padding: 8px 12px 8px 10px; }

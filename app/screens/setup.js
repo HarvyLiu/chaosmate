@@ -5,7 +5,7 @@
 (function () {
   const SEATS = ['White', 'Black'];
   const PRESET_TEXT = {
-    'Standard': 'The full card pool, every Chaos world included.',
+    'Standard': 'The full card pool, every Chaos world included.', // shown as Full Table
     'Quiet Table': 'Normal, Rare and Epic cards only. No Chaos worlds.',
     'House Rules': 'Every card, but only the Chaos worlds you switch on.'
   };
@@ -49,15 +49,33 @@
           '</section>' +
           '<section class="setup__section" aria-labelledby="setup-time-label">' +
             '<h2 class="setup__label" id="setup-time-label">Time control</h2>' +
-            '<div class="segmented setup__seg" role="group" aria-labelledby="setup-time-label">' +
-              S.formats.map(f => `<button type="button" data-format="${f}" aria-pressed="false">` +
-                `<span class="setup__seg-main">${f} <b>${clockLabel(f)}</b></span><span class="setup__seg-sub">${formats[f][2]}-card decks</span></button>`).join('') +
+            // docs/design/time-control.md: Standard (a fixed time per move, the default) or Classic (a game clock).
+            '<div class="segmented setup__seg setup__seg--kind" role="group" aria-labelledby="setup-time-label">' +
+              '<button type="button" data-clock="move" aria-pressed="false"><span class="setup__seg-main">Standard</span><span class="setup__seg-sub">Fixed time per move</span></button>' +
+              '<button type="button" data-clock="game" aria-pressed="false"><span class="setup__seg-main">Classic</span><span class="setup__seg-sub">Game clock</span></button>' +
+            '</div>' +
+            '<div class="setup__tc" data-tc="move">' +
+              '<div class="setup__tc-row"><span class="setup__tc-name" id="setup-sec-label">Time per move</span>' +
+                '<div class="segmented setup__seg setup__seg--five" role="group" aria-labelledby="setup-sec-label">' +
+                  S.moveSecs.map(n => `<button type="button" data-sec="${n}" aria-pressed="false" aria-label="${n} seconds"><span class="setup__seg-main">${n} s</span></button>`).join('') +
+                '</div></div>' +
+              '<div class="setup__tc-row"><span class="setup__tc-name" id="setup-cards-label">Cards per game</span>' +
+                '<div class="segmented setup__seg setup__seg--five" role="group" aria-labelledby="setup-cards-label">' +
+                  S.deckSizes.map(n => `<button type="button" data-cards="${n}" aria-pressed="false" aria-label="${n} cards"><span class="setup__seg-main">${n}</span></button>`).join('') +
+                '</div></div>' +
+              '<p class="setup__tc-note">When time runs out, a random legal move is played for you.</p>' +
+            '</div>' +
+            '<div class="setup__tc" data-tc="game">' +
+              '<div class="segmented setup__seg" role="group" aria-label="Game clock">' +
+                S.formats.map(f => `<button type="button" data-format="${f}" aria-pressed="false">` +
+                  `<span class="setup__seg-main">${f} <b>${clockLabel(f)}</b></span><span class="setup__seg-sub">${formats[f][2]}-card decks</span></button>`).join('') +
+              '</div>' +
             '</div>' +
           '</section>' +
           '<section class="setup__section" aria-labelledby="setup-rules-label">' +
             '<h2 class="setup__label" id="setup-rules-label">Table rules</h2>' +
             '<div class="segmented setup__seg setup__seg--rules" role="group" aria-labelledby="setup-rules-label">' +
-              S.presets.map(p => `<button type="button" data-preset="${p}" aria-pressed="false"><span class="setup__seg-main">${p}</span></button>`).join('') +
+              S.presets.map(p => `<button type="button" data-preset="${p}" aria-pressed="false"><span class="setup__seg-main">${CM.esc(S.presetName(p))}</span></button>`).join('') +
             '</div>' +
             '<p class="setup__desc" data-preset-text></p>' +
             '<div class="setup__worlds" data-worlds role="group" aria-labelledby="setup-worlds-label">' +
@@ -94,7 +112,18 @@
 
   function update(el) {
     const S = CM.settings;
+    for (const b of el.querySelectorAll('[data-clock]')) b.setAttribute('aria-pressed', String(b.dataset.clock === S.clock));
+    for (const b of el.querySelectorAll('[data-sec]')) b.setAttribute('aria-pressed', String(Number(b.dataset.sec) === S.moveSec));
+    for (const b of el.querySelectorAll('[data-cards]')) b.setAttribute('aria-pressed', String(Number(b.dataset.cards) === S.deckSize));
     for (const b of el.querySelectorAll('[data-format]')) b.setAttribute('aria-pressed', String(b.dataset.format === S.format));
+    const firstFill = el.querySelector('[data-preset-text]').textContent === ''; // first fill at mount stays still
+    for (const tc of el.querySelectorAll('[data-tc]')) {
+      const show = tc.dataset.tc === S.clock;
+      if (tc.hidden !== show) continue;
+      tc.hidden = !show;
+      if (show && !firstFill && !CM.motion.reduced()) tc.animate([{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}],
+        {duration: 320, easing: 'cubic-bezier(0.33, 1, 0.68, 1)'});
+    }
     for (const b of el.querySelectorAll('[data-preset]')) b.setAttribute('aria-pressed', String(b.dataset.preset === S.preset));
     const desc = el.querySelector('[data-preset-text]'), text = PRESET_TEXT[S.preset] || '';
     const soft = !CM.motion.reduced() && desc.textContent !== ''; // first fill at mount stays still
@@ -158,6 +187,9 @@
       root.append(el);
       const S = CM.settings;
       el.querySelector('[data-back]').addEventListener('click', () => CM.shell.go('title'));
+      el.querySelectorAll('[data-clock]').forEach(b => b.addEventListener('click', () => S.set({clock: b.dataset.clock})));
+      el.querySelectorAll('[data-sec]').forEach(b => b.addEventListener('click', () => S.set({moveSec: Number(b.dataset.sec)})));
+      el.querySelectorAll('[data-cards]').forEach(b => b.addEventListener('click', () => S.set({deckSize: Number(b.dataset.cards)})));
       el.querySelectorAll('[data-format]').forEach(b => b.addEventListener('click', () => S.set({format: b.dataset.format})));
       el.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => S.set({preset: b.dataset.preset})));
       el.querySelectorAll('[data-world]').forEach(b => b.addEventListener('click', () => {

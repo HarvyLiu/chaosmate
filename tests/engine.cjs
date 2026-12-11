@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'), assert=require('node:assert/strict');
 const src=require('node:fs').readFileSync(require.resolve('../game.js'),'utf8');
-const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL}')();
+const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,STAMINA,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES}')();
 function board(extra){const s=start();s.rights='';s.b.fill('');Object.assign(s.b,{0:'k',63:'K'},extra);return s;}
 function move(s,i,j,card,p,outcome){assert.ok(legal(s,i,card).includes(j),`${card||'chess'}: ${i} → ${j}`);return resolveMove(s,i,j,p,card,outcome);}
 test('35 distinct cards',()=>assert.equal(Object.keys(cards).length,35));
@@ -136,3 +136,17 @@ test('4 ending() skips cards that cannot add a move beyond the no-card scan, wit
   for(let ply=0;ply<60;ply++){const hand=ids.filter(()=>r()<0.4);const a=ending(s,hand),b=naive(s,hand);assert.equal(a,b,`game ${g} ply ${ply}`);checked++;if(a)ends++;
    const moves=[];for(let i=0;i<64;i++)for(const j of legal(s,i))moves.push([i,j]);if(!moves.length)break;const [i,j]=moves[Math.floor(r()*moves.length)];s=resolveMove(s,i,j);}}
  assert.ok(checked>1000);});
+// ---- Standard time control (docs/design/time-control.md) ----
+test('tc options: two clock kinds, budgets and deck sizes; Classic formats unchanged',()=>{assert.deepEqual(CLOCKS,['move','game']);assert.deepEqual(MOVE_SECS,[15,30,45,60,90]);assert.deepEqual(DECK_SIZES,[6,10,15,20,25]);
+ assert.deepEqual(formats,{Bullet:[60,0,6],Blitz:[180,2,10],Rapid:[600,5,18]});});
+test('tc randomMove: always a legal no-card move, seeded-deterministic, roughly uniform',()=>{const s=start(),seen=new Map(),stream=rng(11);
+ for(let k=0;k<2000;k++){const m=randomMove(s,stream);assert.equal(m.card,null);assert.equal(m.promo,null);assert.equal(m.place,null);assert.ok(legal(s,m.from).includes(m.to));const key=m.from+'-'+m.to;seen.set(key,(seen.get(key)||0)+1);}
+ assert.equal(seen.size,20,'all 20 opening moves occur');for(const n of seen.values())assert.ok(n>40&&n<170,'each about 100 of 2000');
+ assert.deepEqual(randomMove(s,rng(7)),randomMove(s,rng(7)));
+ let r=start();const game=rng(50);for(let ply=0;ply<60;ply++){const m=randomMove(r,game);if(!m)break;assert.ok(legal(r,m.from).includes(m.to));r=resolveMove(r,m.from,m.to,m.promo||undefined);}});
+test('tc randomMove: a promotion becomes a queen',()=>{const s=board({63:'',55:'K',9:'P'});let found=false;const stream=rng(3);
+ for(let k=0;k<50;k++){const m=randomMove(s,stream);if(m.from===9){assert.equal(m.promo,'q');found=true;}}assert.ok(found);});
+test('tc randomMove: hand cards only when no plain move exists; drummer gets a placement; null when nothing moves',()=>{
+ const s=board({63:'',55:'K',48:'r',40:'r',56:'r',27:'N'});assert.equal(ending(s),'Black wins · checkmate');assert.equal(randomMove(s,rng(1)),null,'no card, no move');
+ const m=randomMove(s,rng(2),['drummer']);assert.equal(m.card,'drummer');assert.ok(legal(s,m.from,'drummer').includes(m.to));assert.ok(placements(s,m.from,m.to).includes(m.place));
+ const t=start();assert.equal(randomMove(t,rng(3),['boots']).card,null,'a plain move wins over cards');});

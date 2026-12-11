@@ -33,7 +33,7 @@ const last = name => { for (let i = events.length - 1; i >= 0; i--) if (events[i
 const count = name => events.filter(e => e[0] === name).length;
 const backup = {settings: localStorage.getItem('cm.settings'), decks: localStorage.getItem('cmDecks'), online: localStorage.getItem('cm.online')};
 const DOT = '\u00b7';
-function defaults() { CM.settings.set({format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}); }
+function defaults() { CM.settings.set({clock: 'game', format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}); }
 function viewFor(o) {
   return Object.assign({s: start(), hand: [], handCount: {White: 0, Black: 0}, deckCount: {White: 10, Black: 10}, fresh: false,
     clocks: {White: 180000, Black: 180000}, running: 'White', scores: {White: 0, Black: 0}, result: '', lastMove: null,
@@ -273,6 +273,7 @@ async function online() {
   eq([r.ok, r.code, r.seat], [true, 'KXRT', 'Black'], 'join ok');
   eq(requests[requests.length - 1], {url: 'http://127.0.0.1:8787/api/rooms/KXRT/join', body: {p: 1}}, 'join request');
   eq([CM.settings.format, CM.settings.preset, CM.settings.worlds], ['Bullet', 'Standard', ['hill']], 'room settings adopted');
+  eq(CM.settings.clock, 'game', 'a room without a clock kind plays Classic');
   eq(O.stored() && [O.stored().code, O.stored().seat, 'token' in O.stored()], ['KXRT', 'Black', false], 'stored entry without token');
   eq(JSON.parse(localStorage.getItem('cm.online')).token, 'tok-black', 'token in storage');
   let ws = sockets[sockets.length - 1];
@@ -324,10 +325,11 @@ async function online() {
   // create: deck sent after welcome; leave restores and sends leave
   reply = {status: 201, body: {code: 'ABCD', seat: 'White', token: 'tok-white'}};
   const deck = CM.decks.get('White');
-  r = await O.create({format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}, deck);
+  const std = {clock: 'move', moveSec: 45, deckSize: 20, preset: 'Standard', worlds: CM.settings.chaos};
+  r = await O.create(std, deck);
   eq([r.ok, r.code, r.seat], [true, 'ABCD', 'White'], 'create ok');
-  eq(requests[requests.length - 1].body, {p: 1, settings: {format: 'Blitz', preset: 'Standard', worlds: CM.settings.chaos}}, 'create request');
-  eq(CM.settings.format, 'Blitz', 'create adopts the room settings');
+  eq(requests[requests.length - 1].body, {p: 1, settings: std}, 'create request');
+  eq([CM.settings.clock, CM.settings.moveSec, CM.settings.deckSize], ['move', 45, 20], 'create adopts the room settings (Standard)');
   ws = sockets[sockets.length - 1]; ws.open();
   ws.deliver(welcome(0, null, 'White'));
   eq(ws.sent.map(m => m.t), ['hello', 'ready'], 'create: hello, then ready with the deck');

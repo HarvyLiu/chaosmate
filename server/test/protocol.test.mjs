@@ -134,9 +134,9 @@ test('parseFrame: debug fields are optional but typed', () => {
 
 test('validSettings: normalises like settings.js clean() but rejects bad values', () => {
   for (const format of FORMATS) for (const preset of PRESETS) {
-    assert.deepEqual(validSettings({format, preset, worlds: ['hill', 'duel'], extra: 1}), {format, preset, worlds: ['duel', 'hill']});
+    assert.deepEqual(validSettings({format, preset, worlds: ['hill', 'duel'], extra: 1}), {clock: 'game', format, preset, worlds: ['duel', 'hill']});
   }
-  assert.deepEqual(validSettings({format: 'Blitz', preset: 'House Rules', worlds: []}), {format: 'Blitz', preset: 'House Rules', worlds: []});
+  assert.deepEqual(validSettings({format: 'Blitz', preset: 'House Rules', worlds: []}), {clock: 'game', format: 'Blitz', preset: 'House Rules', worlds: []});
   assert.deepEqual(validSettings({format: 'Rapid', preset: 'Standard', worlds: ['race', 'hill', 'duel']}).worlds, ['duel', 'race', 'hill']);
   const good = {format: 'Blitz', preset: 'Standard', worlds: ['duel']};
   const bad = [null, undefined, 'Blitz', [], [good], {}, {...good, format: 'blitz'}, {...good, format: 'Classical'},
@@ -146,6 +146,30 @@ test('validSettings: normalises like settings.js clean() but rejects bad values'
     {...good, worlds: ['__proto__']}, {...good, worlds: ['duel', null]}, {...good, worlds: [1]}, {...good, worlds: {0: 'duel'}},
     {...good, worlds: ['duel', 'race', 'hill', 'duel']}];
   for (const x of bad) assert.equal(validSettings(x), null, JSON.stringify(x));
+});
+
+// Time control (docs/design/time-control.md): Standard needs a budget and a deck size from the engine lists.
+test('validSettings: Standard and Classic time control', () => {
+  for (const moveSec of [15, 30, 45, 60, 90]) for (const deckSize of [6, 10, 15, 20, 25]) {
+    assert.deepEqual(validSettings({clock: 'move', moveSec, deckSize, format: 'Rapid', preset: 'Standard', worlds: ['duel']}),
+      {clock: 'move', moveSec, deckSize, preset: 'Standard', worlds: ['duel']}, 'Standard drops format');
+  }
+  assert.deepEqual(validSettings({clock: 'game', format: 'Bullet', moveSec: 30, deckSize: 15, preset: 'Standard', worlds: []}),
+    {clock: 'game', format: 'Bullet', preset: 'Standard', worlds: []}, 'Classic drops the Standard fields');
+  const std = {clock: 'move', moveSec: 30, deckSize: 15, preset: 'Standard', worlds: ['duel']};
+  for (const x of [{...std, clock: 'Move'}, {...std, clock: null}, {...std, moveSec: 31}, {...std, moveSec: '30'}, {...std, moveSec: undefined},
+    {...std, deckSize: 18}, {...std, deckSize: 15.5}, {...std, deckSize: undefined}, {...std, clock: 'game'}, {...std, preset: 'Chaos'}]) {
+    assert.equal(validSettings(x), null, JSON.stringify(x));
+  }
+});
+
+test('validDeck: Standard decks are exactly the chosen size for every preset', () => {
+  for (const deckSize of [6, 10, 15, 20, 25]) for (const preset of PRESETS) {
+    const s = {clock: 'move', moveSec: 30, deckSize, preset, worlds: ['duel', 'hill']}, starter = makeDecks(s).starter();
+    assert.equal(starter.length, deckSize);
+    assert.equal(validDeck(starter, s), true, `${preset} / ${deckSize}`);
+    assert.equal(validDeck(starter.slice(0, -1), s), false, 'short');
+  }
 });
 
 const settingsList = () => FORMATS.flatMap(format => PRESETS.map(preset => ({format, preset, worlds: ['duel', 'hill']})));

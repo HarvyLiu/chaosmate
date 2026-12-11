@@ -146,7 +146,9 @@
   }
 
   function summaryChips() {
-    const v = CM.settings.values(), out = [`${v.format} ${clockLabel(v.format)}`, v.preset];
+    const v = CM.settings.values();
+    const out = v.clock === 'move' ? [`Standard \u00b7 ${v.moveSec} s a move`, `${v.deckSize} cards`, CM.settings.presetName(v.preset)]
+      : [`${v.format} ${clockLabel(v.format)}`, CM.settings.presetName(v.preset)];
     if (v.preset === 'House Rules') for (const id of v.worlds) out.push(cards[id] ? cards[id][1] : id);
     return out;
   }

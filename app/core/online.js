@@ -74,13 +74,16 @@ window.CM = window.CM || {};
   }
 
   // ---- settings adoption (D9, Q5)
+  const KEYS = ['clock', 'moveSec', 'deckSize', 'format', 'preset', 'worlds'];
   function adopt(settings) {
     if (!settings || typeof settings !== 'object') return;
-    settings = Object.fromEntries(['format', 'preset', 'worlds'].filter(k => settings[k] !== undefined).map(k => [k, settings[k]]));
+    // A room without `clock` was made before the time-control change: it plays Classic.
+    if (settings.clock === undefined && settings.format !== undefined) settings = {...settings, clock: 'game'};
+    settings = Object.fromEntries(KEYS.filter(k => settings[k] !== undefined).map(k => [k, settings[k]]));
     if (!own) own = CM.settings.values();
     const now = CM.settings.values();
     const next = {...now, ...settings};
-    if (JSON.stringify([next.format, next.preset, next.worlds]) !== JSON.stringify([now.format, now.preset, now.worlds])) CM.settings.set(settings);
+    if (JSON.stringify(KEYS.map(k => next[k])) !== JSON.stringify(KEYS.map(k => now[k]))) CM.settings.set(settings);
     roomSettings = CM.settings.values();
   }
   function restore() {
@@ -236,7 +239,7 @@ window.CM = window.CM || {};
       const v = msg.view;
       if (v && typeof v === 'object' && v.phase === 'over') seatAtOver = st.seat; // reload during over: rematch swaps
       if (v && typeof v === 'object') {
-        adopt({format: v.format, preset: v.preset, worlds: v.worlds});
+        adopt({clock: v.clock, moveSec: v.moveSec, deckSize: v.deckSize, format: v.format, preset: v.preset, worlds: v.worlds});
         attachSession(st.seat);
         CM.session.receive(msg);
       }
