@@ -328,7 +328,119 @@ async function tableRules(w, h) {
   });
 }
 
+// Cards v2 stage 3: status badges, the snare's privacy in Pass & Play and the pick-phase prompts.
+// Squares are engine indexes (a8 = 0, a1 = 56). White never flips here, so a piece sits at grid row/column of its index.
+async function statusRun(w, h, mobile) {
+  const tag = `status ${w}x${h}`;
+  await cdp.run(url, {width: w, height: h, mobile, touch: mobile}, async page => {
+    await toTable(page);
+    const seed = () => page.eval(() => {
+      const s = CM.match.s;
+      CM.match.s = {...s, status: [
+        {kind: 'shield', at: 52, owner: 'White', plies: 4},                     // e2: 2 turns
+        {kind: 'shield', at: 51, owner: 'White', plies: 3}, {kind: 'sick', at: 51, owner: 'White', plies: 5}, // d2: two statuses
+        {kind: 'sick', at: 50, owner: 'White', plies: 2},                       // c2: last turn
+        {kind: 'taunt', at: 49, owner: 'White'},                                // b2: no number
+        {kind: 'cygnet', at: 48, owner: 'White', n: 1},                         // a2: 1/2
+        {kind: 'gun', at: 60, owner: 'White', plies: 7},                        // e1 king: 4
+        {kind: 'charm', at: 59, owner: 'White', plies: 3},                      // d1 queen: 2
+        {kind: 'follower', at: 57, owner: 'White'},                             // b1: ring only
+        {kind: 'trap', at: 40, seat: 'White'}, {kind: 'trap', at: 16, seat: 'Black'}
+      ]};
+      CM.bus.emit('reveal', {seat: 'White', newest: null});
+      return true;
+    });
+    await seed();
+    await page.wait(150);
+    const info = () => page.eval(() => {
+      const at = i => [...document.querySelectorAll('.pc:not(.is-ghost)')].find(n => n.style.gridArea === `${(i >> 3) + 1} / ${(i % 8) + 1}`);
+      const o = {};
+      for (const i of [52, 51, 50, 49, 48, 60, 59, 57, 53]) {
+        const n = at(i);
+        o[i] = n && {chips: [...n.querySelectorAll('.st-chip')].map(c => c.textContent.trim() + (c.classList.contains('is-dying') ? '!' : '') + (c.classList.contains('l') ? 'l' : c.classList.contains('r') ? 'r' : '')),
+          kinds: [...n.querySelectorAll('.st-chip')].map(c => c.dataset.st), rings: [...n.querySelectorAll('.st-ring')].map(r => r.className.replace('st-ring', '').trim() + ':' + r.dataset.st)};
+      }
+      const snare = i => { const m = document.querySelector(`[data-sq="${i}"] .sq__snare`); return !!m && !m.hidden && getComputedStyle(m).display !== 'none'; };
+      const label = i => document.querySelector(`[data-sq="${i}"]`).getAttribute('aria-label');
+      return {o, snare40: snare(40), snare16: snare(16), l52: label(52), l51: label(51), l50: label(50), l40: label(40), l16: label(16), phase: CM.match.phase};
+    });
+    let m = await info();
+    ok(m.o[52].chips.join() === '2' && m.o[52].kinds[0] === 'shield' && m.o[52].rings.join() === ':shield', `${tag}: shield chip shows 2 turns: ${JSON.stringify(m.o[52])}`);
+    ok(m.o[51].chips.length === 2 && m.o[51].rings.length === 2 && m.o[51].chips.join() === '2l,3r' && m.o[51].rings[1].startsWith('r2'), `${tag}: two statuses on one piece: two rings, two chips: ${JSON.stringify(m.o[51])}`);
+    ok(m.o[50].chips.join() === '1!l'.replace('l', '') && m.o[50].rings[0].includes('is-dying'), `${tag}: plague on its last turn is urgent: ${JSON.stringify(m.o[50])}`);
+    ok(m.o[49].chips.join() === '' && m.o[49].kinds.join() === 'cloak', `${tag}: Red Cloak has a chip with no number: ${JSON.stringify(m.o[49])}`);
+    ok(m.o[48].chips.join() === '1/2', `${tag}: Ugly Duckling shows captures of 2: ${JSON.stringify(m.o[48])}`);
+    ok(m.o[60].chips.join() === '4' && m.o[59].chips.join() === '2', `${tag}: Blunderbuss and charm show turns left: ${JSON.stringify([m.o[60], m.o[59]])}`);
+    ok(m.o[57].chips.length === 0 && m.o[57].rings.join() === 'is-follow:follower', `${tag}: a follower is a dashed ring with no chip: ${JSON.stringify(m.o[57])}`);
+    ok(m.o[53].rings.length === 0, `${tag}: an unmarked piece has no badge`);
+    ok(/shielded, 2 turns/.test(m.l52) && /shielded, 2 turns/.test(m.l51) && /plague, dies in 3 turns/.test(m.l51) && /plague, dies in 1 turn$/.test(m.l50), `${tag}: the square names its statuses: ${m.l52} | ${m.l51} | ${m.l50}`);
+    ok(m.snare40 && !m.snare16 && /snare/.test(m.l40) && !/snare/.test(m.l16), `${tag}: Pass & Play shows only White's snare while White's hand is up`);
+    // Black's hand up: only Black's snare. The handoff (nobody's hand up) hides both.
+    await page.eval(() => { CM.match.s = {...CM.match.s, turn: 'Black'}; CM.bus.emit('reveal', {seat: 'Black', newest: null}); return true; });
+    await page.wait(200);
+    m = await info();
+    ok(!m.snare40 && m.snare16 && /snare/.test(m.l16) && !/snare/.test(m.l40), `${tag}: with Black's hand up only Black's snare shows`);
+    await page.eval(() => { CM.match.phase = 'handoff'; CM.bus.emit('handoff', {}); return true; });
+    await page.wait(100);
+    m = await info();
+    ok(!m.snare40 && !m.snare16 && !/snare/.test(m.l40 + m.l16), `${tag}: during the handoff no snare shows`);
+    await page.eval(() => { CM.match.phase = 'play'; CM.match.s = {...CM.match.s, turn: 'White'}; CM.bus.emit('reveal', {seat: 'White', newest: null}); return true; });
+    await page.wait(300);
+    ok((await info()).snare40, `${tag}: the snare is back when White's hand is up`);
+    // Statuses rebuild without churning the squares or pieces.
+    await page.mutations.start(['.sq', '.pc']);
+    await page.eval(() => { CM.match.s = {...CM.match.s, status: CM.match.s.status.map(t => t.kind === 'shield' && t.at === 52 ? {...t, plies: 2} : t)}; CM.bus.emit('reveal', {seat: 'White', newest: null}); return true; });
+    await page.wait(150);
+    const churn = await page.mutations.stop();
+    ok(churn['.sq'] === 0 && churn['.pc'] === 0 && (await info()).o[52].chips.join() === '1', `${tag}: a changed count updates the chip in place ${JSON.stringify(churn)}`);
+    ok(await page.eval('document.documentElement.scrollWidth <= innerWidth'), `${tag}: no overflow`);
+    const shotFile = path.join(shots, `table-badges-${w}x${h}.png`);
+    if (mobile) { // half scale, as the brief asks for phone shots
+      const {data} = await page.send('Page.captureScreenshot', {format: 'png', clip: {x: 0, y: 0, width: w, height: h, scale: .5}});
+      require('node:fs').mkdirSync(shots, {recursive: true}); require('node:fs').writeFileSync(shotFile, Buffer.from(data, 'base64'));
+    } else await page.screenshot(shotFile);
+    clean(page, tag);
+    console.log(`ok ${tag}`);
+  });
+}
+
+// The three pick phases: Drummer Boy (pawn), Snare (hidden marker) and Love Potion (occupied squares, no ghost).
+async function pickKinds() {
+  await cdp.run(url, {width: 1280, height: 800}, async page => {
+    await toTable(page);
+    const run = async (kind, squares, title, text, ghost) => {
+      await page.eval((k, sq) => {
+        CM.match.phase = 'place'; CM.match.placing = {from: 52, to: 36, promo: null, squares: sq, kind: k};
+        CM.bus.emit('place', {from: 52, to: 36, squares: sq.slice(), kind: k}); return true;
+      }, kind, squares);
+      await page.wait(250);
+      const c = await page.center(`[data-sq="${squares[0]}"]`);
+      await page.mouse(c.x, c.y, 'move'); await page.mouse(c.x + 1, c.y, 'move'); await page.wait(100);
+      const r = await page.eval(sq => ({ask: document.querySelector('[data-ask]').hidden ? '' : document.querySelector('[data-ask]').textContent.replace(/\s+/g, ' ').trim(),
+        diamonds: sq.every(i => document.querySelector(`[data-sq="${i}"]`).classList.contains('is-card')),
+        occupied: sq.map(i => document.querySelector(`[data-sq="${i}"]`).classList.contains('is-cap')),
+        ghost: (() => { const g = document.querySelector('.pc.is-ghost'); return !g || g.hidden ? 'none' : g.querySelector('.st-snare') ? 'snare' : g.querySelector('.chessman') ? 'pawn' : 'other'; })(),
+        label: document.querySelector(`[data-sq="${sq[0]}"]`).getAttribute('aria-label')}), squares);
+      ok(r.ask.includes(title) && r.ask.includes(text) && /Back/.test(r.ask), `${kind}: prompt "${title}: ${text}": ${r.ask}`);
+      ok(r.diamonds && r.ghost === ghost, `${kind}: gold diamonds on every pick, ghost is ${ghost} (${r.ghost})`);
+      await page.screenshot(path.join(shots, `table-pick-${kind}.png`));
+      await page.click('[data-ask-back]');
+      ok(await page.eval('CM.match.phase === "play" && document.querySelector("[data-ask]").hidden'), `${kind}: Back returns to the board`);
+      return r;
+    };
+    await run('place', [48, 49], 'Drummer Boy', 'Place a pawn on your second rank', 'pawn');
+    const sn = await run('snare', [40, 41], 'Snare', 'Hide your snare in your half', 'snare');
+    ok(/hide the snare here/.test(sn.label), 'snare: the square label says where it goes: ' + sn.label);
+    const lp = await run('convert', [11, 12], 'Love Potion', 'Pick a piece to win', 'none');
+    ok(lp.occupied.every(Boolean) && /win this piece/.test(lp.label), 'convert: the diamonds sit on the enemy pieces: ' + lp.label);
+    clean(page, 'pick kinds');
+  });
+}
+
 (async () => {
+  await statusRun(1280, 800, false);
+  await statusRun(390, 844, true);
+  await pickKinds();
   await layout(1440, 900, false, true);
   await layout(1280, 720, false, false);
   await layout(1366, 768, false, true);

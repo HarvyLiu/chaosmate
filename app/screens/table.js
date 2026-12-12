@@ -81,7 +81,7 @@
   </div>
   <div class="tbl__hand" data-hand-slot></div>
   <div class="tbl__ask" data-ask hidden role="group" aria-labelledby="tbl-ask-title">
-    <div class="tbl__ask-text"><strong id="tbl-ask-title">Drummer Boy</strong><span>Place a pawn on your second rank.</span></div>
+    <div class="tbl__ask-text"><strong id="tbl-ask-title" data-ask-title>Drummer Boy</strong><span data-ask-text>Place a pawn on your second rank.</span></div>
     <button type="button" class="tbl__ask-back" data-ask-back>Back</button>
   </div>
   <div hidden data-stash>
@@ -112,13 +112,13 @@
       hand: q('[data-hand-slot]'), status: q('[data-status]'), playedBox: q('.tbl__played'),
       laws: q('[data-laws]'), lawsN: q('[data-laws-n]'), llist: q('[data-llist]'), lawsEmpty: q('[data-laws-empty]'),
       lawsPill: q('[data-laws-pill]'), lawsGems: q('[data-laws-gems]'), lawsPillN: q('[data-laws-pill-n]'),
-      ask: q('[data-ask]'), askBack: q('[data-ask-back]')
+      ask: q('[data-ask]'), askBack: q('[data-ask-back]'), askTitle: q('[data-ask-title]'), askText: q('[data-ask-text]')
     };
     const st = {
       squares: [], pieces: new Array(64).fill(null), view: {army: 'White', seat: 'White'},
       timers: new Set(), offs: [], history: [], full: 0, objKey: '', playedId: null,
       roving: 56, hover: -1, drag: null, swallow: false, hand: null, bars: {},
-      lawKey: null, lawBy: {}, preview: null, ghost: null
+      lawKey: null, lawBy: {}, preview: null, ghost: null, snares: []
     };
     const later = (fn, ms) => { const t = setTimeout(() => { st.timers.delete(t); fn(); }, ms); st.timers.add(t); return t; };
     const clearTimers = () => { st.timers.forEach(clearTimeout); st.timers.clear(); };
@@ -261,6 +261,82 @@
       } else { mutate(); settle(); for (const m of swaps) glyph(m.node, m.p); }
     }
 
+    // ---------- status badges (cards v2 stage 3, docs/review/status-badges-mockup.html variant B; snare = variant A) ----------
+    // Piece statuses live inside the piece element (.pc__st), so they glide with FLIP. A snare is a marker inside its
+    // empty square. Pass & Play holds every snare: one shows only while its seat's hand is up (phase play/promote/place).
+    const ICON = {
+      shield: '<svg class="ico" viewBox="0 0 10 10"><path d="M5 .9 8.6 2.2V5c0 2-1.6 3.3-3.6 4.1C3 8.3 1.4 7 1.4 5V2.2Z"/></svg>',
+      cloak: '<svg class="ico" viewBox="0 0 10 10"><path d="M3 1.2h4l1.9 7.6H1.1Z"/></svg>',
+      duckling: '<svg class="ico" viewBox="0 0 10 10"><path d="M5 1c2 0 3 2.2 3 4.1C8 7.2 6.8 9 5 9S2 7.2 2 5.1C2 3.2 3 1 5 1Z"/></svg>',
+      blunder: '<svg class="ico" viewBox="0 0 10 10"><circle class="stk" cx="5" cy="5" r="2.9"/><path class="stk" d="M5 .6v2.1M5 7.3v2.1M.6 5h2.1M7.3 5h2.1"/></svg>',
+      charm: '<svg class="ico" viewBox="0 0 10 10"><path d="M5 8.6 1.4 5A2.1 2.1 0 0 1 5 2.6 2.1 2.1 0 0 1 8.6 5Z"/></svg>',
+      follower: '<svg class="ico" viewBox="0 0 10 10"><path class="stk" d="M5 8.1 2.1 5.2A1.8 1.8 0 0 1 5 3 1.8 1.8 0 0 1 7.9 5.2Z"/></svg>',
+      plague: '<svg class="ico" viewBox="0 0 10 10"><circle cx="5" cy="5" r="2"/><circle cx="5" cy="1.6" r="1.1"/><circle cx="2" cy="7" r="1.1"/><circle cx="8" cy="7" r="1.1"/></svg>',
+      snare: '<svg class="ico" viewBox="0 0 10 10"><path class="stk" d="M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5"/><circle class="stk" cx="5" cy="5" r="3.2"/></svg>'
+    };
+    const ST = {shield: 'shield', taunt: 'cloak', cygnet: 'duckling', gun: 'blunder', charm: 'charm', follower: 'follower', sick: 'plague', trap: 'snare'};
+    const turnsOf = s => Math.max(1, Math.ceil((s.plies || 0) / 2));
+    const turnWord = n => `${n} ${n === 1 ? 'turn' : 'turns'}`;
+    // One status as {st (data-st), n (chip text or ''), dying, label}.
+    function stInfo(s) {
+      const st = ST[s.kind], t = turnsOf(s);
+      if (s.kind === 'shield') return {st, n: String(t), label: `shielded, ${turnWord(t)}`};
+      if (s.kind === 'taunt') return {st, n: '', label: 'cloaked'};
+      if (s.kind === 'cygnet') return {st, n: `${s.n || 0}/2`, label: `duckling, ${s.n || 0} of 2 captures`};
+      if (s.kind === 'gun') return {st, n: String(t), label: `blunderbuss, ${turnWord(t)}`};
+      if (s.kind === 'charm') return {st, n: String(t), label: `charmed, ${turnWord(t)}`};
+      if (s.kind === 'follower') return {st, n: '', label: 'follower'};
+      if (s.kind === 'sick') return {st, n: String(t), dying: (s.plies || 0) <= 2, label: `plague, dies in ${turnWord(t)}`};
+      return {st: st || 'snare', n: '', label: 'snare'};
+    }
+    const SNARE_MARK = `<span class="st-snare" data-st="snare"><span class="st-pill" data-st="snare">${ICON.snare}</span></span>`;
+    function badgeHTML(list) {
+      const vis = list.slice(0, 2); // a third status is named in the square's label only
+      const rings = vis.map((x, i) => `<span class="st-ring${i ? ' r2' : ''}${x.dying ? ' is-dying' : ''}${x.st === 'follower' ? ' is-follow' : ''}" data-st="${x.st}"></span>`).join('');
+      const chips = vis.filter(x => x.st !== 'follower');
+      return rings + chips.map((x, i) => `<span class="st-chip${chips.length > 1 ? (i ? ' r' : ' l') : ''}${x.dying ? ' is-dying' : ''}" data-st="${x.st}">${ICON[x.st]}${x.n}</span>`).join('');
+    }
+    // Pass & Play: a snare shows only while the hand of the seat that hid it is up. Online: whatever the server sent.
+    function trapsShown() {
+      const s = M.s;
+      if (!s) return [];
+      const traps = (s.status || []).filter(t => t.kind === 'trap');
+      if (M.seat) return traps;
+      if (M.phase !== 'play' && M.phase !== 'promote' && M.phase !== 'place') return [];
+      const seat = CM.session.activeSeat();
+      return traps.filter(t => t.seat === seat);
+    }
+    // Returns the accessible status words per square index.
+    function badges() {
+      const s = M.s, words = {};
+      if (!s) return words;
+      const by = {};
+      for (const t of s.status || []) if (t.kind !== 'trap') (by[t.at] = by[t.at] || []).push(stInfo(t));
+      st.pieces.forEach((node, i) => {
+        if (!node) return;
+        const list = by[i] || [], key = list.map(x => x.st + x.n + (x.dying ? '!' : '')).join('|');
+        if (list.length) words[i] = list.map(x => x.label);
+        if ((node.dataset.stk || '') === key) return;
+        let box = node.querySelector(':scope > .pc__st');
+        if (!list.length) { if (box) box.remove(); delete node.dataset.stk; return; }
+        if (!box) { box = document.createElement('span'); box.className = 'pc__st'; node.append(box); }
+        box.innerHTML = badgeHTML(list);
+        node.dataset.stk = key;
+      });
+      const shown = new Set(trapsShown().map(t => t.at));
+      shown.forEach(i => { words[i] = ['snare']; });
+      st.squares.forEach((b, i) => {
+        let m = st.snares[i];
+        if (!m && shown.has(i)) {
+          m = st.snares[i] = document.createElement('span');
+          m.className = 'sq__snare'; m.setAttribute('aria-hidden', 'true'); m.innerHTML = SNARE_MARK;
+          b.append(m);
+        }
+        if (m) m.hidden = !shown.has(i);
+      });
+      return words;
+    }
+
     // ---------- highlights ----------
     function paint() {
       const s = M.s;
@@ -271,19 +347,23 @@
       const {all, cardOnly} = placing ? {all: [], cardOnly: placing.squares} : CM.session.targets();
       const kingAt = s.b.indexOf(s.turn === 'White' ? 'K' : 'k');
       const check = kingAt >= 0 && threat(s, kingAt, s.turn);
+      const words = badges(), pk = placing ? placing.kind || 'place' : '';
       st.squares.forEach((b, i) => {
         const p = s.b[i], target = all.includes(i), movable = myTurn() && CM.session.movable(i);
         const t = b.classList;
         t.toggle('is-last', !!lm && (i === lm.from || i === lm.to));
         t.toggle('is-sel', i === sel);
         t.toggle('is-dot', target && !p);
-        t.toggle('is-cap', target && !!p);
+        // Love Potion's picks are occupied squares: they take the corner diamond, as a card capture does.
+        t.toggle('is-cap', (target && !!p) || (!!placing && cardOnly.includes(i) && !!p));
         t.toggle('is-card', cardOnly.includes(i));
         t.toggle('is-check', check && i === kingAt);
         t.toggle('is-movable', movable);
         t.toggle('is-target', target);
-        const label = `${square(i)}, ${p ? `${side(p)} ${NAMES[p.toLowerCase()]}` : 'empty'}` +
-          (i === sel ? ', selected' : '') + (placing && cardOnly.includes(i) ? ', place the pawn here' : target ? (cardOnly.includes(i) ? ', card move destination' : ', legal destination') : '');
+        let label = `${square(i)}, ${p ? `${side(p)} ${NAMES[p.toLowerCase()]}` : 'empty'}` +
+          (i === sel ? ', selected' : '') + (placing && cardOnly.includes(i) ? (pk === 'snare' ? ', hide the snare here' : pk === 'convert' ? ', win this piece' : ', place the pawn here') : target ? (cardOnly.includes(i) ? ', card move destination' : ', legal destination') : '');
+        const wl = words[i] ? `, ${words[i].join(', ')}` : '';
+        label += wl;
         if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
       });
       st.pieces.forEach((node, i) => { if (node) node.classList.toggle('is-sel', i === sel); });
@@ -536,15 +616,16 @@
     // ---------- Drummer Boy placement (M3 stage 2) ----------
     // A faint pawn on the hovered square, the moving piece shown on its destination, and the prompt.
     function ghostAt(i) {
-      if (i < 0 || M.phase !== 'place') { if (st.ghost) st.ghost.hidden = true; return; }
+      const kind = M.placing ? M.placing.kind || 'place' : 'place';
+      if (i < 0 || M.phase !== 'place' || kind === 'convert') { if (st.ghost) st.ghost.hidden = true; return; }
       if (!st.ghost) {
         st.ghost = document.createElement('span');
         st.ghost.className = 'pc is-ghost';
         st.ghost.setAttribute('aria-hidden', 'true');
         el.piecesBox.append(st.ghost);
       }
-      const p = M.s.turn === 'White' ? 'P' : 'p';
-      if (st.ghost.dataset.p !== p) { st.ghost.dataset.p = p; st.ghost.innerHTML = `<span class="pc__g">${chessman(p)}</span>`; }
+      const p = kind === 'snare' ? 'snare' : M.s.turn === 'White' ? 'P' : 'p';
+      if (st.ghost.dataset.p !== p) { st.ghost.dataset.p = p; st.ghost.innerHTML = p === 'snare' ? SNARE_MARK : `<span class="pc__g">${chessman(p)}</span>`; }
       place(st.ghost, i);
       st.ghost.hidden = false;
     }
@@ -565,7 +646,9 @@
       if (P.cap) P.cap.classList.remove('is-previewed');
       if (back && st.pieces[P.from] === P.node) place(P.node, P.from);
     }
-    function ask(show) {
+    const PICK = {place: ['Drummer Boy', 'Place a pawn on your second rank.'], snare: ['Snare', 'Hide your snare in your half.'], convert: ['Love Potion', 'Pick a piece to win.']};
+    function ask(show, kind) {
+      if (show) { const c = PICK[kind] || PICK.place; el.askTitle.textContent = c[0]; el.askText.textContent = c[1]; }
       if (el.ask.hidden === !show) return;
       el.ask.hidden = !show;
       if (show && !reduced()) el.ask.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 200, easing: CM.motion.ease.enter});
@@ -659,7 +742,7 @@
     const on = (name, fn) => st.offs.push(CM.bus.on(name, fn));
     on('start', reset);
     on('select', () => { if (M.phase !== 'place') { endPreview(true); ask(false); } paint(); });
-    on('place', d => { startPreview(d); ask(true); paint(); });
+    on('place', d => { startPreview(d); ask(true, d.kind); paint(); });
     on('arm', () => { paint(); });
     on('promote', () => { paint(); bars(); });
     on('clock', d => {
@@ -683,10 +766,12 @@
     });
     on('world', () => objective(true));
     // Online there is no curtain: say what the other seat's card did (a stolen card is named to its owner).
+    const NEW_FX = new Set(['trap', 'spring', 'die', 'convert', 'defect', 'grow']); // sentences that stand alone, for both seats
     on('effect', e => {
       if (!M.seat || !e || !CM.moments || typeof CM.moments.effectText !== 'function') return;
       const mover = M.lastMove && M.lastMove.seat;
       if (e.kind === 'discard' && e.seat === M.seat && e.id) CM.shell.toast(`Pickpocket: you lost ${cards[e.id][1]}.`);
+      else if (NEW_FX.has(e.kind)) { const t = CM.moments.effectText(e); if (t) CM.shell.toast(`${t}.`); }
       else if (mover && mover !== M.seat) { const t = CM.moments.effectText(e); if (t) CM.shell.toast(`${mover}: ${t}.`); }
     });
     // Online there is no curtain: every world die roll is a toast for both seats (docs/design/chaos-activation.md).

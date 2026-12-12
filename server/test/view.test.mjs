@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../src/match.js';
 import {view, redact, lobby, clockLeft, startsIn} from '../src/view.js';
-import {cards, makeDecks, cardReady, placements, threat} from '../src/gen/engine.js';
+import {cards, makeDecks, cardReady, picks, threat} from '../src/gen/engine.js';
 import {json, mulberry32, startedRoom, moveList, promoting, controller, TOKENS, SETTINGS, T0} from './helpers/harness.mjs';
 
 const isCard = x => typeof x === 'string' && Object.hasOwn(cards, x);
@@ -157,7 +157,7 @@ test('Cards A: every message of seeded games with the stage 2 cards is redacted 
         seat = controller(m.s, m.s.turn);
         const moves = moveList(m.s, m.hands[seat], id => cardReady(m.s, id, m.used[seat]));
         const a = moves[Math.floor(choose() * moves.length)];
-        const promo = promoting(m.s, a.from, a.to) ? 'q' : null, pl = a.card === 'drummer' ? placements(m.s, a.from, a.to, promo || undefined) : [];
+        const promo = promoting(m.s, a.from, a.to) ? 'q' : null, pl = picks(m.s, a.from, a.to, promo || undefined, a.card || undefined);
         msg = {t: 'move', v: room.v, from: a.from, to: a.to, card: a.card, promo, place: pl.length ? pl[0] : null};
       }
       const r = R.intent(room, {seat, msg, now: now += 50, random});
@@ -194,7 +194,7 @@ test('Changeling: seeded games apply the server-drawn trade, keep the mover safe
         seat = controller(m.s, m.s.turn);
         const moves = moveList(m.s, m.hands[seat], id => cardReady(m.s, id, m.used[seat]));
         const ch = moves.filter(a => a.card === 'changeling'), a = (ch.length ? ch : moves)[Math.floor(choose() * (ch.length || moves.length))];
-        const promo = promoting(m.s, a.from, a.to) ? 'q' : null, pl = a.card === 'drummer' ? placements(m.s, a.from, a.to, promo || undefined) : [];
+        const promo = promoting(m.s, a.from, a.to) ? 'q' : null, pl = picks(m.s, a.from, a.to, promo || undefined, a.card || undefined);
         msg = {t: 'move', v: room.v, from: a.from, to: a.to, card: a.card, promo, place: pl.length ? pl[0] : null};
       }
       const army = room.m.s.turn, before = room.m.s.b.slice();
@@ -218,4 +218,69 @@ test('Changeling: seeded games apply the server-drawn trade, keep the mover safe
   }
   console.log(`changeling audit: ${played} played, ${trades} trades`);
   assert.ok(played >= 8 && trades >= 8);
+});
+
+// ---- Cards v2 stage 3 (docs/design/cards-v2.md 2.5): a snare's square reaches only the seat that hid it ----
+const DECK_S = ['tin', 'tin', 'cloak', 'cloak', 'duckling', 'duckling', 'blunder', 'snare', 'snare', 'potion', 'plague',
+  'boots', 'boots', 'tiptoe', 'tiptoe', 'post', 'post', 'watch'];
+// Every snare fact in a message for `seat` must belong to `seat`: statuses, raw and applied effects, events, a duel's place.
+function snareAudit(msg, seat, room) {
+  const v = msg.view, seen = {own: 0};
+  if (v) {
+    for (const x of v.s.status || []) if (x.kind === 'trap') { assert.equal(x.seat, seat, 'another seat\'s snare in view.s.status'); seen.own++; }
+    for (const e of (v.s.lastMove && v.s.lastMove.effects) || []) {
+      if (e.kind === 'trap') assert.equal(v.s.lastMove.mover, seat, 'another seat\'s snare in view.s.lastMove.effects');
+      if (e.kind === 'spring' && e.result === 'held') assert.equal(e.by, seat, 'a held snare reached the mover');
+    }
+    for (const e of (v.lastMove && v.lastMove.effects) || []) {
+      if (e.kind === 'trap') assert.equal(e.seat, seat, 'another seat\'s snare in view.lastMove.effects');
+      if (e.kind === 'spring' && e.result === 'held') assert.equal(e.by, seat);
+    }
+    if (v.fight && v.fight.card === 'snare' && v.fight.attacker !== seat) assert.equal(v.fight.place, null, 'the duel leaks the snare square');
+  }
+  for (const e of msg.events || []) if (e.name === 'effect') {
+    if (e.detail.kind === 'trap') assert.equal(e.detail.seat, seat, 'another seat\'s snare event');
+    if (e.detail.kind === 'spring' && e.detail.result === 'held') assert.equal(e.detail.by, seat);
+  }
+  return seen.own;
+}
+test('redact: a snare placement and a held snare reach only their seat; sprung and cleared are public', () => {
+  const events = [{name: 'effect', detail: {kind: 'trap', seat: 'White', at: 40}},
+    {name: 'effect', detail: {kind: 'spring', seat: 'Black', at: 40, piece: 'n', result: 'held', by: 'White'}},
+    {name: 'effect', detail: {kind: 'spring', seat: 'Black', at: 40, piece: 'n', result: 'sprung', by: 'White'}},
+    {name: 'effect', detail: {kind: 'spring', seat: 'Black', at: 41, piece: 'k', result: 'cleared', by: 'White'}}];
+  assert.deepStrictEqual(redact(events, 'White').map(e => e.detail), events.map(e => e.detail));
+  assert.deepStrictEqual(redact(events, 'Black').map(e => e.detail.result || e.detail.kind), ['sprung', 'cleared']);
+});
+test('Status cards: seeded games redact every snare and keep every intent legal', () => {
+  const settings = {format: 'Rapid', preset: 'Standard'};
+  assert.ok(makeDecks(settings).valid(DECK_S), 'DECK_S is a valid Rapid deck');
+  let snares = 0, ownSeen = 0, statuses = new Set();
+  for (let seed = 1; seed <= 10; seed++) {
+    const random = mulberry32(seed + 900), choose = mulberry32(seed + 9000);
+    let {room, outs} = startedRoom({settings, decks: {White: DECK_S, Black: DECK_S.slice().reverse()}, random});
+    auditOut(outs, room);
+    let now = T0 + 1000;
+    for (let ply = 0; room.state === 'playing' && ply < 120; ply++) {
+      const m = room.m;
+      let msg, seat;
+      if (m.phase === 'duel') { seat = m.fight.chooser; msg = {t: 'duel', v: room.v, pick: Math.floor(choose() * 3)}; }
+      else {
+        seat = controller(m.s, m.s.turn);
+        const moves = moveList(m.s, m.hands[seat], id => cardReady(m.s, id, m.used[seat])), carded = moves.filter(a => a.card);
+        const list = carded.length && choose() < 0.8 ? carded : moves, a = list[Math.floor(choose() * list.length)];
+        const promo = promoting(m.s, a.from, a.to) ? 'q' : null, pl = picks(m.s, a.from, a.to, promo || undefined, a.card || undefined);
+        msg = {t: 'move', v: room.v, from: a.from, to: a.to, card: a.card, promo, place: pl.length ? pl[Math.floor(choose() * pl.length)] : null};
+        if (a.card === 'snare') snares++;
+      }
+      const r = R.intent(room, {seat, msg, now: now += 50, random});
+      assert.deepStrictEqual(r.out.filter(o => o.msg && o.msg.t === 'error').map(o => o.msg.code), [], 'every intent accepted');
+      room = r.room; auditOut(r.out, room);
+      for (const o of r.out) if (o.msg && o.to) ownSeen += snareAudit(o.msg, o.to, room);
+      for (const x of room.m.s.status || []) statuses.add(x.kind);
+    }
+  }
+  console.log(`status audit: ${snares} snares, ${ownSeen} own snare sightings, statuses ${[...statuses].sort().join(' ')}`);
+  assert.ok(snares >= 5 && ownSeen > 0);
+  for (const k of ['shield', 'taunt', 'cygnet', 'gun', 'charm', 'sick', 'trap']) assert.ok(statuses.has(k), k + ' never seen');
 });

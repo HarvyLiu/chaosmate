@@ -92,7 +92,7 @@
 // (hello, intent, alarm); join and dropped leave a fallen Standard flag to the alarm, which fires at once.
 
 import {cards, formats, enemy, start as newGame, legal, resolveMove, controller, ending, draw, rollWorlds,
-  side, makeDecks, duelOpens, duelRound, duelStart, applyEffects, cardReady, placements, randomMove} from './gen/engine.js';
+  side, makeDecks, duelOpens, duelRound, duelStart, applyEffects, cardReady, picks, randomMove} from './gen/engine.js';
 import {view, redact, lobby as lobbyOf, startsIn, clockLeft} from './view.js';
 
 export const P = 1;
@@ -500,8 +500,9 @@ function moveError(room, seat, msg) {
   if (!legal(s, from, card || undefined).includes(to)) return 'illegal';
   const promoting = s.b[from].toLowerCase() === 'p' && (to < 8 || to > 55);
   if (promoting ? !['q', 'r', 'b', 'n'].includes(promo) : promo !== null) return 'illegal';
-  // Drummer Boy: the placement rides in the move and must be one of engine placements().
-  if (card === 'drummer' ? !placements(s, from, to, promo || undefined).includes(at) : at !== null) return 'illegal';
+  // Pick phase (Drummer Boy, Snare, a charmed queen): the square rides in the move and must be one of engine picks().
+  const options = picks(s, from, to, promo || undefined, card || undefined);
+  if (options.length ? !options.includes(at) : at !== null) return 'illegal';
   return null;
 }
 
@@ -579,7 +580,9 @@ function commit(room, from, to, promo, card, outcome, now, random, lead = [], ch
   const scorer = controller(s0, enemy(lostArmy)), before = material(s0, lostArmy);
   const s = resolveMove(s0, from, to, promo || undefined, card || undefined, outcome, at == null ? undefined : at);
   m.s = s;
-  const gain = Math.max(0, before - material(s, lostArmy));
+  // Plague deaths (cards v2 2.7) score nobody: their material is added back.
+  const died = s.lastMove.effects.reduce((v, e) => v + (e.kind === 'die' && side(e.piece) === lostArmy ? MATERIAL[e.piece.toLowerCase()] : 0), 0);
+  const gain = Math.max(0, before - material(s, lostArmy) - died);
   m.scores[scorer] += gain;
   if (card) { m.hands[seat].splice(m.hands[seat].indexOf(card), 1); usedOf(m)[seat].push(card); }
   const effects = applyEffects(m, seat, s.lastMove.effects, random);
@@ -671,7 +674,7 @@ export function debugClocks(input, {clocks, now}) {
 export function debugBoard(input, {board, now}) {
   const room = clone(input), m = room.m;
   if (m && m.phase === 'play') {
-    m.s = {...m.s, b: board.b.slice(), turn: board.turn, rights: '', ep: -1, mode: 'chaos', laws: board.laws.slice(), woken: [], loanMask: 0, swapped: false};
+    m.s = {...m.s, b: board.b.slice(), turn: board.turn, rights: '', ep: -1, mode: 'chaos', laws: board.laws.slice(), woken: [], loanMask: 0, swapped: false, status: undefined};
     m.running = controller(m.s, m.s.turn); m.since = now;
   }
   return {room, out: []};

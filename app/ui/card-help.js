@@ -165,6 +165,57 @@
       {crop: 'a1:f6', board: 'Kg1 Ra1 Pa2 nb6 bf3 ke8', steps: [
         {say: 'Your rook on a1 has nowhere useful to go.'}, {play: true}, {pick: 'a1'},
         {say: 'The Bell Tower: the rook gains a knight\u2019s jump.'}, {move: 'a1-b3'}, {say: 'From b3 it attacks the knight and the bishop.'}]}),
+    // Status (cards v2 stage 3): the badges on the mini board come from the engine's s.status
+    tin: H('Status', 'Protect the piece your plan needs for two of their turns.',
+      [['warn', 'Not on kings', 'any other piece can carry the shield.'],
+        ['capture', 'Uncapturable', 'nothing can take it, duels and the Blunderbuss included. It still blocks and gives check.']],
+      {crop: 'c1:h8', board: 'Kg1 Nc3 ke8 qd8', steps: [
+        {say: 'A black queen eyes the d-file.'}, {play: true}, {pick: 'c3'}, {say: 'Tin Soldier: the knight steps in front of her, shielded.'},
+        {move: 'c3-d5'}, {pick: 'd8', plain: true}, {say: 'Her capture squares skip the shielded knight.'}, {reply: 'd8-d6'}]}),
+    cloak: H('Status', 'Force your opponent to take the bait, pulling a piece off its post.',
+      [['capture', 'Forced', 'on their next turn, if an ordinary move can capture the cloaked piece, they must capture it.'],
+        ['check', 'Check first', 'escaping check still comes before the bait.']],
+      {crop: 'c1:h8', board: 'Kg1 Re1 Bf5 kg8 re8 pf7 pg7 ph7', steps: [
+        {say: 'Your bishop is safe on f5, but the rook on e8 guards the back rank.'}, {play: true}, {pick: 'f5'},
+        {say: 'Red Cloak: the bishop dares the rook to take it.'}, {move: 'f5-c8'}, {pick: 'e8', plain: true},
+        {say: 'Black must take it: that is the only legal move.'}, {reply: 'e8-c8'}, {say: 'The rook has left the e-file.'}]}),
+    duckling: H('Status', 'A lowly pawn grows into a stronger piece after two captures.',
+      [['random', 'Grows', 'after its second capture, into a random knight, bishop, rook or queen.'],
+        ['capture', 'Counting', 'the capture made with the card counts as the first.'], ['warn', 'Promotion', 'an ordinary promotion first ends the status.']],
+      {crop: 'c3:g8', board: 'Kg3 Pe4 kg8 nd5 be6', steps: [
+        {say: 'A pawn that captures twice will grow.'}, {play: true}, {pick: 'e4'}, {move: 'e4-d5'},
+        {say: 'The first capture: the card\u2019s own move counts.'}, {reply: 'g8-f8'}, {say: 'The second capture needs no card.'},
+        {reply: 'd5-e6'}, {say: 'The duckling grows into a random piece.'}]}),
+    blunder: H('Status', 'For 5 turns your king shoots two squares along a line, so attackers must keep their distance.',
+      [['capture', 'The shot', 'a capture two squares away in a straight line, with the square between empty.'],
+        ['warn', 'Limits', 'never into check, and never castling with the card.'], ['check', 'Reach', 'the shot counts as attack: it guards squares and can give check.']],
+      {crop: 'c1:g6', board: 'Ke1 ne4 kg5', steps: [
+        {say: 'Play it with a king step: it now holds a Blunderbuss.'}, {play: true}, {pick: 'e1'}, {move: 'e1-e2'},
+        {reply: 'g5-g6'}, {pick: 'e2', plain: true}, {say: 'For 5 turns it also shoots two squares in a line.'}, {reply: 'e2-e4'}]}),
+    snare: H('Status', 'A hidden trap your opponent cannot see.',
+      [['place', 'After your move', 'make a normal move, then hide the snare on an empty square in your half.'],
+        ['capture', 'Springs', 'an enemy piece that is not a king dies on it. A king clears it. Your own pieces are safe.'],
+        ['warn', 'Held', 'it does not spring if that would expose their own king.'],
+        ['hidden', 'Hidden', 'online only you see it; in Pass & Play it shows only while your hand is up.']],
+      {crop: 'a1:g5', board: 'Kg1 Nc3 ke8 nb4', steps: [
+        {say: 'Make any normal move, then hide a snare.'}, {play: true}, {pick: 'c3'}, {move: 'c3-e2', place: 'd3'},
+        {say: 'Only you see the snare on d3.'}, {reply: 'b4-d3'}, {say: 'Their knight steps on it and is gone.'}]}),
+    potion: H('Status', 'Your queen wins pieces by standing beside them. If she gives check, she falls for the king and takes them all to the other side.',
+      [['capture', 'One a move', 'one enemy that is not a king or queen, your pick, when she ends beside it. A checking move has no pick.'],
+        ['time', 'Five turns', 'the charm lasts five of your turns. The pieces she won stay yours.'],
+        ['check', 'Check', 'she and her followers change sides. A move that would expose your king after the switch is illegal.']],
+      {crop: 'c1:g8', board: 'Kg1 Qc3 ke8 nd5', steps: [
+        {say: 'The black knight on d5 attacks your queen.'}, {play: true}, {pick: 'c3'}, {move: 'c3-c4', place: 'd5'},
+        {say: 'Love Potion: the knight falls for her and joins you.'}, {reply: 'e8-f8'}, {say: 'But if she checks the king\u2026'},
+        {reply: 'c4-c8'}, {say: '\u2026she and her follower change sides.'}]}),
+    plague: H('Status', 'Infect one of your own pieces and march it into their army. A careless step infects yours instead.',
+      [['warn', 'Carriers', 'only your own pawn, knight or rook, and it is the piece that moves. Kings, bishops and queens are immune.'],
+        ['random', 'Spreads', 'to neighbours of either side, every ply. A neighbour carries it on.'], ['time', 'Fatal', 'the sick die 3 turns after catching it, in the middle of the move.'],
+        ['warn', 'Legality', 'a move whose plague deaths would expose your king is illegal.']],
+      {crop: 'e3:h8', board: 'Kh3 Ne3 kh7 pe6 pg6', steps: [
+        {say: 'Your knight can carry the plague into their pawns.'}, {play: true}, {pick: 'e3'}, {move: 'e3-f5'},
+        {say: 'It lands beside two pawns, and they catch it.'}, {reply: 'h7-h8'}, {reply: 'h3-h4'}, {reply: 'h8-h7'}, {reply: 'h4-h3'},
+        {say: 'The badges count down\u2026'}, {reply: 'h7-h8'}, {reply: 'h3-h4'}, {say: '\u2026and all three carriers fall.'}]}),
     // Board
     drummer: H('Board', 'A free pawn on your second rank, to plug a hole or to block a check.',
       [['place', 'You pick', 'an empty square on your second rank, after the move.'], ['check', 'In check', 'only squares that block the check are offered.'],
@@ -291,7 +342,7 @@
       else if (st.pick) {
         const i = sqOf(st.pick);
         if (i < 0 || !state.b[i]) { err(`pick ${st.pick} has no piece`); continue; }
-        events.push({t: 'pick', sq: st.pick, targets: legal(state, i, st.card || (data[id].kind === 'Worlds' ? undefined : id)).map(nameOf)});
+        events.push({t: 'pick', sq: st.pick, targets: legal(state, i, st.plain ? undefined : st.card || (data[id].kind === 'Worlds' ? undefined : id)).map(nameOf)});
       } else if (st.move || st.reply) {
         const [a, b] = (st.move || st.reply).split('-'), i = sqOf(a), j = sqOf(b);
         const card = st.reply ? undefined : st.card || id;
@@ -299,29 +350,34 @@
         if (!inCrop(crop, i) || !inCrop(crop, j)) err(`move ${a}-${b} leaves the crop`);
         if (!legal(state, i, card).includes(j)) { err(`${a}-${b} is not legal${card ? ' with ' + card : ''}`); continue; }
         if (st.duel && !duelOpens(state, i, j, card)) err(`${a}-${b} opens no duel`);
+        // A pick after the move (Drummer Boy square, Snare square, Love Potion conversion): st.place must be one of picks().
         let place = null, placementsList = [];
-        if (card === 'drummer') {
-          placementsList = placements(state, i, j).map(nameOf);
+        const offered = picks(state, i, j, undefined, card).map(nameOf);
+        if (offered.length) {
+          placementsList = offered;
           place = sqOf(st.place || '');
-          if (!placementsList.includes(st.place)) err(`placement ${st.place} is not offered`);
-        }
+          if (!offered.includes(st.place)) err(`pick ${st.place} is not offered (${offered.join(',')})`);
+        } else if (st.place) err(`pick ${st.place} but the move offers none`);
         const swap = !!state.b[j] && side(state.b[j]) === side(state.b[i]);
         const n = resolveMove(state, i, j, undefined, card, undefined, place >= 0 ? place : undefined);
         let results = [];
         const all = (n.lastMove && n.lastMove.effects || []).filter(e => e.kind !== 'place');
-        const fx = all.filter(e => e.kind !== 'trade'), tradeFx = all.filter(e => e.kind === 'trade');
+        // Hand effects (draw, return, discard) need demo.hand; board reports (trap, spring, die, convert, defect) pass through;
+        // trade and grow change n in place, so mid is the board before them.
+        const BOARD = new Set(['trade', 'grow']);
+        const fx = all.filter(e => !BOARD.has(e.kind)), tradeFx = all.filter(e => BOARD.has(e.kind));
         if (fx.length) {
-          if (!m) err('a hand effect needs demo.hand');
-          else { m.used.White.push(id); results = applyEffects(m, 'White', fx, random); }
+          if (fx.some(e => ['draw', 'return', 'discard'].includes(e.kind)) && !m) err('a hand effect needs demo.hand');
+          else { if (m && fx.some(e => ['draw', 'return', 'discard'].includes(e.kind))) m.used.White.push(id); results = applyEffects(m || {s: n, hands: {}, decks: {}, used: {}}, 'White', fx, random); }
         }
-        // A Changeling trade changes n.b in place; mid is the board before it.
         const mid = tradeFx.length ? n.b.slice() : null;
         if (tradeFx.length) {
           results = results.concat(applyEffects({s: n, hands: {}, decks: {}, used: {}}, 'White', tradeFx, random));
           for (const r of results) if (r.kind === 'trade' && (r.a == null || !inCrop(crop, r.a) || !inCrop(crop, r.b))) err('the trade leaves the crop or finds no pair');
         }
         events.push({t: 'move', from: a, to: b, card: card || null, swap, banner: st.banner || null, place: place >= 0 ? nameOf(place) : null,
-          placements: placementsList, before: state.b.slice(), mid, after: n.b.slice(), effects: results});
+          placements: placementsList, before: state.b.slice(), mid, after: n.b.slice(), effects: results,
+          status: (n.status || []).map(x => ({...x}))});
         state = n;
       } else if (st.banner) events.push({t: 'banner', text: st.banner});
       else if (st.clock) events.push({t: 'clock'});
@@ -334,6 +390,37 @@
     }
     if (!captions.length) err('no captions');
     return {events, errors, captions, start, final: state.b.slice(), pov, crop};
+  }
+
+  // ---------- status badges on the mini board (variant B of docs/review/status-badges-mockup.html) ----------
+  // A coloured ring under the piece plus a count chip; a snare is variant A's dashed square. Icons are on a 10 x 10 grid:
+  // .st parts are stroked, the rest is filled with the badge text colour.
+  const ICO = {
+    shield: '<path d="M5 .9 8.6 2.2V5c0 2-1.6 3.3-3.6 4.1C3 8.3 1.4 7 1.4 5V2.2Z"/>',
+    cloak: '<path d="M3 1.2h4l1.9 7.6H1.1Z"/>',
+    duckling: '<path d="M5 1c2 0 3 2.2 3 4.1C8 7.2 6.8 9 5 9S2 7.2 2 5.1C2 3.2 3 1 5 1Z"/>',
+    blunder: '<circle class="st" cx="5" cy="5" r="2.9"/><path class="st" d="M5 .6v2.1M5 7.3v2.1M.6 5h2.1M7.3 5h2.1"/>',
+    charm: '<path d="M5 8.6 1.4 5A2.1 2.1 0 0 1 5 2.6 2.1 2.1 0 0 1 8.6 5Z"/>',
+    plague: '<circle cx="5" cy="5" r="2"/><circle cx="5" cy="1.6" r="1.1"/><circle cx="2" cy="7" r="1.1"/><circle cx="8" cy="7" r="1.1"/>',
+    snare: '<path class="st" d="M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5"/><circle class="st" cx="5" cy="5" r="3.2"/>'
+  };
+  const ico = k => `<svg class="mbs-ico" viewBox="0 0 10 10" aria-hidden="true">${ICO[k]}</svg>`;
+  // engine status kind -> badge name; the number shown is turns left (plies / 2, rounded up), captures for the cygnet, none otherwise.
+  const BADGE = {shield: 'shield', taunt: 'cloak', cygnet: 'duckling', gun: 'blunder', charm: 'charm', follower: 'follower', sick: 'plague', trap: 'snare'};
+  const countOf = x => x.kind === 'cygnet' ? `${x.n || 0}/2` : x.kind === 'follower' || x.plies == null ? '' : String(Math.ceil(x.plies / 2));
+  // The two badge layers' HTML for a status list; cell(at) gives the inline position of a square (empty when it is out of view).
+  function badgeHtml(list, cell) {
+    let rings = '', chips = '';
+    const at = new Map();
+    for (const x of list) if (BADGE[x.kind] && cell(x.at)) (at.get(x.at) || at.set(x.at, []).get(x.at)).push(x);
+    for (const [sq, xs] of at) {
+      const pos = cell(sq), traps = xs.filter(x => x.kind === 'trap'), own = xs.filter(x => x.kind !== 'trap');
+      if (traps.length) rings += `<span class="mbs" style="${pos}"><span class="mbs-snare" data-st="snare"><span class="mbs-pill">${ico('snare')}</span></span></span>`;
+      rings += own.map((x, k) => `<span class="mbs" style="${pos}"><span class="mbs-ring${k ? ' r2' : ''}${x.kind === 'sick' && x.plies <= 2 ? ' is-dying' : ''}${x.kind === 'follower' ? ' is-follow' : ''}" data-st="${BADGE[x.kind]}"></span></span>`).join('');
+      const chipped = own.filter(x => x.kind !== 'follower');
+      chips += chipped.map((x, k) => `<span class="mbs" style="${pos}"><span class="mbs-chip${chipped.length > 1 ? (k ? ' r' : ' l') : ''}${x.kind === 'sick' && x.plies <= 2 ? ' is-dying' : ''}" data-st="${BADGE[x.kind]}" data-n="${countOf(x)}">${ico(BADGE[x.kind])}${countOf(x)}</span></span>`).join('');
+    }
+    return {rings, chips};
   }
 
   // ---------- the mini board (DOM) ----------
@@ -351,7 +438,7 @@
       const el = document.createElement('div');
       el.className = 'mb' + (still ? ' mb--still' : '') + (cols >= 7 ? ' mb--wide' : '');
       el.style.setProperty('--cols', cols); el.style.setProperty('--rows', rows);
-      el.innerHTML = '<div class="mb__sq"></div><svg class="mb__path" aria-hidden="true"></svg><div class="mb__marks"></div><div class="mb__pcs"></div><div class="mb__fly"></div>';
+      el.innerHTML = '<div class="mb__sq"></div><svg class="mb__path" aria-hidden="true"></svg><div class="mb__marks"></div><div class="mb__stb"></div><div class="mb__pcs"></div><div class="mb__stt"></div><div class="mb__fly"></div>';
       el.setAttribute('role', 'img');
       return el;
     }
@@ -359,7 +446,8 @@
     function context(el, run, instant, hooks = {}) {
       let pov = 'White';
       const sq = el.querySelector('.mb__sq'), pcs = el.querySelector('.mb__pcs'), marks = el.querySelector('.mb__marks'),
-        path = el.querySelector('.mb__path'), fly = el.querySelector('.mb__fly'), pos = new Map();
+        path = el.querySelector('.mb__path'), fly = el.querySelector('.mb__fly'), stb = el.querySelector('.mb__stb'), stt = el.querySelector('.mb__stt'), pos = new Map();
+      let shown = [];
       const col = i => pov === 'White' ? i % 8 - x0 : x1 - i % 8, row = i => pov === 'White' ? (i >> 3) - y0 : y1 - (i >> 3);
       const tr = s => { const i = sqOf(s); return `translate(${col(i) * 100}%, ${row(i) * 100}%)`; };
       const inside = s => inCrop(sim.crop, sqOf(s));
@@ -388,6 +476,12 @@
         return e;
       }
       function load(b) { pcs.innerHTML = ''; pos.clear(); b.forEach((p, i) => { if (p) put(nameOf(i), p); }); }
+      // Status badges: rings and snares under the pieces, count chips above them.
+      function badges(list) {
+        shown = list;
+        const h = badgeHtml(list, i => inside(nameOf(i)) ? `left:${col(i) * 100 / cols}%;top:${row(i) * 100 / rows}%` : '');
+        stb.innerHTML = h.rings; stt.innerHTML = h.chips;
+      }
       squares();
       load(sim.start);
       const ctx = {
@@ -426,7 +520,7 @@
           (ev.mid || ev.after).forEach((p, i) => {
             const s = nameOf(i), e = pos.get(s);
             if (s === ev.place) return;
-            if (!p && e) { e.el.remove(); pos.delete(s); }
+            if (!p && e) { const v = e.el; pos.delete(s); anim(v, [{opacity: 1, transform: tr(s)}, {opacity: 0, transform: tr(s) + ' scale(.55)'}], {duration: 300}).then(() => v.remove()); }
             else if (p && (!e || e.p !== p)) fresh.push(put(s, p));
           });
           for (const e of fresh) anim(e.el.firstElementChild || e.el, [{transform: 'scale(.3)', opacity: 0}, {transform: 'scale(1.12)', opacity: 1, offset: .7}, {transform: 'none', opacity: 1}], {duration: 360});
@@ -441,10 +535,11 @@
           pos.set(a, pb); pos.set(b, pa); pb.el.style.transform = tr(a); pa.el.style.transform = tr(b);
           ctx.clear(); ctx.last(a, b);
         },
+        badges,
         async pop(s, p) { const e = put(s, p); await anim(e.el.firstElementChild || e.el, [{transform: 'translateY(-40%) scale(.4)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 380}); },
         async pov(side) {
           await anim(el, [{opacity: 1}, {opacity: 0}], {duration: 240});
-          pov = side; squares(); for (const [s, e] of pos) e.el.style.transform = tr(s);
+          pov = side; squares(); for (const [s, e] of pos) e.el.style.transform = tr(s); badges(shown);
           await anim(el, [{opacity: 0}, {opacity: 1}], {duration: 240});
         },
         load, hand: hooks.hand || null, clock: hooks.clock || null, say: hooks.say || (() => {})
@@ -454,7 +549,7 @@
 
     // Runs the simulation's events on a context; the stills use instant contexts.
     async function perform(ctx, upto = Infinity) {
-      let n = 0;
+      let n = 0, cur = [];
       for (const ev of sim.events) {
         if (n++ >= upto) break;
         if (ev.t === 'say') { ctx.say(ev.text); await ctx.wait(1250); }
@@ -462,10 +557,16 @@
         else if (ev.t === 'pick') { ctx.clear(); ctx.select(ev.sq); ctx.marks(ev.targets); await ctx.wait(900); }
         else if (ev.t === 'move') {
           ctx.clear(); ctx.select(ev.from); ctx.path(ev.from, ev.to); await ctx.wait(450); ctx.clear();
+          ctx.badges(cur.filter(x => x.kind === 'trap'));
           if (ev.banner) await ctx.banner(ev.banner);
           await ctx.move(ev); ctx.last(ev.from, ev.to);
-          if (ev.place) { ctx.marks(ev.placements); await ctx.wait(650); ctx.clear(); ctx.last(ev.from, ev.to); await ctx.pop(ev.place, ev.after[sqOf(ev.place)]); }
-          for (const r of ev.effects) { if (r.kind === 'trade') await ctx.trade(r); else if (ctx.hand) await ctx.hand.effect(r); }
+          if (ev.place) { ctx.marks(ev.placements); await ctx.wait(650); ctx.clear(); ctx.last(ev.from, ev.to); if (ev.after[sqOf(ev.place)]) await ctx.pop(ev.place, ev.after[sqOf(ev.place)]); }
+          for (const r of ev.effects) {
+            if (r.kind === 'trade') await ctx.trade(r);
+            else if (r.kind === 'grow') await ctx.pop(nameOf(r.at), r.piece);
+            else if (ctx.hand) await ctx.hand.effect(r);
+          }
+          cur = ev.status; ctx.badges(cur);
           await ctx.wait(350);
         } else if (ev.t === 'banner') await ctx.banner(ev.text);
         else if (ev.t === 'clock') { if (ctx.clock) await ctx.clock(); }

@@ -437,5 +437,42 @@ html.is-portrait[data-screen="table"] #toast { bottom: 136px; }
 .tbl__ask-back:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 @media (hover: hover) { .tbl__ask-back:hover { background: var(--felt-4); } }
 .pc.is-previewed { opacity: .35; }
+
+/* ---------- Status badges (cards v2 stage 3; mockup docs/review/status-badges-mockup.html, variant B, snare as variant A) ----------
+   A ring under the piece plus a count chip on its bottom edge; a second status adds an outer ring and a second chip.
+   They sit inside .pc, so they glide with the piece; the square's last-move, target and check marks stay visible. */
+.pc, .sq { --u: calc(var(--board) / 8); }
+.pc__g { position: relative; z-index: 1; }
+.pc__st { display: contents; }
+[data-st="shield"] { --c: var(--st-shield); --t: var(--ink-0); }
+[data-st="cloak"] { --c: var(--st-cloak); --t: var(--ink-0); }
+[data-st="duckling"] { --c: var(--st-duck); --t: var(--ink-0); }
+[data-st="blunder"] { --c: var(--st-blunder); --t: var(--cream-0); }
+[data-st="charm"], [data-st="follower"] { --c: var(--st-charm); --t: var(--ink-0); }
+[data-st="plague"] { --c: var(--st-plague); --t: var(--ink-0); }
+[data-st="snare"] { --c: var(--st-snare); --t: var(--ink-0); }
+.ico { display: block; width: 100%; height: 100%; }
+.ico * { fill: var(--t); }
+.ico .stk { fill: none; stroke: var(--t); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.st-ring { position: absolute; left: 11%; right: 11%; bottom: 6%; height: 26%; border-radius: 50%; border: calc(var(--u) * .075) solid var(--c);
+  box-shadow: 0 0 0 calc(var(--u) * .025) var(--felt-0), inset 0 0 0 calc(var(--u) * .025) var(--felt-0); z-index: 0; pointer-events: none; }
+.st-ring.r2 { left: 5%; right: 5%; bottom: 3%; height: 33%; }
+.st-ring.is-dying { border-color: var(--st-plague); box-shadow: 0 0 0 calc(var(--u) * .04) var(--ink-0), inset 0 0 0 calc(var(--u) * .04) var(--ink-0); }
+.st-ring.is-follow { border-style: dashed; }
+.st-chip { position: absolute; bottom: -1%; left: 50%; transform: translateX(-50%); height: calc(var(--u) * .3); min-width: calc(var(--u) * .3); padding: 0 calc(var(--u) * .07);
+  border-radius: calc(var(--u) * .1); background: var(--c); color: var(--t); display: inline-flex; align-items: center; justify-content: center; gap: calc(var(--u) * .03);
+  font: 800 calc(var(--u) * .24)/1 var(--font-ui); font-variant-numeric: tabular-nums; box-shadow: 0 0 0 calc(var(--u) * .03) var(--felt-0); z-index: 3; pointer-events: none; }
+.st-chip .ico { width: calc(var(--u) * .22); height: calc(var(--u) * .22); flex: none; }
+.st-chip.l { left: 6%; transform: none; }
+.st-chip.r { left: auto; right: 6%; transform: none; }
+.st-chip.is-dying { background: var(--ink-0); color: var(--st-plague); }
+.st-chip.is-dying .ico * { fill: var(--st-plague); }
+.sq__snare { position: absolute; inset: 0; pointer-events: none; }
+.sq__snare[hidden], .st-snare[hidden] { display: none; }
+.st-snare { position: absolute; inset: 12%; border-radius: 4px; border: calc(var(--u) * .045) dashed var(--st-snare); background: rgba(79, 179, 169, .22); }
+.st-pill { position: absolute; right: -9%; top: -9%; height: calc(var(--u) * .3); min-width: calc(var(--u) * .3); border-radius: 999px; background: var(--c); display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 0 calc(var(--u) * .03) var(--felt-0); }
+.st-pill .ico { width: calc(var(--u) * .2); height: calc(var(--u) * .2); }
+.pc.is-ghost .st-snare { inset: 12%; }
 .pc.is-ghost { z-index: 2; opacity: .5; pointer-events: none; }
 .pc.is-ghost[hidden] { display: none; }

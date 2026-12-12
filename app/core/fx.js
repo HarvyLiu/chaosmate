@@ -310,6 +310,19 @@
     } else if (e.kind === 'trade' && Number.isInteger(e.a) && Number.isInteger(e.b)) {
       note('trade');
       later(() => { for (const q of [e.a, e.b]) ring(q, rootVar('--rarity-jester', '#c2415a'), {scale: 1.3, dur: 460}); sound('place'); }, land + (reduced() ? 0 : 180));
+    } else if (e.kind === 'spring' && Number.isInteger(e.at) && e.result !== 'held') {
+      // Cards v2 stage 3. 'trap' and a 'held' snare stay silent: in Pass & Play they would show the mover a hidden snare.
+      note('spring');
+      later(() => { ring(e.at, rootVar('--st-snare', '#4fb3a9'), {scale: 1.5, dur: 520}); if (e.result === 'sprung') sound('discard'); }, land);
+    } else if (e.kind === 'die' && Number.isInteger(e.at)) {
+      note('die');
+      later(() => { ring(e.at, rootVar('--st-plague', '#9bd46a'), {scale: 1.4, dur: 520}); sound('discard'); }, land);
+    } else if ((e.kind === 'convert' && Number.isInteger(e.at)) || (e.kind === 'defect' && Array.isArray(e.at))) {
+      note(e.kind);
+      later(() => { for (const q of [].concat(e.at)) ring(q, rootVar('--st-charm', '#f29ab0'), {scale: 1.4, dur: 520}); sound('place'); }, land);
+    } else if (e.kind === 'grow' && Number.isInteger(e.at)) {
+      note('grow');
+      later(() => { ring(e.at, rootVar('--gold', '#f4c14f'), {scale: 1.5, dur: 560}); sound('place'); }, land);
     }
   }
   function onOver() {

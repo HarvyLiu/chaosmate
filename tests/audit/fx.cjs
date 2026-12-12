@@ -161,6 +161,30 @@ async function main() {
   });
 }
 
+// Cards v2 stage 3: spring, die, convert, defect and grow ring their squares; a snare being hidden and a held snare
+// stay silent (in Pass & Play they would show the mover a hidden snare).
+async function statusRun() {
+  await cdp.run(url, {width: 1366, height: 768}, async page => {
+    await toTable(page);
+    const rings = async (e, wait) => {
+      await reset(page);
+      await page.eval(ev => { CM.bus.emit('effect', ev); return true; }, e);
+      await page.wait(wait || 350);
+      return page.eval('window.__fxOnly().filter(f => /^fx-ring/.test(f.cls)).length');
+    };
+    ok(await rings({kind: 'spring', seat: 'White', at: 40, piece: 'n', result: 'sprung', by: 'Black'}) === 1 && await page.eval('CM.fx.played().includes("spring")'), 'a sprung snare rings its square');
+    ok(await rings({kind: 'die', seat: 'White', at: 27, piece: 'p'}) === 1 && await page.eval('CM.fx.played().includes("die")'), 'a plague death rings its square');
+    ok(await rings({kind: 'convert', seat: 'White', at: 28, piece: 'N'}) === 1 && await page.eval('CM.fx.played().includes("convert")'), 'Love Potion rings the won piece');
+    ok(await rings({kind: 'defect', seat: 'White', at: [3, 11, 19]}) === 3 && await page.eval('CM.fx.played().includes("defect")'), 'a defecting queen and her two followers each ring');
+    ok(await rings({kind: 'grow', seat: 'White', at: 18, piece: 'R'}) === 1 && await page.eval('CM.fx.played().includes("grow")'), 'Ugly Duckling rings its square');
+    await page.eval(() => { CM.fx.clear(); return true; });
+    const before = await page.eval('CM.fx.played().length');
+    ok(await rings({kind: 'trap', seat: 'White', at: 40}) === 0 && await rings({kind: 'spring', seat: 'White', at: 40, piece: 'n', result: 'held', by: 'White'}) === 0, 'a hidden or held snare shows nothing on the board');
+    ok(await page.eval('CM.fx.played().length') === before, 'a hidden or held snare is not even noted');
+    clean(page, 'status fx');
+  });
+}
+
 async function titleRun() {
   await cdp.run(url, {width: 390, height: 844, mobile: true}, async page => {
     await page.waitFor('CM.shell.current() === "title"', 5000);
@@ -225,6 +249,7 @@ async function reducedRun() {
 
 (async () => {
   await main();
+  await statusRun();
   await titleRun();
   await reducedRun();
   console.log(`PASS fx ${passed} checks`);

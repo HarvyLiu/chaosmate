@@ -8,7 +8,7 @@
 //     {s, hand, handCount, deckCount, used, fresh, clocks, running, scores, result, lastMove, format,
 //      preset, clock, moveSec, deckSize, world, phase, fight}  (clock 'move' = Standard, docs/design/time-control.md;
 //      in Standard `clocks` are per-move budgets: the running seat's time left, the other seat's next budget)
-//     - s: engine state as is (public); hand: only `seat`'s ids; the opponent's hand and both deck
+//     - s: engine state, public except the other seat's snares (s.status, s.lastMove.effects); hand: only `seat`'s ids; the opponent's hand and both deck
 //       orders never appear; used: both seats' spent cards (public, design 3.5); fight: session.js fields without `choices`, plus `sealed`.
 //   redact(events, seat)     events for `seat`: move/world/duel/over/start unchanged (copied),
 //                            draw unchanged for its owner and with id: null for the other seat;
@@ -25,9 +25,19 @@ const copy = x => x == null ? x : JSON.parse(JSON.stringify(x));
 // An effect result for `seat`: only the drawing seat learns which card an extra draw gave. `hidden` tells the
 // other seat a card was drawn, so it is not mistaken for an empty deck (id null, no flag).
 const hideEffect = (e, seat) => e && e.kind === 'draw' && e.seat !== seat ? (e.id == null ? {...e, id: null} : {...e, id: null, hidden: true}) : e;
+// Snare (cards v2 2.5): a snare's square reaches only the seat that hid it. secret() is true for an effect the other seat
+// must not get: the placement (seat = who hid it; raw engine effects carry no seat, so `mover` stands in) and a snare
+// that held (by = the snare's seat). A sprung or cleared snare is public.
+const secret = (e, seat, mover) => !!e && (e.kind === 'trap' && (e.seat || mover) !== seat || e.kind === 'spring' && e.result === 'held' && e.by !== seat);
+function stateFor(s, seat) {
+  const out = copy(s);
+  if (Array.isArray(out.status)) out.status = out.status.filter(x => x.kind !== 'trap' || x.seat === seat);
+  if (out.lastMove && Array.isArray(out.lastMove.effects)) out.lastMove.effects = out.lastMove.effects.filter(e => !secret(e, seat, out.lastMove.mover));
+  return out;
+}
 function lastMoveFor(lm, seat) {
   const out = copy(lm);
-  if (out && Array.isArray(out.effects)) out.effects = out.effects.map(e => hideEffect(e, seat));
+  if (out && Array.isArray(out.effects)) out.effects = out.effects.filter(e => !secret(e, seat)).map(e => hideEffect(e, seat));
   return out;
 }
 
@@ -49,9 +59,10 @@ export function view(room, seat, now) {
   if (m.fight) {
     const {choices, ...rest} = m.fight;
     fight = {...copy(rest), sealed: choices.length === 1};
+    if (fight.card === 'snare' && fight.attacker !== seat) fight.place = null; // a duel before the snare is hidden
   }
   return {
-    s: copy(m.s),
+    s: stateFor(m.s, seat),
     hand: m.hands[seat].slice(),
     handCount: {White: m.hands.White.length, Black: m.hands.Black.length},
     deckCount: {White: m.decks.White.length, Black: m.decks.Black.length},
@@ -81,7 +92,7 @@ export function redact(events, seat) {
       const detail = copy(e.detail);
       if (detail.seat !== seat) detail.id = null;
       out.push({name: 'draw', detail});
-    } else if (e.name === 'effect') out.push({name: 'effect', detail: hideEffect(copy(e.detail), seat)});
+    } else if (e.name === 'effect') { if (!secret(e.detail, seat)) out.push({name: 'effect', detail: hideEffect(copy(e.detail), seat)}); }
   }
   return out;
 }

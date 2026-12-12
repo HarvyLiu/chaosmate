@@ -381,6 +381,39 @@ async function suite(page, tag, o) {
   ok(all.length === 0, 'page errors: ' + all.join('\n'));
 }
 
+// Cards v2 stage 3 copy: every new effect line, and the privacy of a hidden snare in Pass & Play.
+async function statusCopy() {
+  await cdp.run(URL_, {width: 1280, height: 800}, async page => {
+    await toTable(page);
+    const T = e => page.eval(ev => CM.moments.effectText(ev), e);
+    const eq = async (e, want, msg) => { const got = await T(e); ok(got === want, `${msg}: "${got}"`); };
+    await eq({kind: 'spring', seat: 'White', at: 40, piece: 'n', result: 'sprung', by: 'Black'}, 'Snare on a3: the knight is gone', 'sprung snare line');
+    await eq({kind: 'spring', seat: 'White', at: 40, piece: 'K', result: 'cleared', by: 'Black'}, 'The king cleared a snare on a3', 'cleared snare line');
+    await eq({kind: 'spring', seat: 'White', at: 40, piece: 'R', result: 'held', by: 'Black'}, 'Your snare on a3 held', 'held snare line');
+    await eq({kind: 'die', seat: 'White', at: 35, piece: 'p'}, 'Plague: the pawn on d4 died', 'plague death line');
+    await eq({kind: 'convert', seat: 'White', at: 28, piece: 'N'}, 'Love Potion: the knight on e5 joins White', 'Love Potion convert line');
+    await eq({kind: 'convert', seat: 'Black', at: 28, piece: 'n'}, 'Love Potion: the knight on e5 joins Black', 'Love Potion convert line, Black');
+    await eq({kind: 'defect', seat: 'White', at: [3, 11, 19]}, 'Love Potion: the queen defects with 2 followers', 'defect line');
+    await eq({kind: 'defect', seat: 'White', at: [3, 11]}, 'Love Potion: the queen defects with 1 follower', 'defect line, one follower');
+    await eq({kind: 'grow', seat: 'White', at: 18, piece: 'R'}, 'Ugly Duckling: the pawn on c6 grew into a rook', 'grow line');
+    await eq({kind: 'trade', a: 12, b: 55}, 'Changeling: e7 and h2 traded places', 'Changeling line unchanged');
+    await eq({kind: 'trap', seat: 'White', at: 40}, '', 'Pass & Play: the snare line is empty (the other seat reads the curtain)');
+    ok(await page.eval(() => { CM.match.seat = 'White'; const t = CM.moments.effectText({kind: 'trap', seat: 'White', at: 40}); CM.match.seat = null; return t === 'Snare: hidden on a3'; }), 'online, the owner is told "Snare: hidden on a3"');
+    // A real Snare in Pass & Play: the curtain for the other seat never names the square.
+    await page.eval(() => { CM.match.hands.White = ['snare']; CM.bus.emit('reveal', {seat: 'White', newest: null}); return CM.session.arm(0); });
+    await play(page, 52, 36);
+    await page.waitFor('CM.match.phase === "place" && CM.match.placing.kind === "snare" && CM.match.placing.squares.includes(40)', 2000);
+    await page.eval(() => CM.session.place(40));
+    await page.waitFor(curtainOpen, 4000);
+    ok(await page.eval('CM.match.s.status.some(t => t.kind === "trap" && t.at === 40 && t.seat === "White")'), 'the snare was hidden on a3 (engine)');
+    const txt = await page.eval('document.getElementById("dialog").textContent');
+    ok(!/a3/.test(txt) && !/snare/i.test(txt.replace(/with Snare/, '')), 'the other seat\'s curtain never names the snare square: ' + txt.replace(/\s+/g, ' ').trim());
+    await reveal(page);
+    const errs = page.errors(), all = [...errs.exceptions, ...errs.console, ...errs.log, ...errs.failed];
+    ok(all.length === 0, 'status copy page errors: ' + all.join('\n'));
+  });
+}
+
 async function reducedRun() {
   await cdp.run(URL_, {width: 1280, height: 800, reducedMotion: true}, async page => {
     await toTable(page);
@@ -438,6 +471,7 @@ async function reducedRun() {
   await cdp.run(URL_, {width: 844, height: 390, mobile: true, touch: true}, page => suite(page, '844x390', {}));
   await cdp.run(URL_, {width: 1366, height: 768}, page => suite(page, '1366x768', {}));
   await cdp.run(URL_, {width: 390, height: 844, mobile: true, touch: true}, page => suite(page, '390x844', {}));
+  await statusCopy();
   await reducedRun();
   console.log(`PASS moments ${passed} checks${notes.length ? ' (notes: ' + notes.join('; ') + ')' : ''}. Screenshots: ${SHOTS}`);
 })().catch(e => { console.error('FAIL moments after ' + passed + ' checks: ' + e.message); process.exit(1); });

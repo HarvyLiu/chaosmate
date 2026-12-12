@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import * as R from '../src/match.js';
-import {GAME_SRC, DECKS_SRC, ENGINE_HASH, cards, controller, ending, legal, side, makeDecks} from '../src/gen/engine.js';
+import {GAME_SRC, DECKS_SRC, ENGINE_HASH, cards, controller, ending, legal, side, makeDecks, picks} from '../src/gen/engine.js';
 import {read, json, mulberry32, scripted, die, deckFor, startedRoom, errorsIn, msgsTo, eventsOf, drain, moveList,
   promoting, TOKENS, SETTINGS, T0} from './helpers/harness.mjs';
 
@@ -661,6 +661,8 @@ test('end check equals ending() with the full hand on every position of seeded g
             const moves = moveList(m.s, m.hands[seat], playableIn(m.s));
             const a = moves[Math.floor(choose() * moves.length)];
             msg = {t: 'move', v: room.v, from: a.from, to: a.to, card: a.card, promo: promoting(m.s, a.from, a.to) ? 'qrbn'[Math.floor(choose() * 4)] : null};
+            const pl = picks(m.s, a.from, a.to, msg.promo || undefined, a.card || undefined); // a pick phase (cards v2 stage 3)
+            msg.place = pl.length ? pl[Math.floor(choose() * pl.length)] : null;
           }
           const r = R.intent(room, {seat, msg, now: now += 10, random, chunk});
           assert.deepStrictEqual(errorsIn(r.out), []);

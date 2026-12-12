@@ -3,7 +3,7 @@
 // Hands, clocks and scores belong to seats; legality and board orientation follow the army
 // (engine `controller`). State lives in CM.match (read-only for screens).
 // Phases: idle → play → (promote) → (place) → (duel) → resolving → (handoff → play | over).
-// 'place' (Drummer Boy) picks the pawn's square before the move is sent or committed: place(sq | null).
+// 'place' (Drummer Boy, Snare, a charmed queen: engine picks()) picks a square before the move is sent or committed: place(sq | null).
 // Clocks run in 'play', 'promote' and 'place'; they pause in 'resolving', 'handoff', 'duel' and 'over'.
 // Time control (docs/design/time-control.md): M.clock 'game' (Classic) spends a game clock with increment and loses
 // on time; 'move' (Standard) gives each ply a fresh M.moveSec budget (Pocket Watch adds 5 s to the mover's next
@@ -97,9 +97,9 @@
       if (pick.place != null) at = pick.place;
       M.held = pick.card ? M.hands[seat].indexOf(pick.card) : -1;
     }
-    if (at == null && armed() === 'drummer') {
-      const squares = placements(M.s, from, to, promo || undefined);
-      at = squares[Math.floor(random() * squares.length)];
+    if (at == null) {
+      const squares = picks(M.s, from, to, promo || undefined, armed() || undefined);
+      if (squares.length) at = squares[Math.floor(random() * squares.length)];
     }
     M.selected = -1;
     timedOut = true;
@@ -196,12 +196,15 @@
     return true;
   }
 
-  // Drummer Boy asks for the pawn's square next; every other move goes on.
+  // A pick phase follows when engine picks() offers squares: kind 'place' (Drummer Boy's pawn), 'snare' (Snare's hidden
+  // square) or 'convert' (a charmed queen's neighbour); every other move goes on.
   function proceed(from, to, promo) {
-    if (armed() !== 'drummer') return attempt(from, to, promo);
+    const card = armed(), squares = picks(M.s, from, to, promo || undefined, card || undefined);
+    if (!squares.length) return attempt(from, to, promo);
+    const kind = card === 'drummer' ? 'place' : card === 'snare' ? 'snare' : 'convert';
     M.phase = 'place';
-    M.placing = {from, to, promo: promo || null, squares: placements(M.s, from, to, promo || undefined)};
-    emit('place', {from, to, squares: M.placing.squares.slice()});
+    M.placing = {from, to, promo: promo || null, squares, kind};
+    emit('place', {from, to, squares: squares.slice(), kind});
   }
   function place(sq) {
     if (link && activeSeat() !== M.seat) return false;
@@ -295,7 +298,9 @@
     const scorer = controller(s0, enemy(lostArmy)), before = material(s0, lostArmy);
     const s = resolveMove(s0, from, to, promo || undefined, card || undefined, outcome, at);
     M.s = s;
-    const gain = Math.max(0, before - material(s, lostArmy));
+    // Plague deaths (cards v2 2.7) score nobody: their material is added back.
+    const died = s.lastMove.effects.reduce((v, e) => v + (e.kind === 'die' && side(e.piece) === lostArmy ? MATERIAL[e.piece.toLowerCase()] : 0), 0);
+    const gain = Math.max(0, before - material(s, lostArmy) - died);
     M.scores[scorer] += gain;
     if (card) { M.hands[seat].splice(M.held, 1); M.used[seat].push(card); }
     const effects = applyEffects(M, seat, s.lastMove.effects, random);

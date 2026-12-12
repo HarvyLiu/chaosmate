@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../src/match.js';
-import {makeDecks, start, placements} from '../src/gen/engine.js';
+import {makeDecks, start, picks} from '../src/gen/engine.js';
 import {json, mulberry32, scripted, die, deckFor, startedRoom, loadSession, eventsOf, errorsIn, moveList, drain,
   promoting, controller, SETTINGS, T0} from './helpers/harness.mjs';
 
@@ -307,7 +307,7 @@ test('Cards A: seeded games with every stage 2 card agree ply by ply (effects, p
       const all = moveList(m.s, m.hands[seat], id => p.sess.CM.session.playable(id)), carded = all.filter(x => x.card);
       const moves = carded.length && choose() < 0.7 ? carded : all;
       const a = moves[Math.floor(choose() * moves.length)];
-      const pl = a.card === 'drummer' ? placements(m.s, a.from, a.to, promoting(m.s, a.from, a.to) ? 'q' : undefined) : [];
+      const pl = picks(m.s, a.from, a.to, promoting(m.s, a.from, a.to) ? 'q' : undefined, a.card || undefined);
       const events = step(p, {...a, promo: 'q', place: pl.length ? pl[Math.floor(choose() * pl.length)] : undefined});
       for (const e of events) if (e.name === 'effect') seen.effect[e.detail.kind] = (seen.effect[e.detail.kind] || 0) + 1;
       if (p.room.m.s.laws && p.room.m.s.laws.length) seen.laws++;
@@ -317,4 +317,38 @@ test('Cards A: seeded games with every stage 2 card agree ply by ply (effects, p
   console.log('cards A coverage', JSON.stringify(seen));
   for (const k of ['draw', 'return', 'discard', 'place', 'trade']) assert.ok(seen.effect[k] > 0, k + ' never happened: ' + JSON.stringify(seen));
   assert.ok(seen.laws > 0, 'no law was ever in force');
+});
+
+// Cards v2 stage 3: the seven status cards (statuses, picks, plague, snares) agree ply by ply between session.js and match.js.
+const DECK_S = ['tin', 'tin', 'cloak', 'cloak', 'duckling', 'duckling', 'blunder', 'snare', 'snare', 'potion', 'plague',
+  'boots', 'boots', 'tiptoe', 'tiptoe', 'post', 'post', 'watch'];
+test('Status cards: seeded games agree ply by ply (statuses, picks, plague, snares)', () => {
+  const seen = {effect: {}, status: {}, plies: 0};
+  for (let seed = 1; seed <= 10; seed++) {
+    const p = pair({settings: CARDS_A, decks: {White: DECK_S, Black: DECK_S.slice().reverse()}, rng: () => mulberry32(seed + 500)});
+    const choose = mulberry32(seed + 1501);
+    while (p.room.state === 'playing' && p.plies < 140) {
+      const m = p.room.m;
+      if (m.phase === 'duel') { step(p, pk(Math.floor(choose() * 3))); continue; }
+      const seat = controller(m.s, m.s.turn);
+      const all = moveList(m.s, m.hands[seat], id => p.sess.CM.session.playable(id)), carded = all.filter(x => x.card);
+      const moves = carded.length && choose() < 0.8 ? carded : all;
+      const a = moves[Math.floor(choose() * moves.length)];
+      const pl = picks(m.s, a.from, a.to, promoting(m.s, a.from, a.to) ? 'q' : undefined, a.card || undefined);
+      const events = step(p, {...a, promo: 'q', place: pl.length ? pl[Math.floor(choose() * pl.length)] : undefined});
+      for (const e of events) if (e.name === 'effect') seen.effect[e.detail.kind] = (seen.effect[e.detail.kind] || 0) + 1;
+      for (const x of p.room.m.s.status || []) seen.status[x.kind] = (seen.status[x.kind] || 0) + 1;
+    }
+    seen.plies += p.plies;
+  }
+  console.log('status coverage', JSON.stringify(seen));
+  for (const k of ['shield', 'taunt', 'cygnet', 'gun', 'charm', 'sick', 'trap']) assert.ok(seen.status[k] > 0, k + ' never seen');
+  for (const k of ['trap', 'die']) assert.ok(seen.effect[k] > 0, k + ' never happened');
+});
+test('Status cards: a plague death scores nobody (session and server agree)', () => {
+  const p = pair({decks: decks(QUIET, QUIET), rng: () => scripted(SKIP)});
+  inject(p, st => { st.s.status = [{kind: 'sick', at: 0, owner: 'White', plies: 1}]; });
+  step(p, mv(57, 42));
+  assert.equal(p.room.m.s.b[0], '', 'the a8 rook died');
+  assert.deepEqual(p.room.m.scores, {White: 0, Black: 0});
 });

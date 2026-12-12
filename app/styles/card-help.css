@@ -62,6 +62,7 @@
   box-shadow: 0 0 0 2px var(--felt-0), 0 6px 18px rgba(0, 0, 0, .35); }
 .mb--wide { width: min(300px, 100%, calc((100dvh - 200px) * var(--cols) / var(--rows))); }
 .mb--still { width: min(200px, 100%) !important; }
+.mb { container-type: inline-size; }
 .mb > div, .mb > svg { position: absolute; inset: 0; }
 .mb__sq { display: grid; grid-template-columns: repeat(var(--cols), 1fr); grid-template-rows: repeat(var(--rows), 1fr); }
 .mb__sq > span { position: relative; background: var(--board-dark); }
@@ -80,6 +81,7 @@
 .mb__pc { position: absolute; left: 0; top: 0; width: calc(100% / var(--cols)); height: calc(100% / var(--rows)); display: grid; place-items: center; will-change: transform; }
 .mb__pc[hidden] { display: none; }
 .mb__pc .chessman { width: 88%; height: 88%; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .22)); }
+.mb__stb, .mb__stt { pointer-events: none; --u: calc(100cqw / var(--cols)); }
 .mb__fly { pointer-events: none; display: grid; place-items: center; }
 .mb__fly .cm-card { --card-w: 64px; }
 .mb__banner { padding: 6px 12px; border-radius: 999px; background: var(--ink-0); color: var(--gold); font: 800 .8rem/1.2 var(--font-ui); letter-spacing: .06em;
@@ -107,3 +109,32 @@
 .cl-pieces .chessman { width: 22px; height: 22px; }
 .cl-piece { padding: 0 var(--space-2) !important; }
 .cl-piece__any { padding: 0 4px; }
+
+/* ---------- status badges on the mini board (variant B of docs/review/status-badges-mockup.html; snare as variant A) ---------- */
+.mb { --st-shield: #7fb2e8; --st-cloak: #b58be0; --st-duck: #f08a3c; --st-blunder: #3a4440; --st-charm: #f29ab0; --st-follow: #f29ab0; --st-plague: #9bd46a; --st-snare: #4fb3a9; }
+.mbs { position: absolute; width: calc(100% / var(--cols)); height: calc(100% / var(--rows)); }
+.mb [data-st="shield"] { --c: var(--st-shield); --t: var(--ink-0); }
+.mb [data-st="cloak"] { --c: var(--st-cloak); --t: var(--ink-0); }
+.mb [data-st="duckling"] { --c: var(--st-duck); --t: var(--ink-0); }
+.mb [data-st="blunder"] { --c: var(--st-blunder); --t: var(--cream-0); }
+.mb [data-st="charm"] { --c: var(--st-charm); --t: var(--ink-0); }
+.mb [data-st="follower"] { --c: var(--st-follow); --t: var(--ink-0); }
+.mb [data-st="plague"] { --c: var(--st-plague); --t: var(--ink-0); }
+.mb [data-st="snare"] { --c: var(--st-snare); --t: var(--st-snare); }
+.mbs-ico { display: block; width: calc(var(--u) * .22); height: calc(var(--u) * .22); flex: none; }
+.mbs-ico * { fill: var(--t); }
+.mbs-ico .st { fill: none; stroke: var(--t); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.mbs-ring { position: absolute; left: 11%; right: 11%; bottom: 6%; height: 26%; border-radius: 50%; border: calc(var(--u) * .075) solid var(--c);
+  box-shadow: 0 0 0 calc(var(--u) * .025) var(--felt-0), inset 0 0 0 calc(var(--u) * .025) var(--felt-0); }
+.mbs-ring.r2 { left: 5%; right: 5%; bottom: 3%; height: 33%; }
+.mbs-ring.is-dying { border-color: var(--st-plague); box-shadow: 0 0 0 calc(var(--u) * .04) var(--ink-0), inset 0 0 0 calc(var(--u) * .04) var(--ink-0); }
+.mbs-ring.is-follow { border-style: dashed; }
+.mbs-chip { position: absolute; bottom: -1%; left: 50%; transform: translateX(-50%); height: calc(var(--u) * .3); min-width: calc(var(--u) * .3); padding: 0 calc(var(--u) * .07);
+  border-radius: calc(var(--u) * .1); background: var(--c); color: var(--t); display: inline-flex; align-items: center; justify-content: center; gap: calc(var(--u) * .03);
+  font: 800 calc(var(--u) * .24)/1 var(--font-ui); box-shadow: 0 0 0 calc(var(--u) * .03) var(--felt-0); }
+.mbs-chip.l { left: 6%; transform: none; } .mbs-chip.r { left: auto; right: 6%; transform: none; }
+.mbs-chip.is-dying { background: var(--ink-0); color: var(--st-plague); }
+.mbs-chip.is-dying .mbs-ico * { fill: var(--st-plague); }
+.mbs-snare { position: absolute; inset: 12%; border-radius: 4px; border: calc(var(--u) * .045) dashed var(--st-snare); background: rgba(79, 179, 169, .22); }
+.mbs-pill { position: absolute; right: -9%; top: -9%; width: calc(var(--u) * .3); height: calc(var(--u) * .3); border-radius: 999px; background: var(--ink-0);
+  display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 0 0 calc(var(--u) * .03) var(--felt-0); }

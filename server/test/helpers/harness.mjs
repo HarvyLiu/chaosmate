@@ -88,8 +88,16 @@ export const msgsTo = (out, seat, t) => out.filter(o => o.to === seat && o.msg &
 export function eventsOf(out) {
   const w = msgsTo(out, 'White', 'update'), b = msgsTo(out, 'Black', 'update');
   const all = [];
+  // A snare placement or a held snare (cards v2 stage 3) reaches one seat only, so the two lists are merged, not zipped.
+  const secret = e => e.name === 'effect' && (e.detail.kind === 'trap' || e.detail.kind === 'spring' && e.detail.result === 'held');
   for (let k = 0; k < w.length; k++) {
-    w[k].events.forEach((e, i) => all.push((e.name === 'draw' || e.name === 'effect' && e.detail.kind === 'draw') && e.detail.seat === 'Black' ? b[k].events[i] : e));
+    const we = w[k].events, be = b[k].events;
+    for (let i = 0, j = 0; i < we.length || j < be.length;) {
+      const e = we[i], f = be[j];
+      if (e && f && !secret(e) && !secret(f)) {
+        all.push((e.name === 'draw' || e.name === 'effect' && e.detail.kind === 'draw') && e.detail.seat === 'Black' ? f : e); i++; j++;
+      } else if (e && secret(e)) { all.push(e); i++; } else { all.push(f); j++; }
+    }
   }
   return all;
 }

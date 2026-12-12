@@ -31,6 +31,9 @@
   --rarity-chaos: #e05a4a;
   --rarity-jester: #c2415a;
   --jester-ink: #3b2a4a;
+  /* Card status badges on the table board (cards v2 stage 3) */
+  --st-shield: #7fb2e8; --st-cloak: #b58be0; --st-duck: #f08a3c; --st-blunder: #3a4440;
+  --st-charm: #f29ab0; --st-plague: #9bd46a; --st-snare: #4fb3a9;
   /* Board highlights */
   --hl-last: rgba(245, 246, 130, .55);
   --hl-selected: rgba(255, 255, 51, .5);

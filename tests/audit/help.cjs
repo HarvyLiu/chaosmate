@@ -29,17 +29,21 @@ function rules() {
     out.extra = Object.keys(H.data).filter(k => !cards[k]);
     return JSON.parse(JSON.stringify(out));
   })()`, ctx);
-  ok(r.ids.length === 36, `36 cards in game.js (${r.ids.length})`);
+  ok(r.ids.length === 43, `43 cards in game.js (${r.ids.length})`);
   ok(r.missing.length === 0, 'every card has help: missing ' + r.missing.join(', '));
   ok(r.extra.length === 0, 'no help for cards that do not exist: ' + r.extra.join(', '));
   ok(JSON.stringify(r.kinds) === JSON.stringify(['Movement', 'Status', 'Board', 'Hand', 'Tempo', 'Worlds']), 'six kinds');
   ok(r.badKind.length === 0, 'every kind is one of the six: ' + r.badKind.join(', '));
   ok(r.empty.length === 0, 'every card has why, fine print and a demo: ' + r.empty.join(', '));
   ok(r.icons.length === 0, 'every fine-print row has an icon, label and text: ' + r.icons.join(', '));
-  // Section 3 of the design: today's 36 cards by kind (Status cards arrive in a later stage).
-  const want = {Movement: 23, Board: 3, Hand: 3, Tempo: 3, Worlds: 4};
-  ok(Object.entries(want).every(([k, n]) => r.count[k] === n) && !r.count.Status && Object.keys(r.count).length === 5, 'kind counts match the design: ' + JSON.stringify(r.count));
+  // Section 3 of the design: the 43 cards by kind.
+  const want = {Movement: 23, Status: 7, Board: 3, Hand: 3, Tempo: 3, Worlds: 4};
+  ok(Object.entries(want).every(([k, n]) => r.count[k] === n) && Object.keys(r.count).length === 6, 'kind counts match the design: ' + JSON.stringify(r.count));
   ok(r.errors.length === 0, 'every demo is legal on the engine, kings safe, captions <= 90:\n  ' + r.errors.join('\n  '));
+  // Every status demo adds its own badge: the engine status kind shows in the snapshot after one of its moves.
+  const BADGE = {tin: 'shield', cloak: 'taunt', duckling: 'cygnet', blunder: 'gun', snare: 'trap', potion: 'charm', plague: 'sick'};
+  const seen = vm.runInContext(`(() => { const o = {}; for (const id of ${JSON.stringify(Object.keys(BADGE))}) o[id] = [...new Set(CM.cardHelp.simulate(id).events.filter(e => e.t === 'move').flatMap(e => e.status.map(x => x.kind)))]; return JSON.parse(JSON.stringify(o)); })()`, ctx);
+  ok(Object.entries(BADGE).every(([id, k]) => seen[id].includes(k)), 'each status demo shows its badge kind on the board: ' + JSON.stringify(seen));
   const bad = ['app/ui/card-help.js', 'app/styles/card-help.css', 'app/screens/collection.js', 'app/ui/hand.js']
     .filter(f => fs.readFileSync(path.join(root, f), 'utf8').includes('�'));
   ok(bad.length === 0, 'no U+FFFD in ' + bad.join(', '));
@@ -106,6 +110,14 @@ async function browser(ids) {
         await page.eval('window.__after = 0; const o = Element.prototype.animate; Element.prototype.animate = function (k, p) { if (this.closest && this.closest(".mb, .mb-wrap")) window.__after++; return o.call(this, k, p); }');
         await page.wait(1500);
         ok(await page.eval('window.__after === 0 && !document.querySelector(".mb")'), `${size.tag}: closing the dialog stops the player`);
+        // Status demos: the badge (ring and chip, or the snare square) shows on the mini board as the demo plays.
+        if (size.tag === '1440x900') for (const id of ['tin', 'cloak', 'duckling', 'blunder', 'snare', 'potion', 'plague']) {
+          await page.eval(i => { CM.inspect(i); }, id);
+          await page.waitFor('document.querySelector("#dialog .mb__stt .mbs-chip, #dialog .mb__stb .mbs-snare")', 16000);
+          ok(await page.eval('!!document.querySelector("#dialog .mb__stb .mbs-ring, #dialog .mb__stb .mbs-snare")'), `${size.tag} ${id}: the mini board shows its status badge`);
+          await page.eval('document.querySelector("#dialog .cm-dialog__actions .btn").click()');
+          await page.waitFor('!document.getElementById("dialog").open', 2000);
+        }
         // Hand cards show their strip; Pocket Watch its clock.
         await page.eval('CM.inspect("post")');
         await page.waitFor('document.querySelectorAll("#dialog .mb-hand__group").length === 2', 2000);

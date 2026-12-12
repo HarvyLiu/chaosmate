@@ -1,10 +1,10 @@
 'use strict';
 const test=require('node:test'), assert=require('node:assert/strict');
 const src=require('node:fs').readFileSync(require.resolve('../game.js'),'utf8');
-const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs}')();
+const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}')();
 function board(extra){const s=start();s.rights='';s.b.fill('');Object.assign(s.b,{0:'k',63:'K'},extra);return s;}
 function move(s,i,j,card,p,outcome){assert.ok(legal(s,i,card).includes(j),`${card||'chess'}: ${i} → ${j}`);return resolveMove(s,i,j,p,card,outcome);}
-test('36 distinct cards',()=>assert.equal(Object.keys(cards).length,36));
+test('43 distinct cards',()=>assert.equal(Object.keys(cards).length,43));
 for(const [card,p,i,j,extra] of [
  ['relay','N',35,27],['slip','B',35,36],['vault','R',35,19,{27:'P'}],['ram','P',35,27,{27:'p'}],
  ['echo','N',35,17],['anchor','B',35,51],['escort','P',54,45],['ferryman','N',33,38],
@@ -120,7 +120,7 @@ test('4 drummer: the placed pawn may block a check, and ending() sees that escap
  s=board({63:'',55:'K',48:'r',6:'r',45:'b',37:'n',40:'P'});assert.equal(ending(s),'Black wins · checkmate');assert.equal(ending(s,['boots']),'Black wins · checkmate');assert.equal(ending(s,['drummer']),'');});
 test('4 drummer: the placed pawn may give check',()=>{const s=board({0:'',11:'k',44:'N'});const n=resolveMove(s,44,29,undefined,'drummer',undefined,52);assert.equal(threat(n,11,'Black'),false);
  const t=board({0:'',43:'k',44:'N'});assert.equal(threat(resolveMove(t,44,29,undefined,'drummer',undefined,52),43,'Black'),true);});
-test('4 pandemonium: a world with laws that only move cards become, once each',()=>{assert.deepEqual([...LAWFUL].sort(),Object.keys(cards).filter(k=>cards[k][0]<5&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket'].includes(k)).sort());
+test('4 pandemonium: a world with laws that only move cards become, once each',()=>{assert.deepEqual([...LAWFUL].sort(),Object.keys(cards).filter(k=>cards[k][0]<5&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket','tin','cloak','duckling','blunder','snare'].includes(k)).sort());
  assert.equal(LAWFUL.size,23);
  let s=board({52:'P',51:'P'});s.woken=['chaos'];s=move(s,52,44,'chaos');assert.equal(s.mode,'chaos');assert.deepEqual(s.laws,[]);
  s=move(s,0,1);s=move(s,51,50,'boots');assert.deepEqual(s.laws,['boots']);s=move(s,1,0);s=move(s,50,49,'boots');assert.deepEqual(s.laws,['boots'],'no duplicates');
@@ -316,3 +316,164 @@ test('a two-square jump that promotes sets no en passant square (Leap Year onto 
  for(const law of [false,true]){const s=board({45:'p',62:'P'});s.turn='Black';if(law)s.laws=['leap'];const n=move(s,45,61,law?null:'leap');
   assert.equal(n.b[61],'q');assert.equal(n.ep,-1);assert.ok(!legal(n,62).includes(53),'no en passant onto f2 that would take the new queen');}
  const o=board({12:'p'});o.turn='Black';assert.equal(move(o,12,28).ep,20,'an ordinary double step still sets en passant');});
+// ---- Cards v2 stage 3 (docs/design/cards-v2.md sections 2.1-2.7 and 7): the status layer ----
+const sq=n=>'abcdefgh'.indexOf(n[0])+8*(8-Number(n[1]));
+const seats=n=>({s:n,hands:{White:[],Black:[]},decks:{White:[],Black:[]},used:{White:[],Black:[]}});
+const kinds=(n,at)=>(n.status||[]).filter(x=>x.at===at).map(x=>x.kind).sort();
+const stat=(n,kind)=>(n.status||[]).find(x=>x.kind===kind);
+const STATUS_CARDS={tin:[1,82],cloak:[2,77],duckling:[2,84],blunder:[3,84],snare:[3,92],potion:[6,92],plague:[6,91]};
+test('st the seven status cards: ranks, texts within 92, never laws',()=>{
+ for(const [k,[rank,len]] of Object.entries(STATUS_CARDS)){assert.ok(cards[k],k);assert.equal(cards[k][0],rank,k);assert.equal(cards[k][2].length,len,k);
+  assert.ok(!LAWFUL.has(k),k);assert.ok(!SLOT[k],k);assert.ok(cardReady(start(),k),k);}
+ assert.equal(cards.tin[2],'Move a non-king piece. It can\'t be captured during your opponent\'s next two turns.');
+ assert.equal(cards.plague[2],'Infect your pawn, knight or rook and move it. Neighbours catch it; the sick die in 3 turns.');
+ let s=board({52:'P'});s.mode='chaos';s.laws=[];for(const k of Object.keys(STATUS_CARDS))if(k!=='potion'&&k!=='blunder')assert.deepEqual(resolveMove(s,52,44,undefined,k,undefined,k==='snare'?40:undefined).laws,[],k);});
+test('st ordinary chess never grows a status field',()=>{const r=rng(7);let s=start();
+ for(let ply=0;ply<60;ply++){const moves=[];for(let i=0;i<64;i++)for(const j of legal(s,i))moves.push([i,j]);if(!moves.length)break;
+  const [i,j]=moves[Math.floor(r()*moves.length)];s=resolveMove(s,i,j);assert.ok(!('status' in s),'ply '+ply);}});
+test('st each card moves only its own pieces (and Blunderbuss never castles)',()=>{
+ const s=board({63:'R',60:'K',56:'R',52:'P',57:'N',58:'B',59:'Q'});s.rights='K';
+ assert.deepEqual(legal(s,60,'tin'),[]);assert.deepEqual(legal(s,60,'cloak'),[]);assert.ok(legal(s,57,'tin').length&&legal(s,58,'cloak').length);
+ assert.deepEqual(legal(s,57,'duckling'),[]);assert.ok(legal(s,52,'duckling').length);
+ assert.deepEqual(legal(s,52,'blunder'),[]);assert.ok(legal(s,60).includes(62),'castling exists');assert.ok(!legal(s,60,'blunder').includes(62));assert.ok(legal(s,60,'blunder').includes(61));
+ assert.deepEqual(legal(s,52,'potion'),[]);assert.ok(legal(s,59,'potion').length);
+ for(const i of [58,59,60])assert.deepEqual(legal(s,i,'plague'),[]);for(const i of [52,56,57])assert.ok(legal(s,i,'plague').length);
+ for(const i of [52,57,58,59,60])assert.deepEqual(legal(s,i,'snare'),legal(s,i));});
+// 2.1 Tin Soldier
+test('st tin soldier: the piece can\'t be captured during the opponent\'s next two turns, then can',()=>{
+ let s=board({[sq('g3')]:'N',[sq('e8')]:'r'});s=move(s,sq('g3'),sq('e4'),'tin');assert.deepEqual(stat(s,'shield'),{kind:'shield',at:sq('e4'),owner:'White',plies:3});
+ assert.ok(!legal(s,sq('e8')).includes(sq('e4')));s=move(s,0,1);s=move(s,63,62);assert.ok(!legal(s,sq('e8')).includes(sq('e4')),'second turn');
+ s=move(s,1,0);assert.equal(stat(s,'shield'),undefined);s=move(s,62,63);assert.ok(legal(s,sq('e8')).includes(sq('e4')));});
+test('st tin soldier: the shield travels with its piece, still blocks and gives check, and stops en passant and laws',()=>{
+ let s=board({[sq('e2')]:'P',[sq('d4')]:'p'});s=move(s,sq('e2'),sq('e4'),'tin');assert.equal(s.ep,sq('e3'));assert.ok(!legal(s,sq('d4')).includes(sq('e3')),'no en passant on a shielded pawn');
+ const n=board({[sq('c3')]:'N',[sq('e5')]:'n'});n.turn='Black';n.status=[{kind:'shield',at:sq('c3'),owner:'White',plies:3}];n.laws=['echo'];
+ assert.ok(!legal(n,sq('e5')).includes(sq('c3')),'not even by a law');
+ const m=move(board({[sq('c3')]:'N'}),sq('c3'),sq('b5'),'tin');assert.equal(stat(m,'shield').at,sq('b5'));
+ const c=board({[sq('d5')]:'N'});const k=move(c,sq('d5'),sq('b6'),'tin');assert.ok(threat(k,0,'Black'),'a shielded knight still gives check');});
+test('st tin soldier: no duel against a shielded piece (it has no capture to open one)',()=>{const s=board({[sq('e4')]:'P',[sq('d5')]:'p'});s.mode='duel';s.turn='White';
+ s.status=[{kind:'shield',at:sq('d5'),owner:'Black',plies:3}];assert.ok(!legal(s,sq('e4')).includes(sq('d5')));});
+// 2.2 Red Cloak
+test('st red cloak: next turn the opponent must capture it if a plain move can, with any piece or card',()=>{
+ let s=board({[sq('d3')]:'B',[sq('c7')]:'n',[sq('h7')]:'p'});s=move(s,sq('d3'),sq('b5'),'cloak');assert.deepEqual(stat(s,'taunt'),{kind:'taunt',at:sq('b5'),owner:'White',plies:1});
+ assert.deepEqual(legal(s,sq('c7')),[sq('b5')]);assert.deepEqual(legal(s,0),[]);assert.deepEqual(legal(s,sq('h7')),[]);assert.deepEqual(legal(s,sq('h7'),'leap'),[]);
+ assert.equal(ending(s),'');const n=move(s,sq('c7'),sq('b5'));assert.equal(n.status.length,0);assert.ok(legal(move(n,63,62),sq('h7')).length);});
+test('st red cloak: escaping check comes first; with no legal capture every legal move stands',()=>{
+ const s=board({[sq('b5')]:'B',[sq('c7')]:'n',[sq('h8')]:'R'});s.turn='Black';s.status=[{kind:'taunt',at:sq('b5'),owner:'White',plies:1}];
+ assert.ok(threat(s,0,'Black'));assert.ok(!legal(s,sq('c7')).includes(sq('b5')));assert.ok(legal(s,sq('c7')).includes(sq('e8')),'the block');assert.ok(legal(s,0).length);});
+test('st red cloak: a capture only a card can make does not force',()=>{
+ const s=board({[sq('d4')]:'B',[sq('f6')]:'p',[sq('a7')]:'p'});s.turn='Black';s.status=[{kind:'taunt',at:sq('d4'),owner:'White',plies:1}];
+ assert.ok(legal(s,sq('a7')).length,'no plain capture, nothing forced');assert.ok(legal(s,sq('f6'),'lance').includes(sq('d4')));});
+// 2.3 Ugly Duckling
+test('st ugly duckling: two captures grow the pawn into a random piece; the card\'s own capture counts',()=>{
+ let s=board({[sq('e4')]:'P',[sq('d5')]:'p',[sq('c6')]:'p'});s=move(s,sq('e4'),sq('d5'),'duckling');
+ assert.deepEqual(stat(s,'cygnet'),{kind:'cygnet',at:sq('d5'),owner:'White',n:1});assert.deepEqual(s.lastMove.effects,[]);
+ s=move(s,0,1);s=move(s,sq('d5'),sq('c6'));assert.equal(stat(s,'cygnet'),undefined);assert.deepEqual(s.lastMove.effects,[{kind:'grow',at:sq('c6')}]);
+ assert.equal(s.b[sq('c6')],'P','the board waits for applyEffects');
+ const r=applyEffects(seats(s),'White',s.lastMove.effects,pick(0.99));assert.deepEqual(r,[{kind:'grow',seat:'White',at:sq('c6'),piece:'Q'}]);assert.equal(s.b[sq('c6')],'Q');
+ const q=move(board({[sq('e4')]:'P',[sq('d5')]:'p',[sq('c6')]:'p'}),sq('e4'),sq('e5'),'duckling');assert.equal(stat(q,'cygnet').n,0);
+ for(const [v,p] of [[0,'N'],[0.3,'B'],[0.6,'R']]){const t=board({[sq('c6')]:'P'});t.lastMove={effects:[]};applyEffects(seats(t),'White',[{kind:'grow',at:sq('c6')}],pick(v));assert.equal(t.b[sq('c6')],p);}});
+test('st ugly duckling: a normal promotion ends it first',()=>{const s=board({[sq('b7')]:'P',[sq('c8')]:'r'});s.status=[{kind:'cygnet',at:sq('b7'),owner:'White',n:1}];
+ const n=move(s,sq('b7'),sq('c8'),null,'q');assert.equal(n.b[sq('c8')],'Q');assert.equal(stat(n,'cygnet'),undefined);assert.deepEqual(n.lastMove.effects,[]);});
+test('st ugly duckling: a repelled duckling dies with its mark',()=>{const s=board({[sq('e4')]:'P',[sq('d5')]:'p'});s.mode='duel';s.status=[{kind:'cygnet',at:sq('e4'),owner:'White',n:1}];
+ const n=resolveMove(s,sq('e4'),sq('d5'),undefined,undefined,'defended');assert.equal(n.b[sq('e4')],'');assert.equal(n.status.length,0);});
+// 2.4 Blunderbuss
+test('st blunderbuss: the king captures two squares away in a line over an empty square, for 5 turns',()=>{
+ let s=board({63:'',60:'K'});s=move(s,60,59,'blunder');assert.deepEqual(stat(s,'gun'),{kind:'gun',at:59,owner:'White',plies:8});
+ s.b[sq('d3')]='n';s.b[sq('b3')]='p';s=move(s,0,1);assert.ok(legal(s,59).includes(sq('d3')));assert.ok(legal(s,59).includes(sq('b3')));
+ s.b[sq('d2')]='P';assert.ok(!legal(s,59).includes(sq('d3')),'the square between must be empty');s.b[sq('d2')]='';
+});
+test('st blunderbuss: the reach is an attack (it guards squares and gives check) and ends after the owner\'s fifth move',()=>{
+ const s=board({63:'',[sq('d1')]:'K',0:'',[sq('d3')]:'k'});s.turn='Black';s.status=[{kind:'gun',at:sq('d1'),owner:'White',plies:7}];
+ assert.ok(threat(s,sq('d3'),'Black'),'two away with an empty middle is check');assert.ok(threat(s,sq('b3'),'Black'));
+ s.b[sq('d2')]='p';assert.ok(!threat(s,sq('d3'),'Black'));
+ let n=board({63:'',[sq('e1')]:'K'});const line=[['e1','e2','blunder'],['a8','b8'],['e2','e1'],['b8','a8'],['e1','e2'],['a8','b8'],['e2','e1'],['b8','a8'],['e1','e2']];
+ line.forEach(([a,b,c],k)=>{n=move(n,sq(a),sq(b),c);if(k<8)assert.ok(stat(n,'gun'),'after ply '+(k+1));});assert.equal(stat(n,'gun'),undefined,'gone after the fifth own move');});
+test('st blunderbuss: never shoots a king, never into check',()=>{const s=board({63:'',[sq('d1')]:'K',[sq('d3')]:'n',[sq('h3')]:'r'});s.status=[{kind:'gun',at:sq('d1'),owner:'White',plies:5}];
+ assert.ok(!legal(s,sq('d1')).includes(sq('d3')),'d3 is on the h3 rook\'s rank');s.b[sq('h3')]='';assert.ok(legal(s,sq('d1')).includes(sq('d3')));const n=move(s,sq('d1'),sq('d3'));assert.equal(n.b[sq('d3')],'K');assert.equal(stat(n,'gun').at,sq('d3'));});
+// 2.5 Snare
+test('st snare: a normal move, then a hidden snare on an empty square of your half',()=>{const s=board({52:'P'});
+ const p=picks(s,52,44,undefined,'snare');assert.ok(p.includes(sq('a3')));assert.ok(!p.includes(44));assert.ok(p.every(q=>q>=32));assert.ok(!p.includes(63));
+ const n=resolveMove(s,52,44,undefined,'snare',undefined,sq('a3'));assert.deepEqual(stat(n,'trap'),{kind:'trap',at:sq('a3'),owner:'White',seat:'White'});
+ assert.deepEqual(n.lastMove.effects,[{kind:'trap',at:sq('a3')}]);
+ const m={...n,turn:'White',b:n.b.slice()};m.b[sq('d2')]='P';assert.ok(!picks(m,sq('d2'),sq('d3'),undefined,'snare').includes(sq('a3')),'not on an own snare');});
+test('st snare: an enemy non-king ending on it dies; its capture stands; own pieces are safe',()=>{
+ let s=board({[sq('b5')]:'n',[sq('a3')]:'P'});s.turn='Black';s.status=[{kind:'trap',at:sq('a3'),owner:'White',seat:'White'}];
+ const before=legal(s,sq('b5'));const n=move(s,sq('b5'),sq('a3'));assert.equal(n.b[sq('a3')],'');assert.equal(n.lastMove.captured,'P');assert.equal(stat(n,'trap'),undefined);
+ assert.deepEqual(n.lastMove.effects,[{kind:'spring',at:sq('a3'),piece:'n',result:'sprung',by:'White'}]);
+ delete s.status;assert.deepEqual(legal(s,sq('b5')),before,'legal() never reads snares');
+ const o=board({[sq('b1')]:'N'});o.status=[{kind:'trap',at:sq('a3'),owner:'White',seat:'White'}];const k=move(o,sq('b1'),sq('a3'));assert.equal(k.b[sq('a3')],'N');assert.ok(stat(k,'trap'));});
+test('st snare: an enemy king clears it; it holds when springing would expose the mover\'s king',()=>{
+ let s=board({0:'',[sq('d4')]:'k'});s.turn='Black';s.status=[{kind:'trap',at:sq('d3'),owner:'White',seat:'White'}];
+ let n=move(s,sq('d4'),sq('d3'));assert.equal(n.b[sq('d3')],'k');assert.equal(stat(n,'trap'),undefined);assert.deepEqual(n.lastMove.effects,[{kind:'spring',at:sq('d3'),piece:'k',result:'cleared',by:'White'}]);
+ s=board({0:'',[sq('e6')]:'k',[sq('e1')]:'R',[sq('c5')]:'n'});s.turn='Black';s.status=[{kind:'trap',at:sq('e4'),owner:'White',seat:'White'}];
+ n=move(s,sq('c5'),sq('e4'));assert.equal(n.b[sq('e4')],'n');assert.ok(stat(n,'trap'));assert.deepEqual(n.lastMove.effects,[{kind:'spring',at:sq('e4'),piece:'n',result:'held',by:'White'}]);});
+// 2.6 Love Potion
+test('st love potion: the queen charms an adjacent enemy (not king or queen) by your pick',()=>{
+ const s=board({[sq('d1')]:'Q',[sq('e5')]:'n',[sq('c5')]:'q',[sq('c4')]:'p'});
+ assert.deepEqual(picks(s,sq('d1'),sq('d4'),undefined,'potion').sort((a,b)=>a-b),[sq('e5'),sq('c4')].sort((a,b)=>a-b));
+ const n=move(s,sq('d1'),sq('d4'),'potion',undefined,undefined);assert.equal(n.b[sq('e5')],'n','no pick, no conversion (legal() simulation)');
+ const m=resolveMove(s,sq('d1'),sq('d4'),undefined,'potion',undefined,sq('e5'));assert.equal(m.b[sq('e5')],'N');
+ assert.deepEqual(stat(m,'charm'),{kind:'charm',at:sq('d4'),owner:'White',plies:8});assert.deepEqual(stat(m,'follower'),{kind:'follower',at:sq('e5'),owner:'White',plies:8});
+ assert.deepEqual(m.lastMove.effects,[{kind:'convert',at:sq('e5'),piece:'N'}]);
+ assert.deepEqual(picks(board({[sq('d1')]:'Q',[sq('e5')]:'n'}),sq('d1'),sq('d4')),[],'no charm, no pick');});
+test('st love potion: a check while charmed defects her and every follower; illegal if that exposes your king',()=>{
+ const s=board({[sq('d4')]:'Q',[sq('e5')]:'N'});s.status=[{kind:'charm',at:sq('d4'),owner:'White',plies:6},{kind:'follower',at:sq('e5'),owner:'White',plies:6}];
+ assert.deepEqual(picks(s,sq('d4'),sq('a4')),[],'a checking move has no pick');const n=move(s,sq('d4'),sq('a4'));
+ assert.equal(n.b[sq('a4')],'q');assert.equal(n.b[sq('e5')],'n');assert.equal(stat(n,'charm'),undefined);assert.equal(stat(n,'follower'),undefined);
+ assert.deepEqual(n.lastMove.effects,[{kind:'defect',at:[sq('a4'),sq('e5')]}]);
+ const t={...s,b:s.b.slice()};t.b[63]='';t.b[sq('d1')]='K';assert.ok(!legal(t,sq('d4')).includes(sq('a4')),'the defected queen would check d1');
+ const d=board({[sq('d4')]:'Q',[sq('d2')]:'R',[sq('d8')]:''});d.b[0]='';d.b[sq('d8')]='k';d.status=[{kind:'charm',at:sq('d4'),owner:'White',plies:6}];
+ const r=move(d,sq('d4'),sq('a4'));assert.equal(r.b[sq('a4')],'Q','a discovered check by another piece is not hers');});
+test('st love potion: followers stay converted after the charm ends',()=>{const s=board({[sq('d4')]:'Q',[sq('e5')]:'N'});
+ s.status=[{kind:'charm',at:sq('d4'),owner:'White',plies:1},{kind:'follower',at:sq('e5'),owner:'White',plies:1}];const n=move(s,sq('d4'),sq('d3'));
+ assert.equal(n.b[sq('e5')],'N');assert.equal((n.status||[]).length,0);});
+// 2.7 Plague Rat
+test('st plague rat: the carrier moves, neighbours of both sides catch it, the holy are immune, the sick die 6 plies later',()=>{
+ let s=board({[sq('b1')]:'N',[sq('d4')]:'p',[sq('b2')]:'P',[sq('d2')]:'B'});s=move(s,sq('b1'),sq('c3'),'plague');
+ for(const q of ['c3','d4','b2'])assert.deepEqual(kinds(s,sq(q)),['sick'],q);assert.deepEqual(kinds(s,sq('d2')),[],'bishops are immune');
+ assert.equal(s.status.find(x=>x.at===sq('d4')).plies,6);
+ const line=[['a8','b8'],['h1','g1'],['b8','a8'],['g1','h1'],['a8','b8']];line.forEach(([a,b])=>{s=move(s,sq(a),sq(b));assert.ok(s.b[sq('c3')],'alive');});
+ s=move(s,sq('h1'),sq('g1'));for(const q of ['c3','d4','b2'])assert.equal(s.b[sq(q)],'',q+' died');assert.equal(s.lastMove.captured,'');
+ assert.deepEqual(s.lastMove.effects.filter(e=>e.kind==='die').map(e=>e.at).sort((a,b)=>a-b),[sq('d4'),sq('b2'),sq('c3')].sort((a,b)=>a-b));});
+test('st plague rat: a due death that would expose the mover\'s king makes the move illegal',()=>{
+ const s=board({[sq('h4')]:'N',[sq('h8')]:'r',[sq('a2')]:'P'});s.b[0]='';s.b[sq('a8')]='';s.b[sq('b8')]='k';s.status=[{kind:'sick',at:sq('h4'),owner:'White',plies:1}];
+ assert.deepEqual(legal(s,sq('a2')),[]);assert.ok(legal(s,63).includes(sq('g1')));assert.equal(ending(s),'');});
+test('st plague rat: a carrier that promotes is cured',()=>{const s=board({[sq('b7')]:'P'});s.status=[{kind:'sick',at:sq('b7'),owner:'White',plies:4}];
+ const n=move(s,sq('b7'),sq('b8'),null,'q');assert.equal((n.status||[]).length,0);});
+// Shared: travel and invariants
+test('st statuses travel with castling rooks, Understudy and Changeling, and vanish with a captured piece',()=>{
+ let s=board({63:'',60:'K',63:'R'});s.rights='K';s.status=[{kind:'shield',at:63,owner:'White',plies:3}];assert.equal(move(s,60,62).status[0].at,61);
+ s=board({[sq('d4')]:'N',[sq('e4')]:'B'});s.status=[{kind:'sick',at:sq('d4'),owner:'White',plies:4}];const u=move(s,sq('d4'),sq('e4'),'understudy');assert.equal(stat(u,'sick').at,sq('e4'));
+ s=board({52:'P',15:'n'});s.status=[{kind:'shield',at:15,owner:'Black',plies:3}];const n=move(s,52,44,'changeling');applyEffects(seats(n),'White',n.lastMove.effects,pick(0));assert.equal(stat(n,'shield').at,44);
+ s=board({[sq('e4')]:'P',[sq('d5')]:'p'});s.status=[{kind:'cygnet',at:sq('d5'),owner:'Black',n:0}];
+ assert.equal((move(s,sq('e4'),sq('d5')).status||[]).length,0);});
+test('st invariant: random games with status cards never leave the mover\'s king in check; every piece status sits on a piece',()=>{
+ const ids=[...Object.keys(STATUS_CARDS),'changeling','understudy','leap',null,null];
+ for(let g=0;g<120;g++){const r=rng(g+11);let s=start();if(g%3===1){s.mode='duel';}
+  for(let ply=0;ply<70;ply++){const want=ids[Math.floor(r()*ids.length)],moves=[];for(const c of [want,null])if(!moves.length)for(let i=0;i<64;i++)for(const j of legal(s,i,c||undefined))moves.push([i,j,c]);
+   if(!moves.length)break;const [i,j,c]=moves[Math.floor(r()*moves.length)],promo=isPawnSq(s,i)&&(j<8||j>55)?'q':undefined,p=picks(s,i,j,promo,c||undefined);
+   const mover=s.turn,n=resolveMove(s,i,j,promo,c||undefined,undefined,p.length?p[Math.floor(r()*p.length)]:undefined);applyEffects(seats(n),'White',n.lastMove.effects,r);
+   assert.ok(!threat(n,n.b.indexOf(mover==='White'?'K':'k'),mover),`game ${g} ply ${ply}: ${c} left the king in check`);
+   for(const x of n.status||[]){if(x.kind==='trap'){assert.ok(x.at>=0&&x.at<64);continue;}assert.ok(n.b[x.at],`game ${g} ply ${ply}: ${x.kind} on an empty square`);}
+   s=n;}}});
+const isPawnSq=(s,i)=>s.b[i].toLowerCase()==='p';
+// Review fixes (Opus high review of stage 3)
+test('st review: Drummer Boy never offers a square that a plague death leaves the king exposed by, or that is taken when it is placed',()=>{
+ const s=board({0:'',[sq('e8')]:'k',[sq('e7')]:'p',[sq('e1')]:'R',[sq('b8')]:'n'});s.turn='Black';s.status=[{kind:'sick',at:sq('e7'),owner:'Black',plies:1}];
+ assert.deepEqual(legal(s,sq('b8'),'drummer'),[]);
+ for(let i=0;i<64;i++)for(const j of legal(s,i,'drummer'))for(const q of placements(s,i,j)){const n=resolveMove(s,i,j,undefined,'drummer',undefined,q);assert.ok(!threat(n,n.b.indexOf('k'),'Black'));}});
+test('st review: an own snare never springs on your own queen after she defects',()=>{
+ const s=board({0:'',63:'',[sq('a1')]:'K',[sq('h8')]:'k',[sq('d4')]:'Q'});s.status=[{kind:'charm',at:sq('d4'),owner:'White',plies:5},{kind:'trap',at:sq('b2'),owner:'White',seat:'White'}];
+ assert.ok(!legal(s,sq('d4')).includes(sq('b2')),'the defected queen would check a1');
+ const t={...s,status:[s.status[0]]};assert.ok(!legal(t,sq('d4')).includes(sq('b2')));});
+test('st review: legality never depends on a snare the mover\'s seat cannot see (Changeling, Snare picks under a Treaty)',()=>{
+ const s=board({0:'',[sq('h8')]:'k',[sq('a3')]:'b',[sq('b2')]:'B',[sq('d4')]:'N'});s.turn='Black';s.status=[{kind:'trap',at:sq('b2'),owner:'White',seat:'White'}];
+ const bare={...s};delete bare.status;assert.deepEqual(legal(s,sq('a3'),'changeling'),legal(bare,sq('a3'),'changeling'));assert.ok(legal(s,sq('a3'),'changeling').includes(sq('b2')));
+ const n=resolveMove(s,sq('a3'),sq('b2'),undefined,'changeling');assert.equal(n.b[sq('b2')],'');assert.deepEqual(applyEffects(seats(n),'Black',n.lastMove.effects.filter(e=>e.kind==='trade'),pick(0)),[{kind:'trade',seat:'Black',army:'Black',a:null,b:null}]);
+ const w=board({[sq('b1')]:'N'});w.swapped=true;w.status=[{kind:'trap',at:sq('a3'),owner:'White',seat:'White'}];assert.equal(controller(w,'White'),'Black');
+ assert.ok(picks(w,sq('b1'),sq('c3'),undefined,'snare').includes(sq('a3')),'seat Black cannot see seat White\'s trap, so the square is offered');
+ const m=resolveMove(w,sq('b1'),sq('c3'),undefined,'snare',undefined,sq('a3'));assert.deepEqual(m.status.filter(x=>x.kind==='trap').map(x=>x.seat).sort(),['Black','White']);
+ const o=board({[sq('b1')]:'N'});o.status=[{kind:'trap',at:sq('a3'),owner:'White',seat:'White'}];assert.ok(!picks(o,sq('b1'),sq('c3'),undefined,'snare').includes(sq('a3')),'not on your own trap');});
+test('st review: a Snare after a defended duel still offers its squares',()=>{const s=board({[sq('e4')]:'P',[sq('d5')]:'p'});s.mode='duel';
+ const p=picks(s,sq('e4'),sq('d5'),undefined,'snare','defended');assert.ok(p.includes(sq('a3')));assert.ok(p.includes(sq('e4')),'the repelled pawn left e4 empty');
+ const n=resolveMove(s,sq('e4'),sq('d5'),undefined,'snare','defended',sq('a3'));assert.ok(stat(n,'trap'));});

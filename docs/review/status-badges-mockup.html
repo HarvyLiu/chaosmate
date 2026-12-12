@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cards v2 stage 3 mockup: status badges on the table board</title>
+<link rel="stylesheet" href="../../app/styles/tokens.css">
+<link rel="stylesheet" href="../../app/styles/base.css">
+<style>
+body { margin: 0; background: var(--felt-1); color: var(--cream-1); font: 400 15px/1.5 var(--font-ui); }
+.pg { max-width: 1240px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-12); }
+h1 { font: var(--display-weight) 1.7rem/1.15 var(--font-display); letter-spacing: var(--display-tracking); margin: 0 0 var(--space-2); color: var(--cream-0); }
+h2 { font: 800 1.15rem/1.2 var(--font-display); margin: 0 0 var(--space-1); color: var(--gold); }
+.lede { max-width: 70ch; color: var(--cream-2); margin: 0 0 var(--space-6); }
+.var { background: var(--felt-0); border-radius: 10px; padding: var(--space-5); margin-bottom: var(--space-8); }
+.var > p { max-width: 70ch; margin: 0 0 var(--space-4); color: var(--cream-2); }
+.row { display: flex; flex-wrap: wrap; gap: var(--space-6); align-items: flex-start; }
+.fig { margin: 0; display: grid; gap: var(--space-2); }
+.fig figcaption { font: 700 .8rem/1.2 var(--font-ui); color: var(--cream-2); }
+.fig--d { width: min(520px, 100%); }
+.fig--p { width: min(358px, 100%); }
+.legend { flex: 1 1 260px; min-width: 240px; display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; align-content: start; }
+.legend li { display: grid; grid-template-columns: 56px 1fr; gap: 10px; align-items: center; font-size: .85rem; line-height: 1.3; }
+.legend b { color: var(--cream-0); }
+.legend small { color: var(--cream-2); display: block; }
+.sw { width: 52px; height: 40px; position: relative; border-radius: 4px; background: var(--board-light); overflow: hidden; container-type: inline-size; }
+.sw.dk { background: var(--board-dark); }
+/* a swatch is a one-square board in miniature: the same cqw maths as the board */
+.sw .bd1 { position: absolute; inset: 0; --u: 40px; }
+
+/* ===== Board ===== */
+.board { position: relative; width: 100%; aspect-ratio: 1; container-type: inline-size; border-radius: var(--radius-board);
+  box-shadow: 0 0 0 5px var(--felt-3), 0 10px 28px rgba(0, 0, 0, .5); overflow: hidden; --u: 12.5cqw;
+  display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); }
+.sq { position: relative; min-width: 0; min-height: 0; background: var(--board-light); }
+.sq.d { background: var(--board-dark); }
+.sq.is-last::before, .sq.is-sel::before { content: ""; position: absolute; inset: 0; background: var(--hl-last); }
+.sq.is-sel::before { background: var(--hl-selected); }
+.sq.is-check { background-image: var(--hl-check); }
+.sq.is-card::after { content: ""; position: absolute; inset: 36%; border-radius: 3px; background: var(--hl-card-fill); box-shadow: 0 0 0 2px var(--hl-card-outline); transform: rotate(45deg); }
+.sq__r, .sq__f { position: absolute; font: 700 clamp(8px, 2cqw, 13px)/1 var(--font-ui); color: var(--board-dark); pointer-events: none; }
+.sq.d .sq__r, .sq.d .sq__f { color: var(--board-light); }
+.sq__r { left: 5%; top: 5%; } .sq__f { right: 6%; bottom: 4%; }
+.pc { position: absolute; inset: 0; padding: 9%; }
+.pc .chessman { filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .22)); }
+.sq > * { z-index: 1; }
+
+/* ===== Status colours (shared by both variants). Gold is the card diamond, red is check: neither is used. ===== */
+:root {
+  --st-shield: #7fb2e8; --st-cloak: #b58be0; --st-duck: #f08a3c; --st-blunder: #3a4440;
+  --st-charm: #f29ab0; --st-follow: #f29ab0; --st-plague: #9bd46a; --st-snare: #4fb3a9;
+}
+.ico { display: block; width: 100%; height: 100%; }
+[data-st="shield"] { --c: var(--st-shield); --t: var(--ink-0); }
+[data-st="cloak"] { --c: var(--st-cloak); --t: var(--ink-0); }
+[data-st="duckling"] { --c: var(--st-duck); --t: var(--ink-0); }
+[data-st="blunder"] { --c: var(--st-blunder); --t: var(--cream-0); }
+[data-st="charm"] { --c: var(--st-charm); --t: var(--ink-0); }
+[data-st="follower"] { --c: var(--st-follow); --t: var(--ink-0); }
+[data-st="plague"] { --c: var(--st-plague); --t: var(--ink-0); }
+[data-st="snare"] { --c: var(--st-snare); --t: var(--ink-0); }
+.ico * { fill: var(--t); }
+.ico .st { fill: none; stroke: var(--t); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ===== Variant A: corner pill ===== */
+.a-pill { position: absolute; right: 1.5%; top: 1.5%; height: calc(var(--u) * .4); min-width: calc(var(--u) * .4); padding: 0 calc(var(--u) * .08);
+  border-radius: 999px; background: var(--c); color: var(--t); display: inline-flex; align-items: center; justify-content: center; gap: calc(var(--u) * .03);
+  font: 800 calc(var(--u) * .27)/1 var(--font-ui); box-shadow: 0 0 0 calc(var(--u) * .03) var(--felt-0); z-index: 3; }
+.a-pill .ico { width: calc(var(--u) * .27); height: calc(var(--u) * .27); flex: none; }
+.a-pill.s2 { top: calc(1.5% + var(--u) * .46); }
+.a-pill.is-dying { background: var(--ink-0); color: var(--st-plague); box-shadow: 0 0 0 calc(var(--u) * .03) var(--st-plague), 0 0 0 calc(var(--u) * .06) var(--felt-0); }
+.a-pill.is-dying .ico * { fill: var(--st-plague); }
+.a-pill.is-tiny { height: calc(var(--u) * .3); min-width: calc(var(--u) * .3); padding: 0; }
+.a-pill.is-tiny .ico { width: calc(var(--u) * .2); height: calc(var(--u) * .2); }
+.a-snare { position: absolute; inset: 12%; border-radius: 4px; border: calc(var(--u) * .045) dashed var(--st-snare); z-index: 1; background: rgba(79, 179, 169, .22); }
+.a-snare .a-pill { right: -9%; top: -9%; }
+
+/* ===== Variant B: base ring + chip ===== */
+.b-ring { position: absolute; left: 11%; right: 11%; bottom: 6%; height: 26%; border-radius: 50%; border: calc(var(--u) * .075) solid var(--c);
+  box-shadow: 0 0 0 calc(var(--u) * .025) var(--felt-0), inset 0 0 0 calc(var(--u) * .025) var(--felt-0); z-index: 0; }
+.b-ring.r2 { left: 5%; right: 5%; bottom: 3%; height: 33%; }
+.b-ring.is-dying { border-color: var(--st-plague); box-shadow: 0 0 0 calc(var(--u) * .04) var(--ink-0), inset 0 0 0 calc(var(--u) * .04) var(--ink-0); }
+.b-ring.is-follow { border-style: dashed; }
+.b-chip { position: absolute; bottom: -1%; left: 50%; transform: translateX(-50%); height: calc(var(--u) * .3); min-width: calc(var(--u) * .3); padding: 0 calc(var(--u) * .07);
+  border-radius: calc(var(--u) * .1); background: var(--c); color: var(--t); display: inline-flex; align-items: center; justify-content: center; gap: calc(var(--u) * .03);
+  font: 800 calc(var(--u) * .24)/1 var(--font-ui); box-shadow: 0 0 0 calc(var(--u) * .03) var(--felt-0); z-index: 3; }
+.b-chip .ico { width: calc(var(--u) * .22); height: calc(var(--u) * .22); }
+.b-chip.l { left: 6%; transform: none; } .b-chip.r { left: auto; right: 6%; transform: none; }
+.b-chip.is-dying { background: var(--ink-0); color: var(--st-plague); }
+.b-chip.is-dying .ico * { fill: var(--st-plague); }
+.b-snare { position: absolute; left: 14%; right: 14%; top: 28%; bottom: 14%; border-radius: 50%; border: calc(var(--u) * .06) dashed var(--st-snare); background: rgba(79, 179, 169, .22); z-index: 1; }
+.b-snare .ico { position: absolute; left: 50%; top: 50%; width: 46%; height: 46%; transform: translate(-50%, -50%); }
+.b-snare .ico * { fill: var(--st-snare); } .b-snare .ico .st { fill: none; stroke: var(--st-snare); }
+.b-snare, .a-snare { --t: var(--st-snare); }
+
+.note { color: var(--cream-2); font-size: .85rem; max-width: 72ch; margin: var(--space-3) 0 0; }
+@media (max-width: 640px) { .pg { padding: var(--space-4) var(--space-2) var(--space-8); } .var { padding: var(--space-3); } }
+</style>
+</head>
+<body>
+<main class="pg">
+  <h1>Status badges on the table board</h1>
+  <p class="lede">Two looks for the eight statuses of cards v2 (<code>docs/design/cards-v2.md</code> 2.1 to 2.7), drawn on the real board colours and chessmen. The same position is shown at desktop size and at 358 px (phone). Pick A or B. Notation: a number is turns left; the duckling shows captures made of 2; the cloak and follower carry no number.</p>
+
+  <section class="var" id="A">
+    <h2>A. Corner pill (grows from the approved mini-board badges)</h2>
+    <p>A round pill in the top-right of the square, one colour per status, icon plus count. A second status stacks underneath. Plague at 1 turn flips to ink with a green rim. The snare is a dashed square marker, drawn only for its owner.</p>
+    <div class="row">
+      <figure class="fig fig--d"><div class="board" data-v="A"></div><figcaption>Desktop board, 520 px</figcaption></figure>
+      <figure class="fig fig--p"><div class="board" data-v="A"></div><figcaption>Phone, 358 px board in a 390 px screen</figcaption></figure>
+      <ul class="legend" data-legend="A"></ul>
+    </div>
+  </section>
+
+  <section class="var" id="B">
+    <h2>B. Base ring and count chip</h2>
+    <p>A coloured ring under the piece, like a stand, plus a small count chip on the bottom edge. A second status adds an outer ring and a second chip beside the first. The top corners stay free, so the piece sits clear of the coordinates and the gold diamond. Plague at 1 turn flips to an ink rim with a green ring.</p>
+    <div class="row">
+      <figure class="fig fig--d"><div class="board" data-v="B"></div><figcaption>Desktop board, 520 px</figcaption></figure>
+      <figure class="fig fig--p"><div class="board" data-v="B"></div><figcaption>Phone, 358 px board in a 390 px screen</figcaption></figure>
+      <ul class="legend" data-legend="B"></ul>
+    </div>
+  </section>
+
+  <p class="note">Marks beside the badges on this board: last move is the yellow tint on f1 and c4; the selected piece is the queen on d3 with the brighter yellow; the gold diamonds on d4, d5 and b5 are the queen's card targets; the red glow is the check on g8 (the cloaked bishop on c4 gives it). Both variants avoid gold and red.</p>
+</main>
+<script src="../../pieces.js"></script>
+<script>
+// Icons on a 10x10 grid. .st marks stroked parts; everything else is filled with the badge text colour.
+const I = {
+  shield: '<svg class="ico" viewBox="0 0 10 10"><path d="M5 .9 8.6 2.2V5c0 2-1.6 3.3-3.6 4.1C3 8.3 1.4 7 1.4 5V2.2Z"/></svg>',
+  cloak: '<svg class="ico" viewBox="0 0 10 10"><path d="M3 1.2h4l1.9 7.6H1.1Z"/></svg>',
+  duckling: '<svg class="ico" viewBox="0 0 10 10"><path d="M5 1c2 0 3 2.2 3 4.1C8 7.2 6.8 9 5 9S2 7.200 2 5.100C2 3.200 3 1 5 1Z"/></svg>',
+  blunder: '<svg class="ico" viewBox="0 0 10 10"><circle class="st" cx="5" cy="5" r="2.900"/><path class="st" d="M5 .6v2.100M5 7.300v2.100M.6 5h2.100M7.300 5h2.100"/></svg>',
+  charm: '<svg class="ico" viewBox="0 0 10 10"><path d="M5 8.600 1.400 5A2.100 2.100 0 0 1 5 2.600 2.100 2.100 0 0 1 8.600 5Z"/></svg>',
+  follower: '<svg class="ico" viewBox="0 0 10 10"><path class="st" d="M5 8.100 2.100 5.200A1.800 1.800 0 0 1 5 3 1.800 1.800 0 0 1 7.900 5.200Z"/></svg>',
+  plague: '<svg class="ico" viewBox="0 0 10 10"><circle cx="5" cy="5" r="2"/><circle cx="5" cy="1.600" r="1.100"/><circle cx="2" cy="7" r="1.100"/><circle cx="8" cy="7" r="1.100"/></svg>',
+  snare: '<svg class="ico" viewBox="0 0 10 10"><path class="st" d="M1.500 1.500 8.500 8.500M8.500 1.500 1.500 8.500"/><circle class="st" cx="5" cy="5" r="3.200"/></svg>'
+};
+// Mid-game position, White at the bottom. Letters: upper case White, lower case Black.
+const P = {a1:'R', e1:'R', c1:'B', g1:'K', d3:'Q', e4:'P', f3:'N', f6:'N', c4:'B', a2:'P', b2:'P', f2:'P', g2:'P', h2:'P',
+  a8:'r', f8:'r', g8:'k', d8:'q', c8:'b', a7:'p', b7:'p', g7:'p', h7:'p', e7:'n', c6:'n', d6:'p'};
+// status lists per square: [kind, count, opts]
+const S = {
+  f3: [['shield', 2], ['plague', 3]],      // two statuses on one piece
+  c6: [['shield', 1]],
+  c4: [['cloak']],
+  e4: [['duckling', '1/2']],
+  g1: [['blunder', 4]],
+  d3: [['charm', 3]],
+  f6: [['follower']],
+  g7: [['plague', 1, {dying: 1}]],
+  f8: [['plague', 2]],
+  h7: [['plague', 3]]
+};
+const SNARE = 'b3';
+const LAST = ['f1', 'c4'], SEL = 'd3', CHECK = 'g8', DIAMOND = ['d4', 'd5', 'b5'];
+
+const pillA = (k, n, o = {}, slot = 1) => `<span class="a-pill s${slot}${o.dying ? ' is-dying' : ''}${k === 'follower' ? ' is-tiny' : ''}" data-st="${k}">${I[k]}${n === undefined ? '' : n}</span>`;
+function pieceExtra(v, list) {
+  if (v === 'A') return list.map((s, i) => pillA(s[0], s[1], s[2], i + 1)).join('');
+  // B: rings first (outer ring for the 2nd status), then chips
+  const rings = list.map((s, i) => `<span class="b-ring${i ? ' r2' : ''}${s[2]?.dying ? ' is-dying' : ''}${s[0] === 'follower' ? ' is-follow' : ''}" data-st="${s[0]}"></span>`).join('');
+  const chips = list.map((s, i) => {
+    const side = list.length > 1 ? (i ? ' r' : ' l') : '';
+    const body = I[s[0]] + (s[1] === undefined ? '' : s[1]);
+    if (s[0] === 'follower') return '';
+    return `<span class="b-chip${side}${s[2]?.dying ? ' is-dying' : ''}" data-st="${s[0]}">${body}</span>`;
+  }).join('');
+  return rings + chips;
+}
+function render(el) {
+  const v = el.dataset.v; let h = '';
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    const name = 'abcdefgh'[x] + (8 - y), cls = ['sq'];
+    if ((x + y) % 2) cls.push('d');
+    if (LAST.includes(name)) cls.push('is-last');
+    if (name === SEL) cls.push('is-sel');
+    if (name === CHECK) cls.push('is-check');
+    if (DIAMOND.includes(name)) cls.push('is-card');
+    let inner = (x === 0 ? `<em class="sq__r" style="font-style:normal">${8 - y}</em>` : '') + (y === 7 ? `<em class="sq__f" style="font-style:normal">${'abcdefgh'[x]}</em>` : '');
+    if (name === SNARE) inner += v === 'A' ? `<span class="a-snare">${pillA('snare', undefined, {}, 1).replace('is-tiny', '')}</span>` : `<span class="b-snare" data-st="snare">${I.snare}</span>`;
+    const p = P[name], list = S[name] || [];
+    if (p) inner += `<div class="pc">${chessman(p)}</div>` + pieceExtra(v, list);
+    h += `<div class="${cls.join(' ')}" data-sq="${name}">${inner}</div>`;
+  }
+  el.innerHTML = h;
+}
+document.querySelectorAll('.board').forEach(render);
+
+// Legend: every status on a light and a dark square, drawn with the live board CSS.
+const LEG = [
+  ['shield', 'Shield', 'Tin Soldier: can not be captured', 2],
+  ['cloak', 'Cloak', 'Red Cloak: this turn only, no number', undefined],
+  ['duckling', 'Duckling', 'Ugly Duckling: captures made of 2', '1/2'],
+  ['blunder', 'Blunderbuss', 'King, shot two squares away: turns left', 4],
+  ['charm', 'Charm', 'Love Potion queen: turns left', 3],
+  ['follower', 'Follower', 'Converted piece: small mark, no number', undefined],
+  ['plague', 'Plague', 'Turns until death; at 1 the pill turns ink', 3],
+  ['snare', 'Snare', 'Your hidden square; the opponent never sees it', undefined]
+];
+document.querySelectorAll('[data-legend]').forEach(ul => {
+  const v = ul.dataset.legend;
+  ul.innerHTML = LEG.map(([k, name, desc, n]) => {
+    let one;
+    if (k === 'snare') one = v === 'A' ? `<span class="a-snare" style="inset:16%">${pillA('snare')}</span>` : `<span class="b-snare" data-st="snare">${I.snare}</span>`;
+    else one = pieceExtra(v, [[k, n]]);
+    const dying = k === 'plague' ? pieceExtra(v, [['plague', 1, {dying: 1}]]) : '';
+    const swatch = (cls, inner) => `<span class="sw ${cls}"><span class="bd1">${inner}</span></span>`;
+    return `<li><span style="display:flex;gap:4px;align-items:center">${swatch('', one)}${swatch('dk', one)}</span><span><b>${name}</b><small>${desc}</small></span></li>`;
+  }).join('') + `<li><span style="display:flex;gap:4px">${(() => { const d = pieceExtra(v, [['plague', 1, {dying: 1}]]); return `<span class="sw"><span class="bd1">${d}</span></span><span class="sw dk"><span class="bd1">${d}</span></span>`; })()}</span><span><b>Plague, last turn</b><small>Two colours: ink with a green rim</small></span></li>`;
+});
+</script>
+</body>
+</html>

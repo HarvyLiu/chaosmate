@@ -73,6 +73,19 @@
     if (e.kind === 'return') return e.id ? `Shuffled ${cardName(e.id)} back into the deck` : '';
     if (e.kind === 'discard') return e.id ? `${e.seat} discarded ${cardName(e.id)}` : `${e.seat} had no card to discard`;
     if (e.kind === 'place') return `Placed a pawn on ${square(e.at)}`;
+    // Cards v2 stage 3. A hidden snare is never named to the other seat: online the server sends it to its owner only,
+    // and in Pass & Play the curtain is read by the other seat, so the line stays empty there.
+    const pn = c => (PIECE[String(c || '').toLowerCase()] || 'piece').toLowerCase();
+    if (e.kind === 'trap') return online() && Number.isInteger(e.at) ? `Snare: hidden on ${square(e.at)}` : '';
+    if (e.kind === 'spring' && Number.isInteger(e.at)) {
+      if (e.result === 'held') return `Your snare on ${square(e.at)} held`;
+      if (e.result === 'cleared') return `The king cleared a snare on ${square(e.at)}`;
+      return `Snare on ${square(e.at)}: the ${pn(e.piece)} is gone`;
+    }
+    if (e.kind === 'die' && Number.isInteger(e.at)) return `Plague: the ${pn(e.piece)} on ${square(e.at)} died`;
+    if (e.kind === 'convert' && Number.isInteger(e.at)) return `Love Potion: the ${pn(e.piece)} on ${square(e.at)} joins ${e.piece === e.piece.toUpperCase() ? 'White' : 'Black'}`;
+    if (e.kind === 'defect' && Array.isArray(e.at)) { const n = Math.max(0, e.at.length - 1); return `Love Potion: the queen defects${n ? ` with ${plural(n, 'follower')}` : ''}`; }
+    if (e.kind === 'grow' && Number.isInteger(e.at)) return `Ugly Duckling: the pawn on ${square(e.at)} grew into a ${pn(e.piece)}`;
     if (e.kind === 'trade') return Number.isInteger(e.a) && Number.isInteger(e.b) ? `Changeling: ${square(e.a)} and ${square(e.b)} traded places` : 'Changeling: no safe trade';
     return '';
   }
