@@ -94,7 +94,8 @@ function encoding() {
   ok(!nonAscii.length, 'i18n.js and en.js are ASCII (\\u escapes): ' + nonAscii.join(', '));
   const {CM} = load();
   CM.i18n.set('zh-TW');
-  const latin = CM.i18n.keys('zh-TW').filter(k => /[A-Za-z]/.test(CM.t(k).replace(/\{[^}]*\}/g, '').replace(/\b[a-h][1-8]\b/g, '').replace(/\b(EN|Chaosmate)\b/g, '')));
+  // lang.* holds the language names as endonyms ("English") and the bilingual toggle label, never translated.
+  const latin = CM.i18n.keys('zh-TW').filter(k => !k.startsWith('lang.') && /[A-Za-z]/.test(CM.t(k).replace(/\{[^}]*\}/g, '').replace(/\b[a-h][1-8]\b/g, '').replace(/\b(EN|Chaosmate)\b/g, '')));
   ok(!latin.length, 'zh-TW values hold no Latin letters outside the allowlist: ' + latin.slice(0, 10).join(', '));
 }
 
