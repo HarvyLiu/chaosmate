@@ -1,6 +1,26 @@
-# Status — UI v3 redesign (complete; playtest 1 done; motion and art passes done)
+# Chaosmate status
 
-Repo: https://github.com/HarvyLiu/chaosmate (public), branch `main`. Old UI preserved on branch `backup/ui-v2`. Vercel: CLI 68.9.0 installed, not linked or deployed (user: finish the game first).
+## Current milestone — Match improvements before Solo, Stage 1 local handoff (2026-12-13)
+
+- Built the approved [pre-Solo Stage 1 brief](design/pre-solo.md) in the main session in Balanced mode. Portrait keeps Hand, Moves, and Effects under the player bar. Compact landscape keeps the four-card hand preview and puts Moves and Effects by Menu. The scrollable Hand works with all 25 cards. Card previews keep their reading area separate from Back and Select so both actions stay reachable.
+- Online inspection stays read-only until the authenticated player can act. The private hand follows that player through a duel. Pass & Play replaces private faces at handoff and restores only the revealed hand. Nicknames are optional, trimmed, and limited to 16 Unicode code points. The room stores the nickname with the participant, so lobby, table, and game-over names follow seat swaps and reconnects.
+- Move history stores public notation inputs, committed sequence, acting seat, army, played card, and combat outcome. Both the recent opponent card and Moves read this history. The room persists it, sends it on welcome, and streams each new committed row in live updates. Pre-Stage 1 room snapshots can recover their stored last move. Rematch starts with an empty history. The history omits hands, draws, discards, trap squares, and combat picks.
+- Trial by Combat destination markers use the existing engine legality and duel checks. Love Potion shows capture and attraction with a worked example. Jester tips and Active effects use the existing card inspector and board statuses. The Effects list shows the Dragon counters and live scorch marks, the queen's charm, and plague expiry. The dotted scorch control explains the rook shot and supports hover, touch, and keyboard.
+- Verified 165 engine and fighter tests, 110 server unit tests, 20 local room integration cases, and 4,672 two-browser Online checks. Chrome audits passed for Smoke and reduced-motion Smoke (18 each), Title (183), Table (218), Hand (322), Moments (377), Collection (102), FX (61), Help (354), strict i18n (62), and i18n DOM (256). Imported the Traditional Chinese strings through `tools/i18n-sheet.mjs`. The static entry and the Wrangler development bundle ran locally with engine hash `33836a2a`.
+- Independent browser review by `gpt-6.1-terra` at low effort checked the rendered controls and screenshots in both languages around 390 × 844 and 844 × 390, plus 390 × 700 portrait. It reproduced and rechecked the empty-state and toast overlap fixes. Local Chrome also verified access to two Laws and three simultaneous Active effects on a Pandemonium table in both phone orientations. Physical phone playtesting remains open.
+- Stage 2 starts at the Split Crown rules approval gate in a fresh session. Update the Solo brief from the finished hand, public history, and legal action paths after the match improvements. The Stage 1 work and checks are local.
+
+## Solo handoff — draft held for the match improvements (2026-12-13)
+
+- The Traditional Chinese layout is live at [chaosmate.vercel.app](https://chaosmate.vercel.app) from `7f9fb63`, as recorded in the prior session. The wording review stays open during the match improvements and Solo.
+- Playtest 3 is deferred. The automated two-seat run and the friends' match still belong to that playtest, with decisive-card notes feeding later balance work. The tutorial follows Solo.
+- [Solo design and build brief](design/solo.md) prepared in the main session. Proposed scope is one computer difficulty, the existing rules and clocks, a bounded planner with only seat-visible data, and the same live Trial by Combat fighter used by Pass & Play.
+- Design checks at `7f9fb63` passed 165 engine and fighter tests. A read-only enumeration probe measured 2,499 actions in a synthetic position with a full hand and seven active laws. Browser response time, physical-device behavior, and opponent strength remain build checks.
+- Return to the Solo design for approval after the match improvements. Existing edits in `docs/ideas/chaos.md`, `.claude/launch.json`, and the untracked token-review files belong to prior work.
+
+## UI v3 handoff — redesign, Playtest 1, motion and art complete
+
+The public repo is [HarvyLiu/chaosmate](https://github.com/HarvyLiu/chaosmate) on `main`. The old UI is on `backup/ui-v2`.
 
 ## What exists
 - **Engine:** `game.js` (35 cards, rules; changed in M3 stages 1 and 2, see below), `pieces.js`, `card-art.js`; `tests/engine.cjs` 92 tests; `app/core/fighter.js` real-time duel sim (`tests/fighter.cjs` 13).
@@ -401,4 +421,4 @@ Main session only (user's choice). Every en.js key now has Chinese: 474 new keys
 - Added `node tests/audit/i18n-dom.cjs`: 256 screen and card checks at 390x844 and 1440x900 in English and Traditional Chinese, plus the spread at 844x390. It checks visible text and accessibility labels, measures overflow, runs all 44 demos through a full loop, and verifies the Menu language switch preserves the board and clocks. The online screens use controlled local responses for create, share code, lobby, join, and error.
 - Verified: strict i18n 62, engine 152, fighter 13, both smoke runs 18, title 183, table 209, hand 306, moments 377, collection 102, FX 61, help 354, server unit 108, room integration 20, and two-browser online 4469. Engine hash still `33836a2a`.
 - Reviewed the phone screenshots in Windows Chrome. A separate Sonnet visual review and testing on physical phones or other browsers were not completed.
-- Next: import the Taiwanese friends' wording review with `node tools/i18n-sheet.mjs import <file>`, rerun the audits, and play a local two-player match in Chinese. The translation and layout stay local until the user approves a push to Vercel's production branch.
+- The wording follow-up is to import the Taiwanese friends' review with `node tools/i18n-sheet.mjs import <file>` and rerun the audits. See the current milestone above for the later deployment and playtest decision.

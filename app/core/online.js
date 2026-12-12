@@ -112,12 +112,12 @@ window.CM = window.CM || {};
   }
   const busy = () => st.state !== 'closed';
 
-  async function create(settings, deck) {
+  async function create(settings, deck, nickname) {
     if (busy()) return {ok: false, error: failure('bad_request', 'Already in a room')};
     settings = settings && typeof settings === 'object' ? settings : CM.settings.values();
     server = CM.config.server();
     set({state: 'connecting', code: null, seat: null, lobby: null, error: null, reason: null});
-    const {data, error} = await request('/api/rooms', {settings});
+    const {data, error} = await request('/api/rooms', {settings, nickname});
     if (error) { set({state: 'closed', error}); return {ok: false, error}; }
     if (typeof data.code !== 'string' || typeof data.token !== 'string') return fail(failure('server', 'Bad reply'));
     adopt(settings);
@@ -127,7 +127,7 @@ window.CM = window.CM || {};
     open();
     return {ok: true, code: st.code, seat: st.seat, error: null};
   }
-  async function join(input) {
+  async function join(input, nickname) {
     if (busy()) return {ok: false, error: failure('bad_request', 'Already in a room')};
     const code = String(input == null ? '' : input).toUpperCase().replace(/[\s-]+/g, '');
     if (!/^[A-HJ-NP-Z]{4,6}$/.test(code)) {
@@ -137,7 +137,7 @@ window.CM = window.CM || {};
     }
     server = CM.config.server();
     set({state: 'connecting', code, seat: null, lobby: null, error: null, reason: null});
-    const {data, error} = await request(`/api/rooms/${code}/join`, {});
+    const {data, error} = await request(`/api/rooms/${code}/join`, {nickname});
     if (error) { set({state: 'closed', error}); return {ok: false, error}; }
     if (typeof data.token !== 'string' || !SEATS.includes(data.seat)) return fail(failure('server', 'Bad reply'));
     adopt(data.settings);
@@ -257,7 +257,12 @@ window.CM = window.CM || {};
         seatAtOver = null;
         attachSession(st.seat);
         write();
-        if (st.lobby) st.lobby = {...st.lobby, state: 'playing'};
+        if (st.lobby) {
+          const names = msg.view && msg.view.names;
+          const seats = {...st.lobby.seats};
+          if (names) for (const seat of SEATS) seats[seat] = {...seats[seat], nickname: names[seat]};
+          st.lobby = {...st.lobby, seats, state: 'playing'};
+        }
         st.state = 'playing';
       }
       if (attached()) CM.session.receive(msg);

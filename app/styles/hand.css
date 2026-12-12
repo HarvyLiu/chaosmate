@@ -53,7 +53,6 @@
 .hand.is-hidden .hand__slot { cursor: default; }
 /* Small cards: the rarity band keeps only its gem (no truncated label). */
 .hand.is-small .cm-card__rank, .hand.is-small .cm-card__no { visibility: hidden; }
-.hand.is-idle .hand__slot { cursor: default; }
 
 /* ---------- Visual ---------- */
 .hand__lift {
@@ -159,22 +158,8 @@
 }
 .hand__slot:focus-visible .hand__lift { --ty: var(--ty-hover, 0px); --rot: 0deg; --s: var(--hand-s-hover, 1.2); --push: var(--dx-hover, 0px); }
 
-/* "+N" in the compact ladder: opens the spread with every card. */
-.hand__more {
-  position: absolute;
-  z-index: 30;
-  min-width: 44px; min-height: 32px;
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--gold);
-  color: var(--ink-0);
-  box-shadow: 0 3px 0 var(--gold-dark), 0 6px 14px rgba(0, 0, 0, .4);
-  font: 800 .95rem/1 var(--font-ui);
-  pointer-events: auto;
-}
-.hand__more[hidden] { display: none; }
-.hand.is-spread .hand__more, .hand.is-hidden .hand__more { display: none; }
+/* The spread reuses the hand's slots in a scrollable grid. */
+
 
 /* ---------- Compact spread (touch, landscape phones) ---------- */
 .hand__scrim { display: none; }
@@ -188,7 +173,22 @@
   cursor: pointer;
   animation: hand-fade var(--dur-hover) var(--ease-enter) both;
 }
-.hand.is-spread .hand__fan { position: fixed; inset: 0; z-index: 40; }
+.hand__close { display: none; }
+.hand.is-spread .hand__spread {
+  position: fixed; z-index: 40;
+  inset: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+}
+.hand.is-spread .hand__fan {
+  position: static; max-height: 100%; min-height: 0; max-width: 100%;
+  display: grid; grid-template-columns: repeat(var(--hand-columns, 2), var(--card-w)); gap: 10px;
+  padding: 8px; overflow: auto; pointer-events: auto; overscroll-behavior: contain;
+}
+.hand.is-spread .hand__slot { position: relative; }
+.hand.is-spread .hand__close { display: inline-flex; flex: none; pointer-events: auto; }
+.is-compact .hand { --hand-columns: 4; }
+@media (orientation: landscape) and (max-width: 679px) { .is-compact .hand { --hand-columns: 3; } }
+@media (orientation: landscape) and (max-width: 519px) { .is-compact .hand { --hand-columns: 2; } }
 /* Spread cards are ~125-150 px: a shorter art band leaves room for 12 px rule text, never cut. */
 .hand.is-spread .hand__face .cm-card__art { aspect-ratio: 160 / 56; }
 .hand.is-spread .hand__face .cm-card__rule { font-size: 12px; line-height: 1.2; }
@@ -218,16 +218,15 @@
 
 /* ---------- Inspect dialog (CM.inspect) ----------
    The body is the "How it plays" panel (CM.cardHelp.panel, card-help.css): the card on the left, then name, rank and
-   kind, the rule (16 px), any extra line, the mini board, Why it matters and Fine print. Under 720 px the big card gives
-   way to a compact head. The body scrolls; the buttons stay at the bottom. The dialog title is visually hidden. */
+   kind, the rule (16 px), any extra line, the mini board, Why it matters and Fine print. The body scrolls while
+   the buttons stay at the bottom. The dialog title is visually hidden. */
 .cm-dialog.cm-inspect { width: min(880px, calc(100vw - 24px)); padding: var(--space-5); overflow: hidden; }
 .cm-dialog.cm-inspect[open] { display: flex; flex-direction: column; }
 .cm-inspect .cm-dialog__title {
   position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
-.cm-inspect .cm-dialog__body { display: block; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 2px var(--space-5);
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+.cm-inspect .cm-dialog__body { display: block; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 2px var(--space-4); user-select: text; }
 .cm-inspect .cm-dialog__actions { flex: none; flex-direction: row; justify-content: flex-end; margin-top: var(--space-4); }
 .inspect__name { font: var(--display-weight) 1.75rem/1.3 var(--font-display); letter-spacing: var(--display-tracking); color: var(--cream-0); }
 .inspect__rarity {

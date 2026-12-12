@@ -35,9 +35,11 @@ async function fixture(hand) {
     const size = kind === 'compact' ? Math.min(innerHeight - 16, innerWidth - 400) : kind === 'portrait' ? innerWidth : Math.min(innerHeight - 260, 760);
     board.style.cssText = `position:fixed;left:${(innerWidth - size) / 2}px;top:8px;width:${size}px;height:${size}px;background:var(--board-dark)`;
     host.style.cssText = kind === 'compact' ? `position:fixed;right:12px;top:116px;bottom:8px;width:${(innerWidth - size) / 2 - 24}px;z-index:5` : 'position:fixed;left:0;right:0;bottom:0;height:120px;z-index:5';
-    document.getElementById('screen').append(board, host);
+    const control = document.createElement('button');
+    control.dataset.handOpen = '';
+    document.getElementById('screen').append(board, host, control);
     CM.table = {boardRect: () => board.getBoundingClientRect(), squareRect: () => null, handHost: () => host};
-    window.__hand = CM.hand.mount(host);
+    window.__hand = CM.hand.mount(host, control);
   }
   CM.match.hands.White = hand.slice();
   CM.bus.emit('reveal', {seat: 'White', newest: hand[hand.length - 1]});
@@ -63,7 +65,7 @@ async function layoutChecks(page, label) {
     const slots = [...document.querySelectorAll('.hand__slot:not(.is-tucked)')], b = CM.table.boardRect();
     const faces = slots.map(s => s.querySelector('.hand__face').getBoundingClientRect());
     return {n: slots.length, all: document.querySelectorAll('.hand__slot').length, layout: document.querySelector('.hand').dataset.layout,
-      more: (m => m.hidden ? '' : m.textContent)(document.querySelector('.hand__more')),
+      more: document.querySelector('[data-hand-open]').textContent,
       overflow: document.documentElement.scrollWidth - innerWidth, iw: innerWidth, ih: innerHeight, board: [b.left, b.right, b.width],
       rects: slots.map(s => { const r = s.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; }),
       faces: faces.map(r => [r.left, r.right, r.top, r.bottom]),
@@ -76,7 +78,7 @@ async function layoutChecks(page, label) {
   ok(info.overflow <= 0, `${label}: no horizontal overflow (${info.overflow}px)`);
   ok(info.rects.every(([l, r, t, b]) => l >= 0 && r <= info.iw + 0.5 && t < info.ih && b <= info.ih + 0.5), `${label}: every slot inside the viewport`);
   if (info.layout === 'ladder') {
-    ok(info.n === 4 && info.more === '+3', `${label}: compact ladder shows 4 cards and "+3" (${info.n}, ${info.more})`);
+    ok(info.n === 4 && info.more === 'Hand (7)', `${label}: compact ladder shows 4 cards and a full count (${info.n}, ${info.more})`);
     for (let i = 1; i < info.rects.length; i++) ok(Math.abs(info.rects[i][2] - info.rects[i - 1][3]) < 0.6, `${label}: ladder slots ${i - 1}/${i} tile vertically`);
     ok(info.faces.every(([l, r]) => l >= info.board[1] + 12 && r <= info.iw - 8), `${label}: cards >= 12 px from the board and >= 8 px inside the edge (${JSON.stringify(info.faces.map(f => [Math.round(f[0]), Math.round(f[1])]))}, board right ${info.board[1]})`);
     ok(info.names.every(([t, b, f], i) => f >= 11 && (i === info.names.length - 1 || b <= info.faces[i + 1][2] + 1)), `${label}: every name row readable (>= 11 px, not covered) ${JSON.stringify(info.names)}`);
@@ -320,39 +322,51 @@ async function sizedRun(width, height, label, options) {
       await page.screenshot(path.join(shots, `hand-${label}-hover.png`));
       if (label === '1366') await duelPrivacy(page, label);
     } else {
-      const r = rects[1], [x, y] = point(r, ladder);
-      await page.tap(x, y);
-      if (kind === 'compact') {
-        await page.waitFor('document.querySelector(".hand").classList.contains("is-spread")', 2000);
-        await page.wait(400);
-        const sp = await page.eval(() => {
-          const slots = [...document.querySelectorAll('.hand__slot')].map(s => s.getBoundingClientRect());
-          const rules = [...document.querySelectorAll('.hand__slot .cm-card__rule')];
-          return {open: document.getElementById('dialog').open, n: slots.length, w: slots.map(s => Math.round(s.width)),
-            gaps: slots.slice(1).map((s, i) => +(s.left - slots[i].right).toFixed(1)), fit: slots.every(s => s.left >= 0 && s.right <= innerWidth && s.top >= 0 && s.bottom <= innerHeight),
-            cut: rules.filter(r => r.scrollHeight > r.clientHeight + 1).length, rulePx: Math.min(...rules.map(r => parseFloat(getComputedStyle(r).fontSize))),
-            perRow: Math.max(...Object.values(slots.reduce((m, s) => { const k = Math.round(s.top); m[k] = (m[k] || 0) + 1; return m; }, {}))), inert: !!document.querySelector('[data-sq]').closest('[inert]'),
-            focus: document.activeElement && document.activeElement.classList.contains('hand__slot')};
-        });
-        ok(!sp.open && sp.n === 7 && sp.fit, `${label}: first tap spreads all 7 cards inside the screen (${JSON.stringify(sp)})`);
-        ok(sp.w.every(w => w >= 120) && sp.perRow <= 5 && sp.rulePx >= 12 && sp.cut === 0, `${label}: spread cards >= 110 px, 6 px gaps, no rule cut (${JSON.stringify(sp)})`);
-        ok(sp.inert && sp.focus, `${label}: the table is inert and focus is in the spread`);
-        for (let i = 0; i < 8; i++) await page.key('Tab');
-        ok(await page.eval('document.activeElement.classList.contains("hand__slot")'), `${label}: Tab stays inside the spread`);
-        await page.screenshot(path.join(shots, `hand-${label}-spread.png`));
-        const spread = await page.eval(slotRects);
-        await page.tap(xIn(spread[1]), spread[1].t + spread[1].h / 2);
-      }
-      await page.waitFor('document.getElementById("dialog").open && document.getElementById("dialog").classList.contains("cm-inspect")', 2000);
+      const handButton = await page.center('[data-hand-open]');
+      ok(handButton.y < height && await page.eval('document.querySelector("[data-hand-open]").textContent === "Hand (7)"'), `${label}: visible full hand count`);
+      await page.tap(handButton.x, handButton.y);
+      await page.waitFor('document.querySelector(".hand").classList.contains("is-spread")');
+      const sp = await page.eval(() => {
+        const fan = document.querySelector('.hand__fan'), slots = [...fan.querySelectorAll('.hand__slot')];
+        slots.at(-1).focus();
+        const card = slots.at(-1).getBoundingClientRect(), area = fan.getBoundingClientRect();
+        const lastVisible = card.top >= area.top && card.bottom <= area.bottom + 1;
+        slots[0].focus();
+        return {n: slots.length, lastVisible, inert: !!document.querySelector('[data-sq]').closest('[inert]'),
+          focus: document.activeElement === slots[0]};
+      });
+      ok(sp.n === 7 && sp.lastVisible, `${label}: every card is reachable through the scrollable spread (${JSON.stringify(sp)})`);
+      ok(sp.inert && sp.focus, `${label}: the table is inert and focus is in the spread`);
+      for (let i = 0; i < 9; i++) await page.key('Tab');
+      ok(await page.eval('!!document.activeElement.closest(".hand__spread")'), `${label}: Tab stays inside the spread`);
+      await page.eval('document.querySelector(".hand__fan").scrollTop = 0');
+      await page.wait(380); // capture the settled spread after FLIP
+      await page.screenshot(path.join(shots, `hand-${label}-spread.png`));
+      const spread = await page.eval(slotRects);
+      const openCard = () => page.tap(xIn(spread[1]), spread[1].t + spread[1].h / 2);
+      await openCard();
+      await page.waitFor('document.querySelector("#dialog[open].cm-inspect")');
+      ok(await page.eval('CM.match.held === -1'), `${label}: inspecting leaves the hand unarmed`);
+      await page.click('#dialog .btn--quiet');
+      await page.waitFor('!document.querySelector("#dialog[open]")');
+      ok(await page.eval('document.activeElement === document.querySelectorAll(".hand__slot")[1]'), `${label}: Back returns to the same card`);
+      await openCard();
+      await page.waitFor('document.querySelector("#dialog[open].cm-inspect")');
       await page.wait(420);
-      // Cards v2 (docs/design/cards-v2.md 4.2): the How it plays panel. The card is large beside the help on wide
-      // screens and a small head under 720 px; the 16 px rule, the mini board and the buttons are always visible.
-      const fits = await page.eval(() => { const dl = document.getElementById('dialog'), d = dl.getBoundingClientRect(), big = dl.querySelector('.inspect__card .cm-card').getBoundingClientRect(),
-        head = dl.querySelector('.ch__thumb .cm-card').getBoundingClientRect(), a = dl.querySelector('.cm-dialog__actions').getBoundingClientRect();
-        return {d: [d.top, d.bottom, d.left, d.right], c: Math.round(big.width || head.width), small: !big.width, ih: innerHeight, iw: innerWidth, board: !!dl.querySelector('.ch__stage .mb'),
-          rulePx: parseFloat(getComputedStyle(dl.querySelector('.inspect__rule')).fontSize), act: a.bottom <= d.bottom + .5 && a.height > 0, lifted: document.querySelectorAll('.hand__slot.is-hover').length}; });
+      const fits = await page.eval(() => {
+        const dl = document.getElementById('dialog'), d = dl.getBoundingClientRect();
+        const big = dl.querySelector('.inspect__card .cm-card').getBoundingClientRect();
+        const rule = dl.querySelector('.inspect__rule'), a = dl.querySelector('.cm-dialog__actions').getBoundingClientRect();
+        const aligned = innerWidth > innerHeight ? rule.getBoundingClientRect().left > big.right : rule.getBoundingClientRect().top > big.bottom;
+        const printedName = parseFloat(getComputedStyle(dl.querySelector('.inspect__card .cm-card__name')).fontSize);
+        const body = dl.querySelector('.cm-dialog__body').getBoundingClientRect();
+        return {d: [d.top, d.bottom, d.left, d.right], c: Math.round(big.width), aligned, printedName, cardFits: big.bottom <= body.bottom + 1,
+          ih: innerHeight, iw: innerWidth,
+          board: !!dl.querySelector('.ch__stage .mb'), rulePx: parseFloat(getComputedStyle(rule).fontSize),
+          act: a.bottom <= d.bottom + .5 && a.height > 0, lifted: document.querySelectorAll('.hand__slot.is-hover').length};
+      });
       ok(fits.d[0] >= 0 && fits.d[1] <= fits.ih && fits.d[2] >= 0 && fits.d[3] <= fits.iw && fits.board && fits.rulePx >= 16 && fits.act &&
-        (fits.iw < 720 ? fits.small && fits.c >= 56 : !fits.small && fits.c >= 150), `${label}: inspect fits with its card, 16 px rule, board and buttons (${JSON.stringify(fits)})`);
+        fits.aligned && fits.c >= 150 && fits.printedName >= 14 && fits.cardFits, `${label}: enlarged card, 16 px rule, example, and actions fit (${JSON.stringify(fits)})`);
       ok(fits.lifted === 0, `${label}: no card stays lifted under inspect`);
       if (kind === 'compact') {
         const side = await page.eval(() => { const d = document.getElementById('dialog'), c = d.querySelector('.inspect__card .cm-card').getBoundingClientRect(), n = d.querySelector('.inspect__name').getBoundingClientRect(),
@@ -368,17 +382,37 @@ async function sizedRun(width, height, label, options) {
       await page.waitFor('!document.getElementById("dialog").open', 2000);
       ok(await page.eval('CM.match.held === 1 && document.querySelectorAll(".hand__slot")[1].classList.contains("is-armed")'), `${label}: Select arms the card`);
       ok(await page.eval('!document.querySelector(".hand").classList.contains("is-spread") && !document.querySelector("[inert]")'), `${label}: spread collapsed, table live again`);
-      if (kind === 'compact') {
-        await page.tap(...point(rects[0], true));
-        await page.waitFor('document.querySelector(".hand").classList.contains("is-spread")', 2000);
-        await page.tap(width / 2, 20);
-        await page.waitFor('!document.querySelector(".hand").classList.contains("is-spread")', 2000);
-        ok(true, `${label}: tap outside collapses the spread`);
-        await page.tap(...point(rects[0], true));
-        await page.waitFor('document.querySelector(".hand").classList.contains("is-spread")', 2000);
-        await page.eval('CM.session.resign()');
-        ok(await page.eval('!document.querySelector(".hand").classList.contains("is-spread") && !document.querySelector("[inert]:not(#dialog *)")'), `${label}: game over closes the spread`);
-      }
+      await page.tap(handButton.x, handButton.y);
+      await page.waitFor('document.querySelector(".hand").classList.contains("is-spread")');
+      await page.tap(2, 20);
+      await page.waitFor('!document.querySelector(".hand").classList.contains("is-spread")');
+      ok(true, `${label}: tap outside collapses the spread`);
+      await page.eval(() => {
+        CM.match.hands.White = Object.keys(cards).filter(id => id !== 'duel').slice(0, 24).concat('duel');
+        CM.bus.emit('reveal', {seat: 'White', newest: null});
+      });
+      ok(await page.eval('document.querySelector("[data-hand-open]").textContent === "Hand (25)"'), `${label}: a full 25-card hand shows its actual count`);
+      await page.tap(handButton.x, handButton.y);
+      await page.waitFor('document.querySelector(".hand").classList.contains("is-spread")');
+      await page.wait(380);
+      await page.eval('document.querySelector(".hand__slot:last-child").scrollIntoView({block:"nearest"})');
+      const fanScroll = await page.eval('document.querySelector(".hand__fan").scrollTop');
+      await page.click('.hand__slot:last-child');
+      await page.waitFor('document.querySelector("#dialog[open].cm-inspect")');
+      const readable = await page.eval(() => {
+        const body = document.querySelector('#dialog .cm-dialog__body');
+        const actions = document.querySelector('#dialog .cm-dialog__actions');
+        body.scrollTop = body.scrollHeight;
+        return body.scrollTop > 0 && actions.getBoundingClientRect().bottom <= innerHeight &&
+          document.querySelector('#dialog-title').textContent === 'Trial by Combat';
+      });
+      ok(readable && fanScroll > 0, `${label}: long rules scroll and both actions stay visible`);
+      await page.click('#dialog .btn--quiet');
+      await page.waitFor('!document.querySelector("#dialog[open]")');
+      ok(await page.eval(y => document.querySelector('.hand__fan').scrollTop === y && document.activeElement === document.querySelector('.hand__slot:last-child'), fanScroll),
+        `${label}: Back preserves scroll and focus in a full hand`);
+      await page.eval('CM.session.resign()');
+      ok(await page.eval('!document.querySelector(".hand").classList.contains("is-spread") && !document.querySelector("[inert]:not(#dialog *)")'), `${label}: game over closes the spread`);
     }
     ok(problems(page).length === 0, `${label} page errors: ` + problems(page).join('\n'));
   });

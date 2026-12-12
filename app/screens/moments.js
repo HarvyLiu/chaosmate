@@ -337,7 +337,7 @@
     band.style.top = y + '%'; band.style.width = w + '%'; // i18n-ok: CSS percentages
     const kicker = cards[replaced] ? h('p', 'mo-banner__kicker mo-banner__replaces', CM.t('moments.banner.replaces', {replacedCard: replaced}))
       : h('p', 'mo-banner__kicker', CM.t(opening ? 'moments.banner.opening' : 'moments.banner.changes'));
-    band.append(kicker, h('p', 'mo-banner__name', CM.cardName(id)), h('p', 'mo-banner__rule', CM.cardText(id)));
+    band.append(kicker, h('p', 'mo-banner__name', CM.cardName(id)), h('p', 'mo-banner__rule', id === 'duel' ? CM.rulePreview(id, true) : CM.cardText(id)));
     el.append(band);
     const b = banner = {el, sweeping: !still, anim: null, stop: null};
     const onKey = e => { if (e.key === 'Escape' && banner === b) { e.preventDefault(); endBanner(); } }; // i18n-ok: key name
@@ -921,7 +921,7 @@
     const words = form => !how ? '' : HOWS.includes(how) ? CM.t(`result.${form}.${how}`) // i18n-ok: string-table key built from the result form
       : cards[how] ? CM.cardName(how) : CM.t(`result.${form}.other`, {how}); // i18n-ok: string-table key built from the result form
     const out = {detail: words('how'), lead: words('lead'), army: p.army, winner: p.winner, draw: p.draw, how};
-    out.headline = p.winner ? CM.t('result.wins', {winnerSeat: p.winner}) : p.draw ? CM.t('result.draw') : p.raw ? CM.t('result.over') : '';
+    out.headline = p.winner ? (CM.match.names[p.winner] ? CM.t('result.player.wins', {player: CM.playerName(p.winner)}) : CM.t('result.wins', {winnerSeat: p.winner})) : p.draw ? CM.t('result.draw') : p.raw ? CM.t('result.over') : '';
     return out;
   }
   function showOver(d, g) {
@@ -939,7 +939,14 @@
     const scores = h('div', 'mo-over__scores');
     for (const seat of ['White', 'Black']) {
       const tile = h('div', 'mo-score' + (seat === winner ? ' is-winner' : ''));
-      tile.append(h('span', 'mo-score__seat', CM.seatName(seat)), h('span', 'mo-score__pts tabular', String(M.scores[seat] || 0)), h('span', 'mo-score__unit', CM.t('moments.over.points')));
+      const label = h('bdi', 'mo-score__seat', CM.playerName(seat));
+      if (M.seat) {
+        const mark = h('span', 'mo-score__mark');
+        mark.innerHTML = chessman(seat === 'White' ? 'K' : 'k');
+        mark.setAttribute('aria-label', CM.seatName(seat));
+        tile.append(mark);
+      }
+      tile.append(label, h('span', 'mo-score__pts tabular', String(M.scores[seat] || 0)), h('span', 'mo-score__unit', CM.t('moments.over.points')));
       scores.append(tile);
     }
     body.append(scores);

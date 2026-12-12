@@ -205,7 +205,7 @@
       [['capture', 'help.label.oneamove', 'help.potion.fine.1.text'],
         ['time', 'help.label.fiveturns', 'help.potion.fine.2.text'],
         ['check', 'help.label.check', 'help.potion.fine.3.text']],
-      {crop: 'c1:g8', board: 'Kg1 Qc3 ke8 nd5', steps: [
+      {crop: 'c1:g8', board: 'Kg1 Qc3 ke8 pc4 nd5', steps: [
         {say: 'help.potion.say.1'}, {play: true}, {pick: 'c3'}, {move: 'c3-c4', place: 'd5'},
         {say: 'help.potion.say.2'}, {reply: 'e8-f8'}, {say: 'help.potion.say.3'},
         {reply: 'c4-c8'}, {say: 'help.potion.say.4'}]}),
@@ -740,6 +740,7 @@
 
   // ---------- the panel ----------
   const PLAY = '<path d="M4 2l10 6-10 6z"/>', PAUSE = '<path d="M4 2h3v12H4zM9 2h3v12H9z"/>';
+  const TIPS = {changeling: ['cast'], potion: ['cast', 'counter'], plague: ['cast', 'counter'], dragon: ['cast', 'counter']};
   function panel(id, opts = {}) {
     const d = data[id], rank = cards[id][0], name = CM.cardName(id), rule = CM.cardText(id), reduced = opts.reduced != null ? opts.reduced : !!(CM.motion && CM.motion.reduced());
     const el = document.createElement('div');
@@ -748,9 +749,12 @@
       (d ? `<span class="ch__kind">${KICON[d.kind]}${esc(CM.t('kind.' + d.kind))}</span>` : '');
     el.innerHTML = `<div class="inspect__card ch__card">${CM.card(id, {variant: 'full'})}</div>` +
       `<div class="inspect__info ch__body">` +
-      `<div class="ch__head"><span class="ch__thumb">${CM.card(id, {variant: 'mini'})}</span><div class="ch__titles"><p class="inspect__name">${esc(name)}</p><p class="ch__meta">${meta}</p></div></div>` +
+      `<div class="ch__titles"><p class="inspect__name">${esc(name)}</p><p class="ch__meta">${meta}</p></div>` +
       `<p class="inspect__rule">${esc(rule)}</p>` +
       (opts.extra ? `<p class="inspect__extra">${esc(opts.extra)}</p>` : '') +
+      (['duel', 'potion'].includes(id) ? `<p class="inspect__extra">${esc(CM.rulePreview(id))}</p>` : '') +
+      (TIPS[id] ? `<section class="ch__sec"><h3 class="ch__h">${esc(CM.t('help.tips'))}</h3><ul class="ch__tips">` +
+        TIPS[id].map(k => `<li>${esc(CM.t('help.' + id + '.tip.' + k))}</li>`).join('') + '</ul></section>' : '') +
       (d ? `<section class="ch__stage" aria-label="${esc(CM.t('help.stage'))}"><div class="ch__board" data-board></div>` +
         (reduced ? '' : `<p class="ch__say" data-say aria-hidden="true">\u00a0</p><div class="ch__ctrl"><button type="button" class="ch__btn" data-replay aria-label="${esc(CM.t('help.replay'))}">` +
           '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3V0L4 4l4 4V5a4 4 0 1 1-4 4H2a6 6 0 1 0 6-6Z"/></svg></button>' +

@@ -11,7 +11,7 @@ import {json, mulberry32, startedRoom, moveList, promoting, controller, TOKENS, 
 const isCard = x => typeof x === 'string' && Object.hasOwn(cards, x);
 // Paths ('#' = any index) where a card id may legitimately appear for seat X.
 const PUBLIC_PATHS = new Set(['view.world', 'view.s.mode', 'view.s.laws.#', 'view.s.lastMove.law.replaces', 'view.lastMove.card', 'view.lastMove.world',
-  'view.fight.card', 'view.phase', 'events.#.name', 'events.#.detail.card',
+  'view.fight.card', 'view.phase', 'view.history.#.card', 'events.#.name', 'events.#.detail.card',
   'events.#.detail.id', 'view.used.White.#', 'view.used.Black.#', 'view.lastMove.effects.#.id',
   // docs/design/chaos-activation.md: woken worlds, world die results and a replaced world are public
   'view.s.woken.#', 'view.lastMove.roll.woke', 'events.#.detail.roll.woke', 'view.lastMove.replaced', 'events.#.detail.replaced']); // world ids; draw ids are checked per event below;
@@ -91,7 +91,7 @@ test('view: fields, own hand, counts, sealed fight without choices, clocks as of
   room.m.phase = 'duel';
   const v = view(room, 'Black', T0 + 1260);
   assert.deepStrictEqual(Object.keys(v).sort(), ['clock', 'clocks', 'deckCount', 'deckSize', 'fight', 'format', 'fresh', 'hand', 'handCount',
-    'lastMove', 'moveSec', 'phase', 'preset', 'result', 'running', 's', 'scores', 'used', 'world'].sort());
+    'lastMove', 'moveSec', 'names', 'phase', 'preset', 'result', 'running', 's', 'scores', 'used', 'world'].sort());
   assert.deepStrictEqual(v.hand, ['swap']);
   assert.deepStrictEqual(v.used, {White: [], Black: []}, 'used piles are public');
   assert.deepStrictEqual(v.handCount, {White: 2, Black: 1});
@@ -101,7 +101,7 @@ test('view: fields, own hand, counts, sealed fight without choices, clocks as of
   assert.deepStrictEqual(v.clocks, {White: 600000 - 1000, Black: 600000});
   assert.equal(clockLeft(room.m, 'White', T0 + 100), 600000);
   assert.equal(startsIn(room.m, T0 + 100), 160);
-  assert.deepStrictEqual(lobby(room).seats.White, {taken: true, connected: true, ready: false, graceUntil: null});
+  assert.deepStrictEqual(lobby(room).seats.White, {taken: true, connected: true, ready: false, graceUntil: null, nickname: ''});
 });
 
 test('every message of seeded games is redacted for its seat', () => {

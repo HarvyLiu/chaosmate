@@ -38,7 +38,7 @@
   min-height: 0;
 }
 .tbl__left { grid-area: left; justify-self: end; }
-.tbl__right { grid-area: right; justify-self: start; justify-content: center; }
+.tbl__right { grid-area: right; justify-self: start; justify-content: safe center; overflow: auto; }
 .tbl__menu-row { display: flex; align-items: center; gap: var(--space-3); height: var(--bar-h); flex: none; }
 .tbl__format {
   display: inline-flex; align-items: center; min-height: 30px; padding: 0 var(--space-3);
@@ -88,18 +88,18 @@
 
 /* Moves: sized to its content (at most six rows). */
 .tbl__moves {
-  flex: 0 1 auto; min-height: 0; overflow: hidden;
+  flex: 0 0 auto; max-height: 54%; overflow: auto;
   padding: var(--space-3) var(--space-2) var(--space-2);
   border-radius: var(--radius-panel);
   background: rgba(11, 32, 25, .55);
   box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .09);
 }
 .tbl__moves .tbl__label { padding-left: var(--space-3); }
-.tbl__mlist { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: 32px; gap: 2px; align-content: start; max-height: calc(6 * 32px + 5 * 2px); }
+.tbl__mlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; align-content: start; }
 .tbl__mlist[data-empty]::before { content: attr(data-empty); padding-left: var(--space-3); color: var(--cream-2); font-size: .9rem; line-height: 32px; }
 .mv {
-  display: grid; grid-template-columns: 2.6em 10px 1fr auto; align-items: center; gap: var(--space-2);
-  padding: 0 var(--space-3);
+  display: grid; grid-template-columns: 1.8em 10px minmax(0, 1fr) auto; align-items: center; gap: 3px 8px;
+  min-height: 32px; padding: 4px var(--space-3);
   border-radius: 8px; color: var(--cream-1); font-size: .95rem; font-variant-numeric: tabular-nums;
 }
 .mv[hidden] { display: none; }
@@ -108,8 +108,66 @@
 .mv__dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cream-0); box-shadow: inset 0 0 0 1.5px var(--felt-0); }
 .mv[data-army="Black"] .mv__dot { background: #283a39; box-shadow: inset 0 0 0 1.5px var(--cream-2); }
 .mv__t { font-weight: 650; }
-.mv__card { width: 9px; height: 9px; transform: rotate(45deg); background: var(--gold); box-shadow: 0 0 0 1.5px var(--felt-0); opacity: 0; }
-.mv.has-card .mv__card { opacity: 1; }
+.mv__by { max-width: 10ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; color: var(--cream-2); }
+.mv__outcome, .mv .detail-card { grid-column: 3 / -1; }
+.mv__outcome { font-size: .82rem; color: var(--cream-2); }
+.details__moves .mv__by { max-width: none; }
+.details__moves .mv { grid-template-columns: 2em 10px minmax(4.5em, 1fr) minmax(0, 1fr); }
+.details__moves .mv__by { overflow-wrap: anywhere; white-space: normal; }
+.detail-heading, .detail-card, .tbl__rule-details, .effect__scorch {
+  font: inherit; color: inherit; border: 0; background: transparent; cursor: pointer; text-align: start; padding: 0;
+}
+.detail-heading, .detail-card, .tbl__rule-details { text-decoration: underline; text-underline-offset: .18em; }
+.detail-heading:focus-visible, .detail-card:focus-visible, .effect__scorch:focus-visible,
+.tbl__played-slot:focus-visible, .tbl__rule-details:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.detail-card { min-height: 28px; width: fit-content; max-width: 100%; overflow-wrap: anywhere; color: var(--gold); }
+.tbl__rule-details { font-size: .83rem; color: var(--ink-0); }
+.tbl__rule-details[hidden] { display: none; }
+.tbl__played-label { font-size: .9rem; text-align: center; max-width: 100%; overflow-wrap: anywhere; padding-block: 4px; }
+.tbl__played-slot { border: none; background: transparent; cursor: pointer; }
+
+.tbl__effects {
+  flex: 0 1 auto; min-height: 0; overflow: auto;
+  padding: var(--space-3) var(--space-2);
+  border-radius: var(--radius-panel);
+  background: rgba(11, 32, 25, .55);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .09);
+}
+.tbl__effects .tbl__label { padding-inline: var(--space-2); }
+.tbl__effects .detail-heading { text-transform: inherit; }
+.effects__list, .details__moves { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
+:is(.effects__list, .details__moves)[data-empty]::before { content: attr(data-empty); color: var(--cream-2); padding: 6px 8px; }
+.effect { display: grid; gap: 4px; min-width: 0; padding: 8px; border-radius: 8px; background: rgba(255, 250, 240, .05); }
+.effect__title, .effect__rule { line-height: 1.35; overflow-wrap: anywhere; }
+.effect__rule { color: var(--cream-1); font-size: .9rem; }
+.effect__scorch { color: var(--gold); text-decoration: underline dotted; text-underline-offset: .18em; }
+.effect__tip {
+  position: fixed; inset: auto; margin: 0; max-width: min(300px, calc(100vw - 16px));
+  padding: 10px 12px; border: 1px solid var(--gold); border-radius: 10px;
+  background: var(--felt-0); color: var(--cream-0); box-shadow: var(--elevation);
+  font: 400 1rem/1.4 var(--font-ui);
+}
+.details-dialog[open] { display: flex; flex-direction: column; }
+.details-dialog .cm-dialog__body { display: block; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.details-dialog .cm-dialog__actions { flex: none; margin-top: var(--space-3); }
+.details__played { padding: 8px; margin-bottom: 8px; border-radius: 8px; background: var(--felt-1); overflow-wrap: anywhere; }
+.details__played[hidden] { display: none; }
+.tbl__controls, .tbl__menu-row .tbl-control { display: none; }
+.is-compact .tbl__controls, .is-portrait .tbl__controls { display: flex; align-items: center; justify-content: center; gap: 6px; z-index: 7; }
+.is-compact .tbl__controls { grid-area: hand; align-self: start; }
+.is-compact .tbl__controls .tbl-control--portrait { display: none; }
+.is-compact .tbl__menu-row .tbl-control--landscape { display: inline-flex; }
+.is-compact .tbl__menu-row { gap: 4px; flex-wrap: wrap; }
+.is-compact .tbl__format { display: none; }
+.is-compact .tbl-control, .is-portrait .tbl-control { min-height: 40px; padding: 0 8px; font-size: .84rem; white-space: nowrap; }
+.is-compact .tbl__effects, .is-portrait .tbl__effects { display: none; }
+.is-portrait .tbl__controls { grid-area: controls; }
+.is-portrait .tbl__obj.has-rule-preview { flex-wrap: wrap; column-gap: 6px; }
+.is-portrait .tbl__obj.has-rule-preview .tbl__obj-text { flex-basis: 100%; order: 2; -webkit-line-clamp: 3; }
+.is-portrait .tbl__obj.has-rule-preview .tbl__obj-title { flex: 0 1 auto; }
+.is-compact .tbl__obj.has-rule-preview .tbl__obj-text { -webkit-line-clamp: 5; }
+.sq__duel { position: absolute; z-index: 1; top: 9%; right: 9%; width: 20%; aspect-ratio: 1; border: 2px dashed var(--chaos-dark); background: var(--cream-0); border-radius: 50%; pointer-events: none; }
+.sq__duel[hidden] { display: none; }
 
 /* Hand / deck stacks inside the bars. */
 .bar__stack { flex: none; display: flex; align-items: center; gap: var(--space-2); }
@@ -300,6 +358,7 @@
 
 /* ---------- Hand slot ---------- */
 .tbl__hand { grid-area: hand; position: relative; z-index: 6; min-width: 0; min-height: 0; }
+.tbl__hand:has(.hand.is-spread) { z-index: 9; }
 
 /* ---------- Compact landscape (phones) ----------
    Left: menu, opponent bar, objective in the gap, own bar. Right: the hand slot, >= 12 px from
@@ -338,14 +397,15 @@
   --gap: 8px;
   --bar-h: 52px;
   --bar-gap: 6px;
-  --board: min(calc(100vw - 16px), calc(100dvh - 72px - 2 * var(--bar-row) - 140px), 640px);
+  --board: min(calc(100vw - 16px), max(168px, calc(100dvh - 102px - 2 * var(--bar-row) - 95px)), 640px);
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto var(--bar-row) var(--board) var(--bar-row) minmax(0, 1fr);
+  grid-template-rows: auto var(--bar-row) var(--board) var(--bar-row) 40px minmax(0, 1fr);
   grid-template-areas:
     "menu   obj"
     "top    top"
     "board  board"
     "bottom bottom"
+    "controls controls"
     "hand   hand";
   column-gap: var(--space-2);
   row-gap: 0;
@@ -369,8 +429,11 @@
 .is-portrait .bar__count-word { display: none; }
 .is-portrait .bar__clock { min-width: 96px; height: 40px; font-size: 1.45rem; }
 .is-portrait .tbl__hand { margin-top: var(--space-2); }
-/* The rotate hint sits in the free band between your bar and the hand, clear of both. */
-html.is-portrait[data-screen="table"] #toast { bottom: 136px; }
+.is-portrait .hand { min-height: 0; }
+/* Match notices can appear over a full table without taking its input. */
+html[data-screen="table"] #toast.is-shown { pointer-events: none; }
+html[data-screen="table"]:has(.hand.is-spread) #toast { opacity: 0; }
+html.is-portrait[data-screen="table"] #toast { bottom: max(12px, env(safe-area-inset-bottom)); }
 /* ---------- Reduced motion: no slides, lifts or pulses ---------- */
 @media (prefers-reduced-motion: reduce) {
   .pc__g, .pc.is-hover .pc__g, .pc.is-drag .pc__g { transform: none !important; }

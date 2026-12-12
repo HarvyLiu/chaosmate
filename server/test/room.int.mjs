@@ -223,7 +223,7 @@ async function move(mover, other, v, from, to, card = null) {
 
 // Card ids may appear only in these fields of a message to a seat (draw ids only for its own draws).
 const ALLOWED = [/^view\.hand\.\d+$/, /^events\.\d+\.name$/, /^view\.phase$/, /^view\.world$/, /^view\.s\.mode$/, /^view\.s\.laws\.\d+$/, /^view\.s\.lastMove\.law\.replaces$/,
-  /^view\.lastMove\.(card|world)$/, /^events\.\d+\.detail\.(card|id)$/, /^view\.used\.(White|Black)\.\d+$/];
+  /^view\.lastMove\.(card|world)$/, /^view\.history\.\d+\.card$/, /^events\.\d+\.detail\.(card|id)$/, /^view\.used\.(White|Black)\.\d+$/];
 function audit(msg, seat) {
   const walk = (x, path) => {
     if (typeof x === 'string' && Object.hasOwn(cards, x)) assert.ok(ALLOWED.some(re => re.test(path)), `card id ${x} at ${path}`);

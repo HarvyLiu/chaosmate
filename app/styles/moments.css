@@ -422,7 +422,8 @@
 .mo-over__scores { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); width: 100%; margin-top: var(--space-2); }
 .mo-score { display: grid; justify-items: center; padding: var(--space-3); border-radius: var(--radius-panel); background: var(--felt-1); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .1); }
 .mo-score.is-winner { box-shadow: inset 0 0 0 2px var(--gold); }
-.mo-score__seat { font-size: .8rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--cream-2); }
+.mo-score__seat { font-size: .9rem; font-weight: 700; color: var(--cream-2); overflow-wrap: anywhere; }
+.mo-score__mark { display: block; width: 24px; height: 24px; margin-inline: auto; }
 .mo-score__pts { font-size: 2rem; line-height: 1.1; color: var(--cream-0); }
 .mo-score.is-winner .mo-score__pts { color: var(--gold); }
 .mo-score__unit { font-size: .8rem; color: var(--cream-2); }
@@ -435,7 +436,7 @@
   .mo-score__pts { font-size: 1.5rem; }
   .mo-over-dialog .cm-dialog__actions { margin-top: var(--space-4); }
   .cm-dialog.mo-menu-dialog { width: min(520px, calc(100vw - 32px)); padding: var(--space-4) var(--space-6); }
-  .mo-menu { grid-template-columns: 1fr 1fr; gap: var(--space-2) var(--space-3); }
+  .mo-menu-dialog .mo-menu { grid-template-columns: 1fr 1fr; gap: var(--space-2) var(--space-3); }
   .mo-menu__note, .mo-menu > .btn--primary { grid-column: 1 / -1; }
   /* Sound and Language share a line here so the menu fits a phone in landscape (label above its group). */
   .mo-menu > .mo-menu__sound { grid-column: auto; gap: var(--space-1); align-content: start; }

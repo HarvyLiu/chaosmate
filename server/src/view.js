@@ -4,12 +4,13 @@
 // Exports
 //   clockLeft(m, seat, now)  ms left for `seat` as of `now` (the running seat is charged up to now)
 //   startsIn(m, now)         ms until the running clock starts counting (settle allowance), 0..480
-//   view(room, seat, now)    redacted view for `seat`, or null when the room has no match yet:
+//   view(room, seat, now, includeHistory)    redacted view for a seat, or null before a match:
 //     {s, hand, handCount, deckCount, used, fresh, clocks, running, scores, result, lastMove, format,
-//      preset, clock, moveSec, deckSize, world, phase, fight}  (clock 'move' = Standard, docs/design/time-control.md;
+//      names, preset, clock, moveSec, deckSize, world, phase, fight}  (clock 'move' = Standard, docs/design/time-control.md;
 //      in Standard `clocks` are per-move budgets: the running seat's time left, the other seat's next budget)
 //     - s: engine state, public except the other seat's snares (s.status, s.lastMove.effects); hand: only `seat`'s ids; the opponent's hand and both deck
 //       orders never appear; used: both seats' spent cards (public, design 3.5); fight: session.js fields without `choices`, plus `sealed`.
+//     - history: included on welcome. Clients append each committed move from live updates.
 //   redact(events, seat)     events for `seat`: move/world/duel/over/start unchanged (copied),
 //                            draw unchanged for its owner and with id: null for the other seat;
 //                            effect (M3 stage 2) unchanged, except a draw effect for the other seat: a drawn
@@ -52,7 +53,12 @@ export function startsIn(m, now) {
   return Math.max(0, m.since - now);
 }
 
-export function view(room, seat, now) {
+// History records contain only committed move notation and the acting participant.
+export function publicMove({from, to, piece, captured, card, outcome, promo, army, seat}, seq) {
+  return {seq, from, to, piece, captured, card, outcome, promo, army, seat};
+}
+
+export function view(room, seat, now, includeHistory = false) {
   const m = room && room.m;
   if (!m) return null;
   let fight = null;
@@ -73,6 +79,8 @@ export function view(room, seat, now) {
     scores: {...m.scores},
     result: m.result,
     lastMove: lastMoveFor(m.lastMove, seat),
+    ...(includeHistory ? {history: copy(m.history || (m.lastMove ? [publicMove(m.lastMove, 1)] : []))} : {}),
+    names: Object.fromEntries(SEATS.map(k => [k, room.seats[k].nickname || ''])),
     format: m.format,
     preset: m.preset,
     clock: m.clock || 'game',
@@ -101,7 +109,7 @@ export function lobby(room) {
   const seats = {};
   for (const seat of SEATS) {
     const r = room.seats[seat];
-    seats[seat] = {taken: !!r.hash, connected: !!r.connected, ready: !!r.ready, graceUntil: r.graceUntil ?? null};
+    seats[seat] = {taken: !!r.hash, connected: !!r.connected, ready: !!r.ready, graceUntil: r.graceUntil ?? null, nickname: r.nickname || ''};
   }
   return {state: room.state, seats, expiresAt: room.expiresAt ?? null, rematch: {...room.rematch}};
 }

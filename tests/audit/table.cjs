@@ -284,6 +284,17 @@ async function cardRun() {
     await page.wait(1000);
     ok(await page.eval('getComputedStyle(document.querySelector(".tbl__played")).visibility === "visible" && !!document.querySelector(".tbl__played .cm-card")'), 'Last played shows the played card');
     await page.screenshot(path.join(shots, 'table-card-1366x768.png'));
+    await page.click('.tbl__moves [data-moves-open]');
+    await page.waitFor('document.querySelector(".details-dialog[open]")');
+    ok(await page.eval('document.querySelector(".details__moves li .detail-card").textContent === "Pocket Watch" && !document.querySelector(".details__moves").hasAttribute("data-empty")'), 'a populated history shows the played card and no empty message');
+    await page.click('.details__moves .detail-card');
+    await page.waitFor('document.querySelector(".cm-inspect[open]")');
+    ok(await page.eval('document.querySelector("#dialog-title").textContent === "Pocket Watch"'), 'played card opens its inspector');
+    await page.click('#dialog .btn--primary');
+    await page.waitFor('document.querySelector(".details-dialog[open]")');
+    ok(await page.eval('document.activeElement === document.querySelector(".details__moves .detail-card")'), 'Back restores the history row');
+    await page.click('#dialog .btn--primary');
+    await page.waitFor('!document.querySelector("#dialog[open]")');
     // Pocket Watch: Standard shows the banked 5 s as a pill for White's next turn (White's clock reads the usual
     // budget meanwhile); Classic adds it to the game clock at once, so no pill.
     const bank = await page.eval(() => ({clock: CM.match.clock, sec: CM.match.moveSec, notes: [...document.querySelectorAll('[data-bank]')].map(b => b.textContent).filter(Boolean),
@@ -515,6 +526,26 @@ async function dragonRun(w, h, mobile) {
       const {data} = await page.send('Page.captureScreenshot', {format: 'png', clip: {x: 0, y: 0, width: w, height: h, scale: .5}});
       require('node:fs').mkdirSync(shots, {recursive: true}); require('node:fs').writeFileSync(shotFile, Buffer.from(data, 'base64'));
     } else await page.screenshot(shotFile);
+    if (mobile) {
+      await page.click('.tbl__controls [data-effects-open]');
+      await page.waitFor('document.querySelector(".details-dialog[open]")');
+      ok(await page.eval('document.querySelectorAll("#dialog .effect").length === 2 && !document.querySelector("#dialog .effects__list").hasAttribute("data-empty")'), 'both dragons appear without an empty-state message');
+      ok(await page.eval('(() => { const text = document.querySelector("#dialog .effects__list").textContent; return /One more hit/.test(text) && /Any piece/.test(text); })()'), 'one and two marks show the corresponding legal counters');
+      for (let i = 0; i < 6 && !await page.eval('document.activeElement.matches(".effect__scorch")'); i++) await page.key('Tab');
+      await page.waitFor('document.querySelector("#dialog .effect__tip:popover-open")');
+      ok(await page.eval('document.querySelector(".effect__tip:popover-open").textContent.includes("rook stays put")'), 'keyboard focus opens the rook fireball tip');
+      await page.key('Escape');
+      ok(await page.eval('!document.querySelector(".effect__tip:popover-open") && !!document.querySelector(".details-dialog[open]")'), 'Escape closes the tip while Effects stays open');
+      await page.eval(() => {
+        CM.match.s.status = [];
+        CM.match.s.b[11] = '';
+        CM.bus.emit('reveal', {seat: 'White', newest: null});
+      });
+      ok(await page.eval('/Two hits/.test(document.querySelector("#dialog .effect__rule").textContent) && document.querySelectorAll("#dialog .effect").length === 1'), 'a live effects sheet updates to zero marks and removes the captured Dragon');
+      await page.eval(() => { CM.match.s.b[52] = ''; CM.bus.emit('reveal', {seat: 'White', newest: null}); });
+      ok(await page.eval('!document.querySelector("#dialog .effect") && document.querySelector("#dialog .effects__list").hasAttribute("data-empty")'), 'removing the last Dragon clears Active effects');
+      await page.click('#dialog .btn--primary');
+    }
     clean(page, tag);
     console.log(`ok ${tag}`);
   });

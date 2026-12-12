@@ -93,7 +93,7 @@
 
 import {cards, formats, enemy, start as newGame, legal, resolveMove, controller, ending, draw, rollWorlds,
   side, makeDecks, duelOpens, duelRound, duelStart, applyEffects, cardReady, picks, randomMove} from './gen/engine.js';
-import {view, redact, lobby as lobbyOf, startsIn, clockLeft} from './view.js';
+import {view, redact, lobby as lobbyOf, startsIn, clockLeft, publicMove} from './view.js';
 
 export const P = 1;
 export const TIMES = Object.freeze({
@@ -138,7 +138,7 @@ const activeSeat = m => controller(m.s, m.s.turn);
 
 // ---- messages ----
 export function welcome(room, seat, now) {
-  return {t: 'welcome', p: P, code: room.code, seat, v: room.v, lobby: lobbyOf(room), view: view(room, seat, now),
+  return {t: 'welcome', p: P, code: room.code, seat, v: room.v, lobby: lobbyOf(room), view: view(room, seat, now, true),
     now, startsIn: startsIn(room.m, now)};
 }
 // `seat` = the recipient's seat, so a client that reloaded during `over` still learns its swapped
@@ -187,24 +187,24 @@ export function nextAlarm(room) {
 }
 
 // ---- lobby ----
-export function createRoom({code, settings, hash, now}) {
+export function createRoom({code, settings, hash, now, nickname = ''}) {
   const room = {
     code, created: now, settings: clone(settings), v: 0, state: 'waiting', expiresAt: now + TIMES.lobby,
     liveAt: null, matches: 0, rematch: {White: false, Black: false}, sockets: {},
-    seats: {White: {...blankSeat(), hash, creator: true}, Black: blankSeat()}, m: null
+    seats: {White: {...blankSeat(), hash, creator: true, nickname}, Black: blankSeat()}, m: null
   };
   return {room, out: []};
 }
 
 const touch = (room, now) => { if (room.state === 'waiting' || room.state === 'ready') room.expiresAt = now + TIMES.lobby; };
 
-export function join(input, {hash, now}) {
+export function join(input, {hash, now, nickname = ''}) {
   if (!input) return {room: input, out: [], error: 'not_found'};
   const pre = due(input, now);
   let room = pre.room;
   const seat = room && room.state === 'waiting' && room.matches === 0 ? SEATS.find(k => !room.seats[k].hash) : null;
   if (!seat || typeof hash !== 'string' || seatOf(room, hash)) return {room, out: pre.out, error: 'not_found'};
-  room.seats[seat] = {...blankSeat(), hash, helloBy: now + TIMES.joinHello};
+  room.seats[seat] = {...blankSeat(), hash, nickname, helloBy: now + TIMES.joinHello};
   room.state = 'ready';
   touch(room, now);
   return {room, out: [...pre.out, ...lobbyOut(room)], seat, settings: clone(room.settings)};
@@ -289,7 +289,7 @@ function startMatch(room, now, random) {
   const opening = openingWorld({...room.settings, preset}, random);
   const m = {
     s: newGame({mode: opening, table: preset === 'Unhinged' ? 'unhinged' : null}), hands: {White: [], Black: []}, decks: {White: [], Black: []},
-    clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, result: '', lastMove: null,
+    clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, result: '', lastMove: null, history: [],
     used: {White: [], Black: []}, fresh: {White: false, Black: false}, fight: null, format, preset, phase: 'play', running: null, since: now,
     clock: std ? 'move' : 'game', moveSec: std ? room.settings.moveSec : null, deckSize: std ? room.settings.deckSize : null
   };
@@ -608,11 +608,14 @@ function commit(room, from, to, promo, card, outcome, now, random, lead = [], ch
   m.fight = null;
   const promoted = outcome !== 'defended' && piece.toLowerCase() === 'p' && (to < 8 || to > 55);
   const world = card && cards[card][0] === 5 ? card : null, replaced = world ? s0.mode || null : null;
+  // A room from before history has only its previous committed move available.
+  const history = m.history || (m.history = m.lastMove ? [publicMove(m.lastMove, 1)] : []);
   m.lastMove = {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
     promo: promoted ? (promo || 'q') : null, army, seat, scorer: gain ? scorer : null,
     world, replaced, dealt, roll, bonusMs: s.lastMove.clockBonusMs, effects, timeout};
-  const events = [...lead, {name: 'move', detail: {from, to, piece, captured: s.lastMove.captured, gain, card,
-    outcome: outcome || null, promo: m.lastMove.promo, army, seat}}, ...effects.map(detail => ({name: 'effect', detail}))];
+  const move = publicMove(m.lastMove, history.length + 1);
+  history.push(move);
+  const events = [...lead, {name: 'move', detail: {...move, gain}}, ...effects.map(detail => ({name: 'effect', detail}))];
   if (world) events.push({name: 'world', detail: {id: world, replaced}});
   if (dealt || roll) events.push({name: 'draw', detail: {seat, id: drawn, roll}});
   if (m.result) {

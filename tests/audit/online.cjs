@@ -74,6 +74,7 @@ const DECKS = {
     Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'anchor', 'escort', 'ferryman', 'mirror']
   }
 };
+const NAMES = {White: '<Jules>', Black: '\u68cb\u53cb'};
 const SEEDS = {
   classic: findSeed(DECKS.classic.White, DECKS.classic.Black, r => r.w[r.w.length - 1] === 'boots'),
   // White's first draw is the Chaos card and the world die shows its number, 1 (docs/design/chaos-activation.md)
@@ -237,15 +238,18 @@ async function createRoom(page, scenario, touch = false) {
   await page.waitFor('!document.querySelector("[data-start]").disabled', 3000);
   await press(page, '[data-start]', touch);
   await page.waitFor('CM.shell.current() === "online"', 5000);
+  if (scenario === 'classic') await page.eval(name => { document.querySelector('[data-nickname="create"]').value = '  ' + name + ' '; }, NAMES.White);
+  await press(page, '[data-create]', touch);
   await page.waitFor('/^[A-HJ-NP-Z]{4,6}$/.test(document.querySelector("[data-share-code]").textContent.trim())', 8000);
   return page.eval('document.querySelector("[data-share-code]").textContent.trim()');
 }
-async function joinRoom(page, code, touch = false) {
+async function joinRoom(page, code, touch = false, nickname = '') {
   await toSetupOnline(page, touch);
   await press(page, '[data-join]', touch);
   await page.waitFor('CM.shell.current() === "online" && !document.querySelector("[data-panel=join]").hidden', 5000);
   await page.eval(() => document.querySelector('[data-code]').focus());
   await page.send('Input.insertText', {text: code});
+  await page.eval(name => { document.querySelector('[data-nickname="join"]').value = name; }, nickname);
   await press(page, '.online [data-join]', touch);
   await page.waitFor('!document.querySelector("[data-panel=lobby]").hidden', 8000);
 }
@@ -259,7 +263,11 @@ async function startMatch(p1, p2, scenario, seed) {
     await waitFrame(p1, f => f.t === 'debug' && f.ok === true);
     passed++; // the debug frame was accepted (TEST_HOOKS, loopback)
   }
-  await joinRoom(p2, code);
+  await joinRoom(p2, code, false, scenario === 'classic' ? NAMES.Black : '');
+  if (scenario === 'classic') {
+    for (const p of [p1, p2]) await p.waitFor(`document.querySelector('[data-players]').textContent.includes(${JSON.stringify(NAMES.Black)})`);
+    ok(await p1.eval(names => [...document.querySelectorAll('[data-players] bdi')].map(n => n.textContent).join() === names.join(), Object.values(NAMES)), 'lobby renders both nicknames as plain text');
+  }
   const d = DECKS[scenario];
   ok(await p2.eval('CM.settings.values().preset') === d.settings.preset, 'the joiner adopts the room settings');
   await setDeck(p2, 'Black', d.Black);
@@ -310,7 +318,7 @@ async function synced(p1, p2, tag) {
 
 // ---- privacy: every received frame, parsed as JSON ----
 // view.used: both seats' spent cards, public since chaos-engine stage 1 (design 3.5).
-const PUBLIC = ['view.s.woken[]', 'view.lastMove.roll.woke', 'events[].detail.roll.woke', 'view.lastMove.replaced', 'events[].detail.replaced', 'view.s.mode', 'view.s.lastMove.card', 'view.lastMove.card', 'view.lastMove.world', 'view.world', 'view.fight.card', 'events[].detail.card',
+const PUBLIC = ['view.s.woken[]', 'view.lastMove.roll.woke', 'events[].detail.roll.woke', 'view.lastMove.replaced', 'events[].detail.replaced', 'view.s.mode', 'view.s.lastMove.card', 'view.lastMove.card', 'view.lastMove.world', 'view.history[].card', 'view.world', 'view.fight.card', 'events[].detail.card',
   'view.used.White[]', 'view.used.Black[]'];
 const NOT_CARD = ['events[].name', 't', 'view.phase'];
 // Public world die fields (docs/design/chaos-activation.md): a woken id is no secret.
@@ -382,9 +390,16 @@ async function openingAndCard(p1, p2, scenario) {
   await play(p1, 'e2', 'e4');
   await p2.waitFor('CM.match.s.b[' + sq('e4') + '] === "P" && CM.session.activeSeat() === "Black"', 8000);
   await p1.waitFor('CM.match.phase === "play" && CM.session.activeSeat() === "Black"', 8000);
+  await p1.waitFor('document.querySelectorAll(".hand__slot").length === 1');
+  await p1.click('.hand__slot');
+  await p1.waitFor('document.querySelector("#dialog[open].cm-inspect")');
+  ok(await p1.eval('document.querySelector("#dialog .btn--primary").disabled && CM.match.held === -1'), 'opponent turn allows inspection and disables Select');
   await play(p2, 'e7', 'e5');
   await p1.waitFor('CM.match.s.b[' + sq('e5') + '] === "p" && CM.session.activeSeat() === "White"', 8000);
   const a = await synced(p1, p2, '1.e4 e5');
+  ok(await p1.eval('document.querySelector("#dialog[open].cm-inspect .btn--primary:not([disabled])")?.textContent === "Select" && CM.match.held === -1'), 'inspection stays open and Select is enabled when the turn arrives');
+  await p1.click('#dialog .btn--quiet');
+  await p1.waitFor('!document.querySelector("#dialog[open]")');
   ok(a.b.split(',')[sq('e4')] === 'P' && a.b.split(',')[sq('e5')] === 'p', '1.e4 e5 on both boards');
   ok(a.hands.White.length === 1 && a.hands.White[0] === 'boots', `seeded draw: White holds Rain Boots (got ${JSON.stringify(a.hands.White)})`);
   const handB = (await state(p2)).hands.Black;
@@ -427,6 +442,9 @@ async function classic() {
 
     // Reload page 2 mid-match (Black to move): Return to room, same position
     const before = await state(p2);
+    const history = await p2.eval('CM.match.history');
+    ok(history.length === 3 && history.at(-1).card === 'boots' && history.at(-1).seat === 'White', 'the card move includes its actual acting seat');
+    ok(await p2.eval('document.querySelector("[data-played-label]").textContent.includes("<Jules>")'), 'the opponent’s recent card names the player');
     await p2.eval('window.__old = 1');
     await p2.send('Page.reload');
     await p2.waitFor('!window.__old && window.CM && CM.shell && CM.shell.current() === "title"', 10000);
@@ -440,6 +458,8 @@ async function classic() {
     const after = await state(p2);
     ok(after.b === before.b && after.turn === before.turn && after.seat === 'Black' && JSON.stringify(after.hands.Black) === JSON.stringify(before.hands.Black), 'the reloaded page returns to the same position, seat and hand');
     ok(await p2.eval('document.querySelector("[data-board]").classList.contains("is-flipped")'), 'Black still sees the flipped board after the reload');
+    ok(JSON.stringify(await p2.eval('CM.match.history')) === JSON.stringify(history), 'reload restores the full public move history');
+    ok(await p2.eval(names => document.querySelector('.bar--bottom [data-name]').textContent === names.Black, NAMES), 'reload keeps the player nickname');
     await play(p2, 'g8', 'f6'); // the reloaded page can still move
     await p1.waitFor('CM.match.s.b[' + sq('f6') + '] === "n" && CM.session.activeSeat() === "White"', 8000);
     await synced(p1, p2, 'after reload');
@@ -458,7 +478,7 @@ async function classic() {
     // The game-over dialog must not expose the other seat's cards either
     const dOver1 = await domLeaks(p1, [...hiddenBlack]), dOver2 = await domLeaks(p2, [...hiddenWhite]);
     ok(dOver1.names.length === 0 && dOver2.names.length === 0, `no opponent card name in the DOM after the match is over (${JSON.stringify([dOver1.names, dOver2.names])})`);
-    ok(await p1.eval('document.querySelector(".mo-over-dialog .cm-dialog__title").textContent.trim()') === 'White wins', 'game-over headline names White');
+    ok(await p1.eval('document.querySelector(".mo-over-dialog .cm-dialog__title").textContent.trim()') === NAMES.White + ' wins', 'game-over headline names the winning player');
 
     // Rematch swaps colours
     for (const p of [p1, p2]) await waitText(p, '.mo-over-dialog', 'Rematch');
@@ -468,6 +488,7 @@ async function classic() {
     await pressText(p2, '.mo-over-dialog', 'Rematch');
     for (const p of [p1, p2]) await p.waitFor('CM.match.phase === "play" && !document.querySelector("dialog[open].mo-over-dialog") && CM.match.s && CM.match.s.b[60] === "K"', 10000);
     ok(await p1.eval('CM.match.seat') === 'Black' && await p2.eval('CM.match.seat') === 'White', 'rematch swaps colours (creator now Black, joiner White)');
+    for (const p of [p1, p2]) ok(await p.eval(names => CM.match.history.length === 0 && CM.match.names.White === names.Black && CM.match.names.Black === names.White, NAMES), 'rematch clears history and swaps the nicknames with their participants');
     await p1.waitFor('document.querySelector("[data-board]").classList.contains("is-flipped")', 3000);
     ok(!(await p2.eval('document.querySelector("[data-board]").classList.contains("is-flipped")')), 'boards re-orient after the swap');
     await play(p2, 'd2', 'd4'); // the new White (page 2) moves first
@@ -505,7 +526,12 @@ async function duel() {
     await p2.waitFor('!!document.querySelector(".mo-banner")', 3000).catch(() => {});
     for (const p of [p1, p2]) await p.waitFor('!document.querySelector(".mo-banner")', 6000);
     await play(p2, 'a7', 'a6');
-    await play(p1, 'e4', 'd5'); // a contested capture: the duel opens
+    await p1.waitFor('CM.match.phase === "play" && CM.session.activeSeat() === CM.match.seat', 8000);
+    await boardFree(p1);
+    await p1.click(`[data-sq="${sq('e4')}"]`);
+    ok(await p1.eval(e4 => CM.match.selected === e4, sq('e4')), 'the attacking pawn is selected');
+    ok(await p1.eval(d5 => document.querySelector(`[data-sq="${d5}"]`).classList.contains('is-duel-target'), sq('d5')), 'the contested capture is marked before committing');
+    await p1.click(`[data-sq="${sq('d5')}"]`);
     await p1.waitFor('!!document.querySelector("dialog[open].mo-duel")', 8000);
     await p2.waitFor('!!document.querySelector("dialog[open].mo-duel")', 8000);
     const vis = (p, v) => p.eval(v => { const e = document.querySelector('dialog[open].mo-duel .mo-view--' + v); return !!e && !e.hidden && e.getClientRects().length > 0; }, v);
@@ -551,6 +577,12 @@ async function duel() {
     const a = await state(p1), b = await state(p2);
     ok(a.b === b.b && a.turn === b.turn && a.phase === b.phase, 'both pages agree on the board after the duel');
     ok(a.turn === 'Black' || a.phase === 'over', 'the duel capture counts as White\'s move');
+    for (const p of [p1, p2]) {
+      const hand = await p.eval(() => ({faces: document.querySelectorAll('.hand__slot .cm-card:not(.cm-card--back)').length,
+        count: CM.match.hands[CM.match.seat].length, history: CM.match.history.filter(row => row.outcome)}));
+      ok(hand.count > 0 && hand.faces === hand.count, `${p.name}: every own hand face is available again after combat`);
+      ok(hand.history.length === 1 && hand.history[0].outcome === 'defended', `${p.name}: defended duel commits exactly one history row`);
+    }
     // The duel frames never carried the sealed picks.
     for (const p of [p1, p2]) {
       const fights = p.net.frames.filter(f => f.view && f.view.fight);

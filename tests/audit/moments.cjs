@@ -18,8 +18,11 @@ function privacyLeaks() {
   let text = '';
   for (const id of ['screen', 'overlay', 'dialog']) {
     const el = document.getElementById(id); if (!el) continue;
-    text += ' ' + el.textContent;
-    for (const n of el.querySelectorAll('[aria-label],[title]')) text += ' ' + (n.getAttribute('aria-label') || '') + ' ' + (n.getAttribute('title') || '');
+    const copy = el.cloneNode(true);
+    // The public board panels can name a world or a previously played copy of a card still in a hand.
+    copy.querySelectorAll('.tbl__moves, .tbl__effects, .tbl__played, [data-obj], [data-laws]').forEach(n => n.remove());
+    text += ' ' + copy.textContent;
+    for (const n of copy.querySelectorAll('[aria-label],[title]')) text += ' ' + (n.getAttribute('aria-label') || '') + ' ' + (n.getAttribute('title') || '');
   }
   if (played) text = text.split(played).join(' ');
   // A woken world card is public too: the world die names it (docs/design/chaos-activation.md).
@@ -247,7 +250,8 @@ async function suite(page, tag, o) {
   await page.wait(800);
   const expo = await page.eval(exposeStop);
   ok(expo.frames > 10 && expo.exposed === 0, 'no visible hand face during duel, the result beat and the curtain: ' + JSON.stringify(expo));
-  ok((await page.eval(privacyLeaks)).length === 0, 'privacy on the curtain after a duel');
+  const leaks = await page.eval(privacyLeaks);
+  ok(leaks.length === 0, 'privacy on the curtain after a duel: ' + leaks.join(', '));
   await reveal(page);
   await page.wait(500);
   const covers = await page.eval('window.__covers.slice(window.__covers.lastIndexOf("duel:true"))');

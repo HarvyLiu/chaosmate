@@ -1,13 +1,13 @@
 // Worker entry (docs/design/online.md sections 2, 3.3, 3.4): routing, Origin, protocol version and
 // Gate checks, then the Room Durable Object. Endpoints:
-//   POST /api/rooms                 {p, settings} -> 201 {code, seat: 'White', token}
-//   POST /api/rooms/:code/join      {p}           -> 200 {code, seat, token, settings}
+//   POST /api/rooms                 {p, settings, nickname?} -> 201 {code, seat: 'White', token}
+//   POST /api/rooms/:code/join      {p, nickname?} -> 200 {code, seat, token, settings}
 //   GET  /api/rooms/:code/ws?p=1    Upgrade       -> 101 (then `hello` within 10 s); subprotocols
 //                                   ['cm1', 'tok.<token>'] offered, 'cm1' answered (protocol.js)
 // HTTP errors are JSON {code, message[, retryAfter]}. On the socket path a wrong `p` and an unknown
 // or closed room are answered by a socket that sends `error` and closes 4001 / 4004, because a
 // browser cannot read the status of a refused upgrade.
-import {P, CLOSE, validSettings, offeredProtocols, protocolHeaders} from './protocol.js';
+import {P, CLOSE, validSettings, parseNickname, offeredProtocols, protocolHeaders} from './protocol.js';
 import {newCode, newToken, hashToken, parseCode} from './codes.js';
 import {gateStub, ipKey} from './gate.js';
 
@@ -21,6 +21,7 @@ const COPY = {
   bad_request: 'That request is not valid.',
   protocol: 'This page is out of date - reload',
   bad_settings: 'Those room settings are not valid.',
+  bad_nickname: 'Use up to 16 characters in a nickname.',
   not_found: 'That room is not open.',
   rate_limited: 'Too many tries - wait a moment.',
   no_code: 'No free room code - try again.',
@@ -104,11 +105,13 @@ async function create(request, env, origin, key) {
   if (body.p !== P) return fail(426, 'protocol', origin);
   const settings = validSettings(body.settings);
   if (!settings) return fail(400, 'bad_settings', origin);
+  const nickname = parseNickname(body.nickname);
+  if (nickname === null) return fail(400, 'bad_nickname', origin);
   const stop = await limited(env, key, 'create', origin);
   if (stop) return stop;
   for (let i = 0; i < CODE_TRIES; i++) {
     const code = newCode(), token = newToken();
-    const r = await roomStub(env, code).claim({code, settings, hash: await hashToken(token)});
+    const r = await roomStub(env, code).claim({code, settings, hash: await hashToken(token), nickname});
     if (r.ok) return json(201, {code, seat: 'White', token}, origin);
   }
   return fail(503, 'no_code', origin);
@@ -121,10 +124,12 @@ async function join(request, env, origin, key, rawCode) {
   if (body.p !== P) return fail(426, 'protocol', origin);
   const parsed = parseCode(rawCode);
   if (!parsed.ok) return json(400, {code: 'bad_code', message: parsed.message}, origin);
+  const nickname = parseNickname(body.nickname);
+  if (nickname === null) return fail(400, 'bad_nickname', origin);
   const stop = await limited(env, key, 'join', origin);
   if (stop) return stop;
   const token = newToken();
-  const r = await roomStub(env, parsed.code).join({hash: await hashToken(token)});
+  const r = await roomStub(env, parsed.code).join({hash: await hashToken(token), nickname});
   if (!r.ok) {
     await gateStub(env).failedJoin();
     return fail(404, 'not_found', origin);

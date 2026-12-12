@@ -11,7 +11,6 @@
 // once under reduced motion.
 // CM.table = {squareRect(sq), boardRect(), handHost()} \u2014 each returns null while unmounted.
 (function () {
-  const LETTER = {p: '', n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K', d: 'D'};
   const FAN_MAX = 8;
   const fine = matchMedia('(hover: hover) and (pointer: fine)');
   let ui = null, rotateHinted = false;
@@ -38,10 +37,16 @@
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
       </button>
       <span class="tbl__format" data-format></span>
+      <button type="button" class="btn btn--quiet tbl-control tbl-control--landscape" data-moves-open data-i18n="table.moves"></button>
+      <button type="button" class="btn btn--quiet tbl-control tbl-control--landscape" data-effects-open></button>
     </div>
     <section class="tbl__moves" data-i18n-aria="table.moves.aria">
-      <h2 class="tbl__label" data-i18n="table.moves"></h2>
+      <h2 class="tbl__label"><button type="button" class="detail-heading" data-moves-open data-i18n="table.moves"></button></h2>
       <ol class="tbl__mlist" data-moves></ol>
+    </section>
+    <section class="tbl__effects" aria-labelledby="active-effects-label">
+      <h2 id="active-effects-label" class="tbl__label"><button type="button" class="detail-heading" data-effects-open></button></h2>
+      <ol class="effects__list" data-effects></ol>
     </section>
   </div>
   <div class="bar bar--top" data-bar="top"></div>
@@ -56,6 +61,7 @@
       <span class="tbl__kicker" data-obj-kicker></span>
       <strong class="tbl__obj-title" data-obj-title></strong>
       <span class="tbl__obj-text" data-obj-text></span>
+      <button type="button" class="tbl__rule-details" data-rule-details data-i18n="table.details" hidden></button>
       <button type="button" class="tbl__laws-pill" data-laws-pill hidden><span class="tbl__laws-gems" data-laws-gems aria-hidden="true"></span><span data-laws-pill-n></span></button>
     </section>
     <section class="tbl__laws" data-laws hidden aria-labelledby="tbl-laws-label">
@@ -65,8 +71,14 @@
     </section>
     <section class="tbl__played" data-i18n-aria="table.played.aria">
       <h2 class="tbl__label" data-i18n="table.played"></h2>
-      <div class="tbl__played-slot" data-played><span class="tbl__played-face" data-played-face></span></div>
+      <p class="tbl__played-label" data-played-label dir="auto"></p>
+      <button type="button" class="tbl__played-slot" data-played disabled><span class="tbl__played-face" data-played-face></span></button>
     </section>
+  </div>
+  <div class="tbl__controls">
+    <button type="button" class="btn btn--quiet tbl-control" data-hand-open disabled></button>
+    <button type="button" class="btn btn--quiet tbl-control tbl-control--portrait" data-moves-open data-i18n="table.moves"></button>
+    <button type="button" class="btn btn--quiet tbl-control tbl-control--portrait" data-effects-open></button>
   </div>
   <div class="tbl__hand" data-hand-slot></div>
   <div class="tbl__ask" data-ask hidden role="group" aria-labelledby="tbl-ask-title">
@@ -101,17 +113,17 @@
       table: q('[data-table]'), board: q('[data-board]'), squaresBox: q('[data-squares]'), piecesBox: q('[data-pieces]'),
       top: q('[data-bar="top"]'), bottom: q('[data-bar="bottom"]'), format: q('[data-format]'),
       obj: q('[data-obj]'), objKicker: q('[data-obj-kicker]'), objTitle: q('[data-obj-title]'), objText: q('[data-obj-text]'),
-      moves: q('[data-moves]'), fan: q('[data-fan]'), pile: q('[data-pile]'), objMark: q('[data-obj-mark]'),
+      fan: q('[data-fan]'), pile: q('[data-pile]'), objMark: q('[data-obj-mark]'),
       oppN: q('[data-opp-n]'), oppWord: q('[data-opp-word]'), deckN: q('[data-deck-n]'), deckWord: q('[data-deck-word]'),
-      handStack: q('[data-stack="hand"]'), deckStack: q('[data-stack="deck"]'), played: q('[data-played]'), playedFace: q('[data-played-face]'),
-      hand: q('[data-hand-slot]'), status: q('[data-status]'), playedBox: q('.tbl__played'),
+      handStack: q('[data-stack="hand"]'), deckStack: q('[data-stack="deck"]'),
+      hand: q('[data-hand-slot]'), status: q('[data-status]'), ruleDetails: q('[data-rule-details]'),
       laws: q('[data-laws]'), lawsN: q('[data-laws-n]'), llist: q('[data-llist]'), lawsEmpty: q('[data-laws-empty]'),
       lawsPill: q('[data-laws-pill]'), lawsGems: q('[data-laws-gems]'), lawsPillN: q('[data-laws-pill-n]'),
       ask: q('[data-ask]'), askBack: q('[data-ask-back]'), askTitle: q('[data-ask-title]'), askText: q('[data-ask-text]')
     };
     const st = {
       squares: [], pieces: new Array(64).fill(null), view: {army: 'White', seat: 'White'},
-      timers: new Set(), offs: [], history: [], full: 0, objKey: '', playedId: null,
+      timers: new Set(), offs: [], objKey: '',
       roving: 56, hover: -1, drag: null, swallow: false, hand: null, bars: {},
       lawKey: null, lawBy: {}, preview: null, ghost: null, snares: []
     };
@@ -129,15 +141,7 @@
     st.bars.bottom.bar.insertBefore(el.deckStack, st.bars.bottom.pts);
     q('[data-stash]').remove();
     el.objMark.innerHTML = chessman('K');
-    // ---------- build: moves (6 persistent rows) ----------
-    const moveRows = [];
-    for (let i = 0; i < 6; i++) {
-      const li = document.createElement('li');
-      li.className = 'mv';
-      li.innerHTML = '<span class="mv__n"></span><span class="mv__dot"></span><span class="mv__t"></span><span class="mv__card" aria-hidden="true"></span>';
-      moveRows.push({li, n: li.children[0], t: li.children[2]});
-      el.moves.append(li);
-    }
+    const details = CM.matchDetails.mount(root, () => st.view.seat);
     // ---------- build: opponent fan and deck pile ----------
     for (let i = 0; i < FAN_MAX; i++) {
       const s = document.createElement('span');
@@ -342,6 +346,16 @@
       const placing = M.phase === 'place' && M.placing ? M.placing : null;
       const sel = placing ? -1 : M.selected, lm = placing ? {from: placing.from, to: placing.to} : M.lastMove;
       const {all, cardOnly} = placing ? {all: [], cardOnly: placing.squares} : CM.session.targets();
+      const card = CM.session.armed();
+      const duel = !placing && myTurn() && (card && cards[card][0] === 5 ? card === 'duel' : s.mode === 'duel');
+      const fightTargets = new Map();
+      const duelState = s.mode === 'duel' ? s : {...s, mode: 'duel'};
+      if (duel) for (const to of all) {
+        if (!contested(duelState, sel, to)) continue;
+        const choices = picks(s, sel, to, undefined, card);
+        const opens = (choices.length ? choices : [undefined]).map(at => duelOpens(s, sel, to, card, at));
+        if (opens.some(Boolean)) fightTargets.set(to, opens.every(Boolean) ? 'table.sq.hint.duel' : 'table.sq.hint.duel.maybe');
+      }
       const kingAt = s.b.indexOf(s.turn === 'White' ? 'K' : 'k');
       const check = kingAt >= 0 && threat(s, kingAt, s.turn);
       const words = badges(), pk = placing ? placing.kind || 'place' : '';
@@ -357,8 +371,14 @@
         t.toggle('is-check', check && i === kingAt);
         t.toggle('is-movable', movable);
         t.toggle('is-target', target);
+        t.toggle('is-duel-target', fightTargets.has(i));
+        let marker = b.querySelector('.sq__duel');
+        if (fightTargets.has(i) && !marker) {
+          marker = document.createElement('span'); marker.className = 'sq__duel'; marker.setAttribute('aria-hidden', 'true'); b.append(marker);
+        }
+        if (marker) marker.hidden = !fightTargets.has(i);
         const who = p ? CM.t('table.sq.piece', {sq: square(i), ownerSeat: side(p), kindPiece: p}) : CM.t('table.sq.empty', {sq: square(i)});
-        const hint = placing && cardOnly.includes(i) ? CM.t(HINT[pk] || HINT.place) : target ? CM.t(cardOnly.includes(i) ? 'table.sq.hint.card' : 'table.sq.hint.legal') : '';
+        const hint = placing && cardOnly.includes(i) ? CM.t(HINT[pk] || HINT.place) : target ? CM.t(fightTargets.get(i) || (cardOnly.includes(i) ? 'table.sq.hint.card' : 'table.sq.hint.legal')) : '';
         const label = [who, i === sel ? CM.t('table.sq.selected') : '', hint, ...(words[i] || [])].filter(Boolean).join(CM.t('table.sep'));
         if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
       });
@@ -368,6 +388,8 @@
       el.table.classList.toggle('is-over', M.phase === 'over');
       el.table.classList.toggle('is-waiting', !!M.seat && M.phase === 'resolving');
       hoverAt(st.hover);
+      objective(false);
+      details.update();
     }
     function hoverAt(i) {
       const prev = st.hover;
@@ -402,7 +424,8 @@
           B.bar.dataset.seat = seat;
           B.disc.innerHTML = chessman(seat === 'White' ? 'K' : 'k');
         }
-        const seatTxt = CM.seatName(seat);
+        const seatTxt = CM.playerName(seat);
+        B.name.dir = 'auto';
         if (B.name.textContent !== seatTxt) B.name.textContent = seatTxt;
         const army = M.s ? CM.session.armyOf(seat) : seat;
         let armyTxt = army && army !== seat ? CM.t(M.s.loanMask ? 'table.army.banners' : 'table.army.treaty', {playArmy: army}) : '';
@@ -434,20 +457,34 @@
       el.deckStack.setAttribute('aria-label', CM.t('table.deck.left', {n: d}));
     }
     const KICKER = {objective: 'table.obj.kicker', world: 'table.obj.world', over: 'result.over'};
+    el.ruleDetails.addEventListener('click', () => CM.inspect(el.ruleDetails.dataset.ruleId));
     function objective(animate) {
-      let mode = 'objective', title = CM.t('table.obj.checkmate'), text = CM.t('table.obj.checkmate.text');
+      let mode = 'objective', title = CM.t('table.obj.checkmate'), text = CM.t('table.obj.checkmate.text'), rule;
       if (M.phase === 'over' && M.result) {
         const r = describe(M.result);
         mode = 'over'; title = r.headline; text = r.lead;
       }
-      else if (M.s && M.s.mode && cards[M.s.mode]) { mode = 'world'; title = CM.cardName(M.s.mode); text = CM.cardText(M.s.mode); }
-      const kicker = CM.t(KICKER[mode]);
+      else {
+        const card = CM.session.armed();
+        rule = ['duel', 'potion', 'dragon'].includes(card) ? card : M.s && M.s.mode === 'duel' ? 'duel' : null;
+        if (rule) {
+          mode = card === rule ? 'card' : 'world';
+          title = CM.cardName(rule);
+          text = CM.rulePreview(rule);
+        } else if (M.s && cards[M.s.mode]) {
+          mode = 'world'; title = CM.cardName(M.s.mode); text = CM.cardText(M.s.mode);
+        }
+      }
+      const kicker = CM.t(mode === 'card' ? 'table.obj.selected' : KICKER[mode]);
       const key = [mode, kicker, title, text].join('|');
       if (key === st.objKey) return;
       const first = !st.objKey;
       st.objKey = key;
       el.objKicker.textContent = kicker; el.objTitle.textContent = title; el.objText.textContent = text;
       el.obj.classList.toggle('is-world', mode === 'world');
+      el.obj.classList.toggle('has-rule-preview', !!rule);
+      el.ruleDetails.hidden = !rule;
+      el.ruleDetails.dataset.ruleId = rule || '';
       el.obj.classList.toggle('is-over', mode === 'over');
       if (!animate || first) return;
       if (reduced()) el.obj.animate([{opacity: .4}, {opacity: 1}], {duration: 150});
@@ -459,44 +496,6 @@
     }
     function format() {
       el.format.textContent = CM.settings.label(M);
-    }
-    function movesList() {
-      const rows = st.history.slice(-6);
-      el.moves.toggleAttribute('data-empty', rows.length === 0);
-      if (!rows.length) el.moves.dataset.empty = CM.t('table.moves.empty');
-      moveRows.forEach((r, i) => {
-        const h = rows[i];
-        r.li.hidden = !h;
-        if (!h) return;
-        r.n.textContent = h.n; r.t.textContent = h.text;
-        r.li.dataset.army = h.army;
-        r.li.classList.toggle('has-card', h.card);
-        r.li.classList.toggle('is-latest', i === rows.length - 1);
-      });
-    }
-    function record(d) {
-      if (d.army === 'White') st.full++;
-      const n = Math.max(1, st.full);
-      const p = (d.piece || '').toLowerCase();
-      const text = `${LETTER[p] || ''}${square(d.from)}${d.captured && d.outcome !== 'defended' ? '\u00d7' : '\u2013'}${square(d.to)}${d.promo ? '=' + d.promo.toUpperCase() : ''}`;
-      st.history.push({n: d.army === 'White' ? `${n}.` : `${n}\u2026`, army: d.army, text, card: !!d.card});
-      movesList();
-    }
-    function showPlayed(animate) {
-      const id = st.playedId, face = el.playedFace;
-      el.played.classList.toggle('has-card', !!id);
-      el.playedBox.classList.toggle('is-shown', !!id);
-      if (!id) { face.replaceChildren(); return; }
-      if (face.dataset.id !== id || !face.firstChild) { face.innerHTML = CM.card(id, {variant: 'compact'}); face.dataset.id = id; }
-      face.getAnimations().forEach(a => a.cancel());
-      if (animate) face.animate(reduced() ? [{opacity: 0}, {opacity: 1}] : [{opacity: 0, transform: 'translateY(8px) scale(.96)'}, {opacity: 1, transform: 'none'}],
-        {duration: reduced() ? 150 : 320, easing: CM.motion.ease.enter});
-    }
-    function hidePlayed(now) {
-      const face = el.playedFace;
-      if (!face.firstChild) return;
-      if (now) { face.getAnimations().forEach(a => a.cancel()); face.replaceChildren(); delete face.dataset.id; return; }
-      face.animate([{opacity: 1}, {opacity: 0}], {duration: 180, easing: CM.motion.ease.exit, fill: 'forwards'});
     }
     function status() {
       // Control aura: Borrowed Banners breathes while its loan runs, a Treaty glows steady; it fades when the swap ends.
@@ -740,21 +739,20 @@
       cancelDrag();
       clearTimers();
       st.covered = false;
-      st.history = []; st.full = 0; st.playedId = null; st.objKey = ''; st.lawKey = null; st.lawBy = {};
+      details.close();
+      st.objKey = ''; st.lawKey = null; st.lawBy = {};
       endPreview(false); ask(false);
-      hidePlayed(true); showPlayed(false);
       st.pieces.forEach(node => { if (node) node.remove(); });
       st.pieces = new Array(64).fill(null);
       adoptView(); reconcile(null, false);
-      format(); objective(false); laws(false); movesList(); paint(); status();
+      format(); objective(false); laws(false); paint(); status();
     }
     const on = (name, fn) => st.offs.push(CM.bus.on(name, fn));
     on('start', reset);
     // Language switch (i18n.md section 2): the persistent DOM stays; only the text pass runs again. Board and clocks
     // are untouched.
     on('lang', () => {
-      labels(); st.lawKey = null; format(); objective(false); laws(false); movesList(); bars(); counts(); status(); askText();
-      if (st.playedId && el.playedFace.firstChild) { delete el.playedFace.dataset.id; showPlayed(false); } // card text in the new language
+      labels(); st.lawKey = null; format(); objective(false); laws(false); bars(); counts(); status(); askText();
       paint();
     });
     on('select', () => { if (M.phase !== 'place') { endPreview(true); ask(false); } paint(); });
@@ -771,9 +769,7 @@
       if (d.card && M.s && M.s.table === 'unhinged' && M.s.lastMove && M.s.lastMove.law) st.lawBy[d.card] = d.army;
       reconcile(d, true);
       laws(true);
-      record(d);
-      if (st.playedId || d.card) hidePlayed(false);
-      if (d.card) st.playedId = d.card;
+      objective(true);
       paint(); bars(); counts(); status();
       // Online there is no curtain: say when a spent Standard budget played the move.
       if (M.seat && M.lastMove && M.lastMove.timeout) CM.shell.toast(M.lastMove.seat === M.seat ? CM.t('table.toast.timeout.you') : CM.t('table.toast.timeout.other', {timeSeat: M.lastMove.seat}));
@@ -795,9 +791,9 @@
       counts();
       if (M.seat && d && d.roll) CM.shell.toast(d.roll.woke && cards[d.roll.woke] ? CM.t('table.toast.roll.wake', {rollSeat: d.seat, die: d.roll.die, wakeCard: d.roll.woke}) : CM.t('table.toast.roll.none', {rollSeat: d.seat, die: d.roll.die}));
     });
-    on('duel', () => { endPreview(true); ask(false); paint(); bars(); });
+    on('duel', () => { details.close(); endPreview(true); ask(false); paint(); bars(); });
     on('handoff', () => {
-      hidePlayed(true);
+      details.close();
       paint(); bars(); status();
       // Under the duel layer the board keeps the mover's view: it shows the result before the curtain flips it.
       if (st.covered && st.coverKind !== 'duel') { adoptView(); paint(); }
@@ -810,8 +806,8 @@
     });
     on('reveal', () => {
       adoptView(); reconcile(null, false); paint(); objective(true); laws(false); status();
-      showPlayed(true);
     });
+    on('settled', () => { adoptView(); paint(); status(); });
     // Online: the opponent's reconnect countdown rides in the opponent bar's second line.
     function graceTick() {
       const o = CM.online && CM.online.state ? CM.online.state() : null, lob = o && o.lobby, mine = M.seat;
@@ -832,7 +828,6 @@
     on('over', () => {
       endPreview(false); ask(false);
       paint(); bars(); objective(true); status();
-      showPlayed(true);
     });
 
     // ---------- hooks ----------
@@ -840,13 +835,12 @@
     orient();
     st.roving = fromCell(7, 0);
     st.squares[st.roving].tabIndex = 0;
-    st.hand = CM.hand && CM.hand.mount ? CM.hand.mount(el.hand) : null;
+    st.hand = CM.hand && CM.hand.mount ? CM.hand.mount(el.hand, q('[data-hand-open]')) : null;
     if (M.s) {
       adoptView(); reconcile(null, false);
-      format(); objective(false); laws(false); movesList(); paint(); status();
-      if (M.phase === 'play' || M.phase === 'over') { if (M.lastMove && M.lastMove.card) { st.playedId = M.lastMove.card; showPlayed(false); } }
+      format(); objective(false); laws(false); paint(); status();
     }
-    st.cleanup = () => { clearTimers(); clearInterval(st.graceTimer); };
+    st.cleanup = () => { details.destroy(); clearTimers(); clearInterval(st.graceTimer); };
     if (document.documentElement.classList.contains('is-portrait') && matchMedia('(pointer: coarse)').matches && !rotateHinted) {
       rotateHinted = true;
       later(() => CM.shell.toast(CM.t('table.toast.rotate')), 600);

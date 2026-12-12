@@ -15,6 +15,7 @@
     bad_request: 'online.err.bad_request',
     protocol: 'online.err.protocol',
     bad_settings: 'online.err.bad_settings',
+    bad_nickname: 'online.err.bad_nickname',
     bad_code: 'online.err.bad_code',
     not_found: 'online.err.not_found',
     bad_token: 'online.err.bad_token',
@@ -47,7 +48,13 @@
 
   let S = null; // per-mount state; null while unmounted
 
-  function build(mode) {
+  function nicknameField(mode) {
+    return '<label class="online__label" for="nickname-' + mode + '">' + CM.esc(CM.t('online.nickname')) + '</label>' +
+      '<input class="online__field online__nickname" id="nickname-' + mode + '" data-nickname="' + mode +
+      '" type="text" autocomplete="nickname" dir="auto" aria-describedby="nickname-error-' + mode + '">';
+  }
+
+  function build() {
     const el = document.createElement('div');
     el.className = 'online';
     el.innerHTML = '<div class="online__inner">' +
@@ -65,12 +72,24 @@
               '<button type="button" class="btn btn--primary" data-leave-note>' + CM.esc(CM.t('online.back')) + '</button>' +
             '</div>' +
           '</section>' +
+          '<section class="panel online__panel" data-panel="create" hidden>' +
+            '<form class="online__form" data-create-form novalidate>' +
+              nicknameField('create') +
+              '<p class="online__error" id="nickname-error-create" data-create-error aria-live="polite"></p>' +
+              '<div class="online__actions">' +
+                '<button type="button" class="btn btn--quiet" data-cancel>' + CM.esc(CM.t('online.cancel')) + '</button>' +
+                '<button type="submit" class="btn btn--primary" data-create>' + CM.esc(CM.t('setup.create')) + '</button>' +
+              '</div>' +
+            '</form>' +
+          '</section>' +
           // join form
           '<section class="panel online__panel" data-panel="join" hidden>' +
             '<form class="online__form" data-form novalidate>' +
               '<label class="online__label" for="online-code">' + CM.esc(CM.t('online.room-code')) + '</label>' +
               '<input class="online__field" id="online-code" data-code type="text" maxlength="8" autocapitalize="characters" autocomplete="off" inputmode="text" spellcheck="false" autocorrect="off" aria-describedby="online-code-error">' +
               '<p class="online__error" id="online-code-error" data-code-error aria-live="polite"></p>' +
+              nicknameField('join') +
+              '<p class="online__error" id="nickname-error-join" data-join-error aria-live="polite"></p>' +
               '<div class="online__actions">' +
                 '<button type="button" class="btn btn--quiet" data-cancel>' + CM.esc(CM.t('online.cancel')) + '</button>' +
                 '<button type="submit" class="btn btn--primary" data-join>' + CM.esc(CM.t('online.join')) + '</button>' +
@@ -94,6 +113,7 @@
           '<div class="panel online__panel online__rules">' +
             '<h2 class="online__label">' + CM.esc(CM.t('online.match')) + '</h2>' +
             '<div class="online__chips" data-summary></div>' +
+            '<ul class="online__players" data-players></ul>' +
             '<p class="online__expiry tabular" data-expiry></p>' +
           '</div>' +
           '<div class="online__deck">' +
@@ -167,11 +187,14 @@
     const sharing = inRoom && S.created && !friendIn && !(r.lobby && r.lobby.state === 'playing');
     const joining = S.view === 'join';
     const note = S.view === 'making' || S.view === 'failed' || S.view === 'closed';
-    const main = note || joining || sharing;
+    const creating = S.view === 'create';
+    const main = note || creating || joining || sharing;
     setHidden(q(S, '.online__main'), !main);
     q(S, '.online__body').classList.toggle('is-solo', !main);
     setHidden(q(S, '[data-panel="note"]'), !note);
     setHidden(q(S, '[data-panel="join"]'), !joining);
+    setHidden(q(S, '[data-panel="create"]'), !creating);
+    if (creating) setText(q(S, '[data-create-error]'), S.nameError);
     setHidden(q(S, '[data-panel="share"]'), !sharing);
     setHidden(q(S, '[data-panel="lobby"]'), !inRoom);
     setText(q(S, '[data-title]'), joining ? CM.t('online.title.join') : inRoom ? CM.t(S.created ? (r.code ? 'online.title.your-room-code' : 'online.title.your-room') : (r.code ? 'online.title.room-code' : 'online.title.room'), {code: r.code}) : CM.t(S.created ? 'online.title.your-room' : 'online.title.online'));
@@ -183,6 +206,8 @@
       setHidden(q(S, '[data-leave-note]'), S.view === 'making');
     }
     if (joining) {
+      setText(q(S, '[data-join-error]'), S.nameError);
+      q(S, '[data-nickname="join"]').disabled = S.busy;
       setText(q(S, '[data-code-error]'), S.error);
       const input = q(S, '[data-code]');
       if (S.error) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
@@ -201,6 +226,21 @@
         box.dataset.sig = chips.join('|');
         box.replaceChildren(...chips.map(t => { const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; return c; }));
       }
+      const players = q(S, '[data-players]');
+      const names = SEATS.map(k => L[k] && L[k].taken ? L[k].nickname || CM.seatName(k) : '');
+      if (players.dataset.names !== JSON.stringify(names)) {
+        players.dataset.names = JSON.stringify(names);
+        players.replaceChildren(...SEATS.flatMap((k, i) => {
+          if (!names[i]) return [];
+          const li = document.createElement('li'), mark = document.createElement('span'), name = document.createElement('bdi');
+          mark.className = 'deck-slot__piece';
+          mark.innerHTML = piece(k === 'White' ? 'K' : 'k');
+          mark.setAttribute('aria-label', CM.seatName(k));
+          name.textContent = names[i];
+          li.append(mark, name);
+          return [li];
+        }));
+      }
       setText(q(S, '[data-expiry]'), countdown(r));
       const slot = q(S, '[data-slot]'), size = CM.decks.size(), n = CM.decks.get(seat).length, missing = size - n;
       const me = L[seat] || {}, ready = !!me.ready;
@@ -209,7 +249,7 @@
       slot.dataset.seat = seat;
       slot.classList.toggle('is-ready', missing <= 0);
       slot.classList.toggle('is-short', missing > 0);
-      setText(q(S, '[data-seat-name]'), CM.seatName(seat));
+      setText(q(S, '[data-seat-name]'), me.nickname || CM.seatName(seat));
       setText(q(S, '[data-count]'), String(n));
       setText(q(S, '[data-size]'), String(size));
       setText(q(S, '[data-status]'), missing > 0 ? CM.t('online.deck.short', {n: missing}) : CM.t('online.ready'));
@@ -234,9 +274,21 @@
   }
 
   // ---- actions
+  function readName(mode) {
+    const input = q(S, '[data-nickname="' + mode + '"]');
+    const name = input.value.trim();
+    if (name.isWellFormed() && [...name].length <= 16 && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)) return name;
+    S.nameError = copy('bad_nickname');
+    render();
+    input.focus();
+    return null;
+  }
+
   async function doCreate() {
+    const name = readName('create');
+    if (name === null) return;
     S.view = 'making'; S.created = true; S.note = CM.t('online.making'); S.cancelled = false; render();
-    const res = await CM.online.create(CM.settings.values(), CM.decks.get('White'));
+    const res = await CM.online.create(CM.settings.values(), CM.decks.get('White'), name);
     if (res.ok && S && S.cancelled) { CM.online.leave(); return; }
     if (!S) { if (res.ok) CM.online.leave(); return; }
     if (res.ok) { S.view = 'room'; render(); const b = S.el.querySelector('[data-copy]'); if (b && !b.closest('[hidden]')) b.focus({preventScroll: true}); return; }
@@ -246,8 +298,10 @@
     if (S.busy) return;
     const input = q(S, '[data-code]'), code = normalize(input.value);
     if (!validCode(code)) { S.error = copy('bad_code'); render(); input.focus(); return; }
+    const name = readName('join');
+    if (name === null) return;
     S.busy = true; S.error = ''; render();
-    const res = await CM.online.join(code);
+    const res = await CM.online.join(code, name);
     if (!S) { if (res.ok) CM.online.leave(); return; }
     S.busy = false;
     if (res.ok) { S.view = 'room'; S.created = false; S.error = ''; render(); const rb = q(S, '[data-ready]'); if (!rb.disabled) rb.focus({preventScroll: true}); return; }
@@ -271,6 +325,8 @@
   }
   async function newCode() {
     if (S.busy) return;
+    const r = room(), player = lobbySeats(r)[mySeat(r)];
+    if (player && player.nickname) q(S, '[data-nickname="create"]').value = player.nickname;
     S.busy = true;
     S.leaving = true;
     CM.online.leave();
@@ -317,9 +373,9 @@
     copy,
     mount(root, params) {
       const mode = params && ['create', 'join', 'lobby'].includes(params.mode) ? params.mode : 'join';
-      const el = build(mode);
+      const el = build();
       root.append(el);
-      S = {el, view: 'note', created: false, note: '', error: '', busy: false, pending: false, cancelled: false, leaving: false, went: false, offs: [], timer: 0};
+      S = {el, view: 'note', created: false, note: '', error: '', nameError: '', busy: false, pending: false, cancelled: false, leaving: false, went: false, offs: [], timer: 0};
       const on = (node, type, fn) => { node.addEventListener(type, fn); S.offs.push(() => node.removeEventListener(type, fn)); };
       const cur = room();
 
@@ -332,6 +388,8 @@
       on(q(S, '[data-newcode]'), 'click', () => newCode());
       on(q(S, '[data-newcode-lobby]'), 'click', () => newCode());
       on(q(S, '[data-form]'), 'submit', e => { e.preventDefault(); doJoin(); });
+      on(q(S, '[data-create-form]'), 'submit', e => { e.preventDefault(); doCreate(); });
+      el.querySelectorAll('[data-nickname]').forEach(field => on(field, 'input', () => { S.nameError = ''; render(); }));
       const input = q(S, '[data-code]');
       on(input, 'input', () => {
         const v = input.value.toUpperCase().replace(/[^A-Z\s-]/g, '');
@@ -356,7 +414,7 @@
       if (cur.state !== 'closed') { // a live room: coming back from the collection, or a resumed room
         S.view = 'room'; S.created = cur.seat === 'White'; render();
       } else if (mode === 'create') {
-        doCreate();
+        S.view = 'create'; S.created = true; render();
       } else if (mode === 'join') {
         S.view = 'join'; render(); input.focus({preventScroll: true});
       } else {

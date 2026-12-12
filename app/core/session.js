@@ -26,7 +26,7 @@
   const blank = () => ({
     s: null, hands: {White: [], Black: []}, decks: {White: [], Black: []},
     clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, used: {White: [], Black: []}, phase: 'idle',
-    selected: -1, held: -1, result: '', lastMove: null, fresh: {White: false, Black: false},
+    selected: -1, held: -1, result: '', lastMove: null, history: [], names: {}, fresh: {White: false, Black: false},
     fight: null, promotion: null, placing: null, format: null, preset: null, clock: null, moveSec: null, deckSize: null
   });
   const M = CM.match = blank();
@@ -324,11 +324,13 @@
     M.lastMove = {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
       promo: promoted ? (promo || 'q') : null, army, seat, scorer: gain ? scorer : null,
       world, replaced, dealt, roll, bonusMs: s.lastMove.clockBonusMs, effects, timeout: wasTimeout};
+    const move = {seq: M.history.length + 1, from, to, piece, captured: s.lastMove.captured, card,
+      outcome: outcome || null, promo: M.lastMove.promo, army, seat};
+    M.history.push(move);
     const g = generation;
     dispatching = true;
     try {
-      emit('move', {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
-        promo: M.lastMove.promo, army, seat});
+      emit('move', {...move, gain});
       for (const e of effects) if (g === generation) emit('effect', e);
       if (world && g === generation) emit('world', {id: world, replaced});
       if ((dealt || roll) && g === generation) emit('draw', {seat, id: drawn, roll});
@@ -404,7 +406,8 @@
       clocks: {White: num(v.clocks, 'White'), Black: num(v.clocks, 'Black')},
       scores: {White: num(v.scores, 'White'), Black: num(v.scores, 'Black')},
       used: {White: Array.isArray(v.used && v.used.White) ? v.used.White.slice() : [], Black: Array.isArray(v.used && v.used.Black) ? v.used.Black.slice() : []},
-      phase: phaseOf(v), selected: -1, held: -1, result: v.result || '', lastMove: v.lastMove || null, fresh,
+      phase: phaseOf(v), selected: -1, held: -1, result: v.result || '', lastMove: v.lastMove || null,
+      names: v.names || {}, fresh,
       fight: v.fight ? {...v.fight, choices: []} : null, promotion: null, placing: null, format: v.format || null, preset: v.preset || null,
       clock: v.clock === 'move' ? 'move' : 'game', moveSec: v.moveSec || null, deckSize: v.deckSize || null
     };
@@ -454,6 +457,7 @@
     generation++; dispatching = settleQueued = false;
     Object.assign(M, blank());
     takeView(msg);
+    M.history = Array.isArray(view.history) ? view.history.slice() : [];
     const g = generation;
     emit('start', {format: M.format, preset: M.preset, online: true});
     if (g !== generation) return true;
@@ -478,7 +482,14 @@
         if (g !== generation) break;
         if (e.name === 'start') emit('start', {format: M.format, preset: M.preset, online: true});
         else if (e.name === 'over' && (moved || animating)) continue; // settle() ends the match after the move animates
-        else emit(e.name, e.detail);
+        else {
+          if (e.name === 'move' && e.detail) {
+            const {from, to, piece, captured, card, outcome, promo, army, seat} = e.detail;
+            const seq = e.detail.seq || M.history.length + 1;
+            if (!M.history.length || seq > M.history.at(-1).seq) M.history.push({seq, from, to, piece, captured, card, outcome, promo, army, seat});
+          }
+          emit(e.name, e.detail);
+        }
       }
     } finally { if (g === generation) dispatching = false; }
     if (g !== generation) return true;
@@ -512,11 +523,12 @@
     const phase = phaseOf(view);
     if (phase === 'over') { finishMatch(); return true; }
     M.phase = phase;
-    if (phase === 'play' && activeSeat() === M.seat) {
+    if (phase === 'play') {
       const hand = M.hands[M.seat];
+      const ownTurn = activeSeat() === M.seat;
       const newest = M.fresh[M.seat] && hand.length ? hand[hand.length - 1] : null;
-      M.fresh[M.seat] = false;
-      emit('reveal', {seat: M.seat, newest});
+      if (ownTurn) M.fresh[M.seat] = false;
+      emit(ownTurn ? 'reveal' : 'settled', {seat: M.seat, newest});
     }
     return true;
   }
@@ -534,6 +546,10 @@
     return true;
   }
 
+  CM.playerName = seat => M.names[seat] || CM.seatName(seat);
+  CM.rulePreview = (id, banner = false) => id === 'duel'
+    ? CM.t(banner ? 'rules.duel.banner' : 'rules.duel.preview', {format: CM.t(M.seat || !duelLive ? 'rules.duel.picks' : 'rules.duel.live')})
+    : CM.t(id === 'potion' ? 'rules.potion.preview' : 'rules.dragon.preview');
   CM.session = {
     start: begin, select, arm, promote, place, reveal, duelChoose, duelEnd, duelMode, resign, tick, quit, settle,
     activeSeat, armyOf, playable, targets: moveTargets, movable, armed,

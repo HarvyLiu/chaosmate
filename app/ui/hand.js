@@ -1,23 +1,22 @@
 'use strict';
-// CM.hand.mount(container) -> {unmount()}: the active seat's hand as a Hearthstone-style fan.
+// CM.hand.mount(container, control) -> {unmount()}: the revealed local or authenticated online hand.
 // CM.inspect(id, {actions:[{label, kind, onClick}], extra, onClose}) -> dialog handle: the card with its
 // "How it plays" help (CM.cardHelp.panel), or a large card alone when card-help.js is not loaded.
 //
 // Structure (built once per card, never re-rendered while shown):
-//   .hand > .hand__scrim (spread backdrop) + .hand__more ("+N", compact) + .hand__fan > button.hand__slot xn
+//   .hand > .hand__scrim (spread backdrop) + .hand__spread > .hand__fan > button.hand__slot xn
 //   .hand__slot (stationary hit area; slots tile the fan) > .hand__lift (CSS pose: rest / armed / hover)
 //     > .hand__anim (WAAPI: rise, drop, fly) > .hand__flip (rotateY on reveal) > .hand__face (CM.card)
 // Layouts (root data-layout): 'fan' (wide, portrait: arc along the bottom), 'ladder' (compact landscape:
-// up to 4 cards cascading down the tall side slot, names readable, the rest tucked behind "+N"),
+// up to 4 cards cascading down the tall side slot, with the rest available through Hand),
 // 'spread' (compact: every card side by side over the table; the table is inert meanwhile).
 // Pointer devices: hovering a slot lifts its visual; click / Enter / Space arms via CM.session.arm(i);
-// locked cards open CM.inspect with the reason. Touch: tap inspects (Select / Back); in compact landscape
-// the first tap spreads the hand; tapping outside or Escape collapses it.
+// locked cards open CM.inspect with the reason. Phone cards and waiting Online cards open details.
+// Tapping outside the spread or pressing Escape collapses it.
 // Bus: start -> reset; reveal -> rebuild for detail.seat, rise in + flip detail.newest on the first
 // `cover {covered:false}` (at once when nothing covers); arm/select -> classes; move with detail.card -> the
 // card flies to CM.table.boardRect() centre, the others close the gap; handoff -> every face becomes
-// CM.cardBack() synchronously, then the cards drop and are removed; duel with another seat choosing ->
-// faces become backs; duel/promote/over close the spread.
+// CM.cardBack() synchronously, then the cards drop and are removed. A local duel also hides private faces.
 (function () {
   const ENTER = 'cubic-bezier(0.05,0.7,0.1,1)', EXIT = 'cubic-bezier(0.3,0,0.8,0.15)', IN_PLACE = 'cubic-bezier(0.2,0,0,1)';
   const RATIO = 1.4, PEEK = 0.55, LADDER_MAX = 4;
@@ -47,7 +46,6 @@
   }
 
   // ---------- inspect ----------
-  let inspectBody = null;
   function inspect(id, options) {
     if (!Object.prototype.hasOwnProperty.call(cards, id)) return null;
     const o = options || {};
@@ -56,9 +54,9 @@
     if (CM.cardHelp) {
       const help = CM.cardHelp.panel(id, {extra: o.extra});
       const actions = o.actions && o.actions.length ? o.actions : [{label: CM.t('shell.close'), kind: 'primary'}];
-      inspectBody = help.el;
-      return CM.shell.dialog({title: CM.cardName(id), body: help.el, actions, className: 'cm-inspect', dismissible: true,
-        onClose: () => { help.destroy(); if (inspectBody === help.el) inspectBody = null; if (o.onClose) o.onClose(); }});
+      const handle = CM.shell.dialog({title: CM.cardName(id), body: help.el, actions, className: 'cm-inspect', dismissible: true, onClose: o.onClose});
+      handle.closed.then(help.destroy);
+      return handle;
     }
     const body = document.createElement('div');
     body.className = 'inspect';
@@ -68,22 +66,22 @@
       `<p class="inspect__rule">${CM.esc(CM.cardText(id))}</p>` +
       (o.extra ? `<p class="inspect__extra">${CM.esc(o.extra)}</p>` : '') + '</div>';
     const actions = o.actions && o.actions.length ? o.actions : [{label: CM.t('shell.close'), kind: 'primary'}];
-    inspectBody = body;
     // The title names the dialog for assistive tech; it is visually hidden (the card shows the name).
     return CM.shell.dialog({title: CM.cardName(id), body, actions, className: 'cm-inspect', dismissible: true,
-      onClose: () => { if (inspectBody === body) inspectBody = null; if (o.onClose) o.onClose(); }});
+      onClose: o.onClose});
   }
 
   // ---------- hand ----------
-  function mount(container) {
+  function mount(container, control) {
     const M = CM.match;
     const root = document.createElement('div');
     root.className = 'hand';
     root.setAttribute('role', 'group');
     root.setAttribute('aria-label', CM.t('hand.aria'));
     root.innerHTML = '<button type="button" class="hand__scrim" tabindex="-1"></button>' +
-      '<button type="button" class="hand__more" hidden></button><div class="hand__fan"></div>';
-    const [scrim, more, fan] = root.children;
+      '<div class="hand__spread"><div class="hand__fan"></div><button type="button" class="btn btn--quiet hand__close"></button></div>';
+    const [scrim, sheet] = root.children;
+    const [fan, close] = sheet.children;
     scrim.setAttribute('aria-label', CM.t('hand.scrim'));
     container.append(root);
 
@@ -97,6 +95,8 @@
     const mine = () => M.seat || active();
     const interactive = () => M.phase === 'play' && !!seat && seat === active() && !hidden;
     const compact = () => document.documentElement.classList.contains('is-compact');
+    const phone = () => CM.shell.viewport() !== 'wide';
+    const readable = () => !!seat && !hidden && (M.phase === 'play' || (!!M.seat && M.phase === 'resolving'));
 
     function makeItem(id) {
       const slot = document.createElement('button');
@@ -112,7 +112,9 @@
       slot.addEventListener('pointerleave', e => { if (hover === index() && (e.pointerType === 'mouse' || e.pointerType === 'pen')) setHover(-1); });
       slot.addEventListener('pointerdown', e => { lastPointer = e.pointerType; });
       slot.addEventListener('click', e => activate(index(), e.pointerType || lastPointer));
+      slot.addEventListener('contextmenu', e => { if (readable()) { e.preventDefault(); inspectItem(item); } });
       slot.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && e.shiftKey && readable()) { e.preventDefault(); inspectItem(item); return; } // i18n-ok: key name
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
         const dir = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
         const next = items[index() + dir];
@@ -132,7 +134,7 @@
         clearTimeout(prev.settle);
         prev.settle = later(() => prev.slot.classList.remove('is-settling'), 260);
       }
-      hover = i >= 0 && items[i] && interactive() ? i : -1;
+      hover = i >= 0 && items[i] && readable() && !spread ? i : -1;
       if (hover >= 0) { items[hover].slot.classList.remove('is-settling'); items[hover].slot.classList.add('is-hover'); }
       root.dataset.hover = hover;
     }
@@ -140,30 +142,53 @@
     function activate(i, pointer) {
       lastPointer = '';
       const item = items[i];
-      if (!item || M.phase === 'handoff' || !seat || hidden) return;
-      const reason = lockReason(item.id);
-      if (pointer === 'touch') {
-        if (compact() && !spread && interactive()) { setSpread(true); return; }
-        setHover(-1);
-        const armedNow = i === M.held;
-        const actions = interactive() && !reason
-          ? [{label: CM.t('hand.back'), kind: 'quiet'}, {label: CM.t(armedNow ? 'hand.deselect' : 'hand.select'), kind: 'primary', onClick: () => {
-            const at = items.indexOf(item);
-            if (at >= 0) CM.session.arm(armedNow ? -1 : at);
-            if (spread) setSpread(false);
-          }}]
-          : [{label: CM.t('hand.back'), kind: 'primary'}];
-        const extra = reason || [lawNote(item.id), armedNow ? CM.t('hand.armed') : ''].filter(Boolean).join(CM.t('hand.extra.join'));
-        ownDialog = inspect(item.id, {extra, actions, onClose: () => { ownDialog = null; }});
-        return;
+      if (!item || !readable()) return;
+      if (phone() || pointer === 'touch' || !interactive() || lockReason(item.id)) inspectItem(item);
+      else CM.session.arm(i);
+    }
+
+    function refreshInspect() {
+      if (!ownDialog) return;
+      const {handle, item} = ownDialog;
+      const button = handle.element.querySelector('.cm-dialog__actions .btn--primary');
+      if (!button || handle.closing || handle._superseded || !button.closest('.cm-inspect')) return;
+      const at = items.indexOf(item);
+      button.disabled = !interactive() || at < 0 || !!lockReason(item.id);
+      button.textContent = CM.t(at >= 0 && at === M.held ? 'hand.deselect' : 'hand.select');
+    }
+
+    function inspectItem(item) {
+      setHover(-1);
+      const at = items.indexOf(item), reason = lockReason(item.id);
+      const extra = [reason || lawNote(item.id), interactive() && at === M.held ? CM.t('hand.armed') : ''].filter(Boolean).join(CM.t('hand.extra.join'));
+      const handle = inspect(item.id, {extra, actions: [
+        {label: CM.t('hand.back'), kind: 'quiet', autofocus: true},
+        {label: CM.t('hand.select'), kind: 'primary', onClick: (_, dialog) => {
+          const i = items.indexOf(item);
+          if (!interactive() || i < 0 || lockReason(item.id)) return false;
+          CM.session.arm(i === M.held ? -1 : i);
+          if (spread) dialog.closed.then(() => control.focus({preventScroll: true}));
+          setSpread(false);
+        }}
+      ]});
+      if (!handle) return;
+      ownDialog = {handle, item};
+      handle.closed.then(() => { if (ownDialog && ownDialog.handle === handle) ownDialog = null; });
+      refreshInspect();
+    }
+
+    function closeInspect(wipe) {
+      if (!ownDialog) return;
+      const {handle} = ownDialog;
+      ownDialog = null;
+      if (wipe && !handle._superseded) {
+        const card = handle.element.querySelector('.inspect__card'), info = handle.element.querySelector('.inspect__info');
+        if (card) card.innerHTML = CM.cardBack();
+        if (info) info.remove();
+        const title = handle.element.querySelector('#dialog-title');
+        if (title && card) title.textContent = '';
       }
-      if (!interactive()) return;
-      if (reason) {
-        setHover(-1); // the card goes back down while inspect is open
-        ownDialog = inspect(item.id, {extra: reason, actions: [{label: CM.t('hand.back'), kind: 'primary'}], onClose: () => { ownDialog = null; }});
-        return;
-      }
-      CM.session.arm(i);
+      handle.close();
     }
 
     // ---------- geometry ----------
@@ -237,14 +262,13 @@
         setSlot(it, left, slotTop, i === n - 1 ? cw : step, H - slotTop, i + 1);
         setPose(it, cardTop - slotTop, k * rotStep, (H - 4) - (cardTop + ch), -ch * 0.3, dx);
       });
-      more.hidden = true;
     }
     // Compact landscape: the side slot is tall and narrow, so cards cascade downward and each name row shows.
     function layoutLadder(n) {
-      const W = root.clientWidth, H = root.clientHeight;
+      const W = root.clientWidth, H = root.clientHeight, topControl = 48;
       const shown = Math.min(n, LADDER_MAX), rows = Math.max(1, shown);
       const gapK = 0.3; // each card shows its band and name row (30% of its height) above the next
-      const cw = Math.max(72, Math.floor(Math.min(124, W - 24, (H - 4) / (RATIO * (1 + gapK * (rows - 1))))));
+      const cw = Math.max(72, Math.floor(Math.min(124, W - 24, (H - topControl) / (RATIO * (1 + gapK * (rows - 1))))));
       const ch = cw * RATIO, dy = ch * gapK;
       root.classList.remove('is-unsized');
       root.classList.toggle('is-small', true);
@@ -261,33 +285,20 @@
         // Lifted: scaled about its bottom centre, bottom kept at the slot's bottom edge.
         setPose(it, 0, (r - (shown - 1) / 2) * 1.5, (H - 2) - (top + ch), -dy * 0.5);
       });
-      more.hidden = n <= shown;
-      if (!more.hidden) {
-        more.textContent = `+${n - shown}`;
-        more.setAttribute('aria-label', CM.t('hand.show.all', {n}));
-        more.style.left = `${x0 + cw - 18}px`; // i18n-ok: CSS length, not text
-        more.style.top = `${y0 + (shown - 1) * dy - 14}px`; // i18n-ok: CSS length, not text
-      }
     }
-    // Spread: every card side by side (6 px gaps, no overlap), at most five per row; rule text 12 px (CSS).
     function layoutSpread(n) {
-      const W = innerWidth, H = innerHeight, gap = 6;
-      const rows = Math.max(1, Math.ceil(n / 5)), per = Math.ceil(n / rows);
-      const cw = Math.floor(Math.min(150, (W - 24 - gap * (per - 1)) / per, (H - 20 - 10 * (rows - 1)) / rows / RATIO));
+      const cols = Number(getComputedStyle(root).getPropertyValue('--hand-columns')) || 2;
+      const cw = Math.min(150, Math.floor((innerWidth - 48 - 10 * (cols - 1)) / cols));
       const ch = cw * RATIO;
       root.classList.toggle('is-small', cw < 120);
-      vars(cw, ch, 1.06, 0, 0, 0);
+      vars(cw, ch, 1, 0, 0, 0);
       geo = {cw, ch, layout: 'spread', shown: n};
-      const y0 = (H - (rows * ch + (rows - 1) * 10)) / 2;
       items.forEach((it, i) => {
-        const r = Math.floor(i / per), c = i % per, inRow = Math.min(per, n - r * per);
-        const x0 = (W - (inRow * cw + (inRow - 1) * gap)) / 2;
         it.slot.classList.remove('is-tucked');
         it.slot.tabIndex = 0;
-        setSlot(it, x0 + c * (cw + gap), y0 + r * (ch + 10), cw, ch, i + 1);
-        setPose(it, 0, 0, -ch * 0.04, -ch * 0.08);
+        setSlot(it, 0, 0, cw, ch, i + 1);
+        setPose(it, 0, 0, 0, 0);
       });
-      more.hidden = true;
     }
 
     // Measure the visuals, run mutate, animate each visual from its old box (FLIP), CSS transitions off.
@@ -302,7 +313,6 @@
     function paint() {
       const live = interactive();
       if (live) lastArmed = M.held;
-      root.classList.toggle('is-idle', !live);
       items.forEach((it, i) => {
         if (hidden) return;
         const rank = cards[it.id][0], name = CM.cardName(it.id);
@@ -316,9 +326,15 @@
         it.slot.classList.toggle('is-locked', locked);
         it.slot.classList.toggle('is-armed', armed);
         it.slot.setAttribute('aria-pressed', String(armed));
+        it.slot.setAttribute('aria-keyshortcuts', 'Shift+Enter');
         it.slot.setAttribute('aria-label', CM.t(locked ? (seal === 'dormant' ? 'hand.card.dormant' : 'hand.card.waiting') : armed ? 'hand.card.armed' : 'hand.card', {name, rank: CM.rankName(rank)}));
       });
-      if (!live) setHover(-1);
+      if (!readable()) setHover(-1);
+      control.textContent = CM.t('hand.control', {n: items.length});
+      control.disabled = !items.length || !readable();
+      control.setAttribute('aria-expanded', String(spread));
+      close.textContent = CM.t('hand.back');
+      refreshInspect();
       root.setAttribute('aria-label', items.length ? CM.t('hand.aria.count', {n: items.length}) : CM.t('hand.aria'));
     }
 
@@ -395,14 +411,7 @@
 
     // Privacy: every face becomes a back synchronously; any open hand inspect loses its face too.
     function faceDown() {
-      if (inspectBody) {
-        const card = inspectBody.querySelector('.inspect__card');
-        if (card) card.innerHTML = CM.cardBack();
-        for (const el of inspectBody.querySelectorAll('.inspect__info')) el.remove();
-        const title = document.querySelector('#dialog #dialog-title');
-        if (title && title.closest('#dialog').contains(inspectBody)) title.textContent = '';
-      }
-      if (ownDialog) { ownDialog.close(); ownDialog = null; }
+      closeInspect(true);
       for (const it of items) {
         for (const a of it.flip.getAnimations()) a.cancel();
         if (it.back) { it.back.remove(); it.back = null; }
@@ -419,12 +428,27 @@
     // Online the hand always shows the own seat. After the own move the server's new draw arrives with the view,
     // but 'reveal' fires only when this seat is active again; show the draw as soon as the move has settled.
     const sameHand = () => { const want = M.hands[M.seat] || []; return seat === M.seat && want.length === items.length && want.every((id, i) => items[i].id === id); };
-    function syncOnline(tries) {
-      if (!M.seat || M.phase === 'idle' || M.phase === 'over') return;
-      if (M.phase !== 'play') { if (tries < 40) later(() => syncOnline(tries + 1), 150); return; }
-      if (active() === M.seat || hidden || sameHand()) return; // an active seat gets 'reveal'
-      const want = M.hands[M.seat] || [];
-      rebuild(M.seat, {animate: true, newest: want[want.length - 1]});
+    function syncOnline(d) {
+      if (!hidden && sameHand()) { paint(); return; }
+      // A private draw or discard can change slots. Keep scroll and any surviving inspection.
+      const scroll = fan.scrollTop, old = items;
+      const remaining = old.slice();
+      items = M.hands[M.seat].map(id => {
+        const i = remaining.findIndex(it => it.id === id);
+        return i < 0 || hidden ? makeItem(id) : remaining.splice(i, 1)[0];
+      });
+      removeItems(remaining);
+      if (hidden) closeInspect(true);
+      seat = M.seat; hidden = false;
+      root.classList.remove('is-hidden');
+      fan.append(...items.map(it => it.slot));
+      if (!items.length) setSpread(false, true);
+      layout(); paint();
+      fan.scrollTop = scroll;
+      const newest = items.at(-1);
+      if (!spread && d && d.newest && newest && !old.includes(newest)) {
+        newest.anim.animate([{opacity: 0}, {opacity: 1}], {duration: 150});
+      }
     }
     function dropAll() {
       // The flying card is public (it was just played): it finishes its own fade rather than vanishing.
@@ -442,7 +466,6 @@
           {duration: quiet ? 120 : 180, easing: EXIT, fill: 'forwards'});
       }
       paint();
-      more.hidden = true;
       if (old.length) later(() => removeItems(old), 200);
     }
 
@@ -503,7 +526,7 @@
       if (d && d.open) return;
       if (e.key === 'Escape') { e.preventDefault(); setSpread(false); return; } // i18n-ok: key name
       if (e.key !== 'Tab' || !items.length) return; // i18n-ok: key name; keep focus among the spread cards
-      const slots = items.map(it => it.slot), at = slots.indexOf(document.activeElement);
+      const slots = [...items.map(it => it.slot), close], at = slots.indexOf(document.activeElement);
       if (at < 0 || (!e.shiftKey && at === slots.length - 1) || (e.shiftKey && at === 0)) {
         e.preventDefault();
         slots[e.shiftKey ? slots.length - 1 : 0].focus();
@@ -522,15 +545,17 @@
     function setSpread(on, instant) {
       on = !!on && items.length > 0;
       if (spread === on) return;
-      const apply = () => { spread = on; root.classList.toggle('is-spread', on); layout(); };
+      const apply = () => { spread = on; root.classList.toggle('is-spread', on); layout(); paint(); };
       if (instant || reduced()) apply(); else reflow(apply, 320);
       setInert(on);
       if (on) document.addEventListener('keydown', onKey); else document.removeEventListener('keydown', onKey);
       if (on && items[0]) items[0].slot.focus({preventScroll: true});
-      else if (!on && root.contains(document.activeElement) && document.activeElement.classList.contains('is-tucked')) more.focus({preventScroll: true});
+      else if (!on && root.contains(document.activeElement)) control.focus({preventScroll: true});
     }
     scrim.addEventListener('click', () => setSpread(false));
-    more.addEventListener('click', () => { if (interactive()) setSpread(true); });
+    close.addEventListener('click', () => setSpread(false));
+    const openSpread = () => { if (readable()) setSpread(true); };
+    control.addEventListener('click', openSpread);
 
     const relayout = () => { if (items.length) layout(); };
     // Lay out on the next frame, not inside the observer callback: layout() resizes the observed root,
@@ -546,21 +571,26 @@
     const on = (name, fn) => CM.bus.on(name, fn);
     const offs = [
       on('cover', d => { covered = !!(d && d.covered); if (!covered) startPending(); }),
-      on('start', () => { removeFly(); setSpread(false, true); rebuild(mine(), {animate: true}); }),
-      on('reveal', d => { setSpread(false, true); if (M.seat && !covered && !hidden && sameHand()) { paint(); return; } rebuild(d && d.seat ? d.seat : mine(), {animate: true, newest: d && d.newest}); }),
+      on('start', () => { closeInspect(!M.seat); removeFly(); setSpread(false, true); rebuild(mine(), {animate: true}); }),
+      on('reveal', d => {
+        if (M.seat) { syncOnline(d); return; }
+        setSpread(false, true); rebuild(d && d.seat ? d.seat : mine(), {animate: true, newest: d && d.newest});
+      }),
+      on('settled', syncOnline),
       on('arm', d => { if (!reconcile()) { if (d && typeof d.index === 'number') lastArmed = d.index; paint(); } }),
       on('select', () => { if (!reconcile()) paint(); }),
-      on('move', d => { setSpread(false, true); if (d && d.card && seat && d.seat === seat) playCard(d.card, d.to); paint(); if (M.seat && d && d.seat === M.seat) later(() => syncOnline(0), 450); }),
+      on('move', d => { if (!M.seat || d.seat === seat) setSpread(false, true); if (d.card && seat && d.seat === seat) playCard(d.card, d.to); paint(); }),
       on('handoff', dropAll),
       on('promote', () => { setSpread(false, true); paint(); }),
       on('duel', d => {
         setSpread(false, true);
-        if (d && d.seat && seat && d.seat !== seat && !hidden) faceDown(); // the other seat is choosing in private
+        if (M.seat) closeInspect(false);
+        else if (d && d.seat && seat && d.seat !== seat && !hidden) faceDown();
         paint();
       }),
-      on('over', () => { setSpread(false, true); paint(); }),
-      on('quit', () => { removeFly(); setSpread(false, true); rebuild(null); }),
-      on('viewport', () => { setSpread(false, true); relayout(); }),
+      on('over', () => { closeInspect(!M.seat); setSpread(false, true); paint(); }),
+      on('quit', () => { closeInspect(true); removeFly(); setSpread(false, true); rebuild(null); }),
+      on('viewport', relayout),
       // Language switch (i18n.md section 2): redraw the faces of the hand on show; a hidden hand stays hidden.
       on('lang', () => { if (seat && !hidden) { setSpread(false, true); rebuild(seat); } })
     ];
@@ -578,6 +608,8 @@
         removeEventListener('resize', onWindowResize);
         document.removeEventListener('keydown', onKey);
         setInert(false);
+        closeInspect(true);
+        control.removeEventListener('click', openSpread);
         removeFly();
         removeItems(items);
         items = [];

@@ -6,7 +6,7 @@ import {TOKEN_RE} from './codes.js';
 export const P = 1;
 
 export const ERR = Object.freeze({
-  bad_request: 'bad_request', protocol: 'protocol', bad_settings: 'bad_settings', bad_code: 'bad_code',
+  bad_request: 'bad_request', protocol: 'protocol', bad_settings: 'bad_settings', bad_code: 'bad_code', bad_nickname: 'bad_nickname',
   not_found: 'not_found', rate_limited: 'rate_limited', bad_token: 'bad_token',
   not_your_turn: 'not_your_turn', illegal: 'illegal', stale: 'stale', bad_deck: 'bad_deck', server: 'server',
   outdated: 'outdated'
@@ -49,6 +49,12 @@ const BAD = Object.freeze({ok: false, code: ERR.bad_request});
 const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const int = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
 export const isCard = id => typeof id === 'string' && Object.hasOwn(cards, id);
+export function parseNickname(value) {
+  if (value == null) return '';
+  if (typeof value !== 'string') return null;
+  const name = value.trim();
+  return name.isWellFormed() && [...name].length <= 16 && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name) ? name : null;
+}
 
 // Each field reader returns [ok, value]. Missing nullable fields read as null.
 const field = {

@@ -11,13 +11,13 @@
 //   and the upgrade came from a loopback address.
 // - Every message handler is timed with performance.now() and logged as `CMTIME <t> <ms>`.
 //
-// RPC for the Worker: claim({code, settings, hash}) -> {ok}; join({hash}) -> {ok, seat, settings} |
+// RPC for the Worker: claim({code, settings, hash, nickname}) -> {ok}; join({hash, nickname}) -> {ok, seat, settings} |
 // {ok: false, error: 'not_found'}; seated({hash}) -> bool (a live room has a seat with this token hash;
 // asked only for an upgrade past the global failed-join budget); fetch(upgrade request) -> 101 (answering
 // subprotocol 'cm1' when offered), or 404 when there is no live room.
 import {DurableObject} from 'cloudflare:workers';
 import * as M from './match.js';
-import {parseFrame, takeFrame, CLOSE, protocolHeaders} from './protocol.js';
+import {parseFrame, takeFrame, CLOSE, protocolHeaders, parseNickname} from './protocol.js';
 import {hashToken} from './codes.js';
 import {isLoopback} from './gate.js';
 import {ENGINE_HASH} from './gen/engine.js';
@@ -144,19 +144,23 @@ export class Room extends DurableObject {
   }
 
   // ---- RPC from the Worker ----
-  async claim({code, settings, hash}) {
+  async claim({code, settings, hash, nickname}) {
+    const name = parseNickname(nickname);
+    if (name === null) return {ok: false, error: 'bad_nickname'};
     const now = Date.now();
     if (this.room && M.isLive(this.room, now)) return {ok: false};
     if (this.room) await this.apply(M.alarm(this.room, {now})); // stale room past its time: close it
     if (this.room) return {ok: false};
-    await this.apply(M.createRoom({code, settings, hash, now}));
+    await this.apply(M.createRoom({code, settings, hash, now, nickname: name}));
     return {ok: true};
   }
 
-  async join({hash}) {
+  async join({hash, nickname}) {
+    const name = parseNickname(nickname);
+    if (name === null) return {ok: false, error: 'bad_nickname'};
     const now = Date.now();
     if (!this.room) return {ok: false, error: 'not_found'};
-    const r = M.join(this.room, {hash, now});
+    const r = M.join(this.room, {hash, now, nickname: name});
     await this.apply(r);
     return r.error ? {ok: false, error: r.error} : {ok: true, seat: r.seat, settings: r.settings};
   }

@@ -175,6 +175,23 @@ test('clocks: charge at arrival, increment and watch bonus at commit, settle all
   assert.equal(msgsTo(r.out, 'White', 'update')[0].startsIn, 480);
 });
 
+test('public history restores committed card moves with the acting seat, without hidden placement or draws', () => {
+  let {room} = start();
+  room.m.hands.White = ['borrow', 'snare'];
+  room = go(room, 'White', mv(room, 52, 36, 'borrow'), T0 + 1000).room;
+  const r = go(room, 'White', {...mv(room, 12, 28, 'snare'), place: 16}, T0 + 2000);
+  assert.deepEqual(errorsIn(r.out), []);
+  room = json(r.room);
+  const rows = R.welcome(room, 'Black', T0 + 2100).view.history;
+  assert.deepEqual(rows, [
+    {seq: 1, from: 52, to: 36, piece: 'P', captured: '', card: 'borrow', outcome: null, promo: null, army: 'White', seat: 'White'},
+    {seq: 2, from: 12, to: 28, piece: 'p', captured: '', card: 'snare', outcome: null, promo: null, army: 'Black', seat: 'White'}
+  ]);
+  assert.deepEqual(R.welcome(room, 'White', T0 + 2100).view.history, rows);
+  delete room.m.history;
+  assert.deepEqual(R.welcome(room, 'Black', T0 + 2100).view.history, [{...rows[1], seq: 1}], 'older rooms restore their stored last move');
+});
+
 function duelRoom(settings = SETTINGS) {
   let {room} = start(settings);
   room = go(room, 'White', mv(room, 52, 36), T0 + 1000).room;
@@ -189,6 +206,7 @@ test('duel: sequencing, sealed picks, clocks per chooser with no allowance', () 
   let r = go(room, 'White', mv(room, 36, 27), T0 + 3000);
   room = r.room;
   assert.equal(room.v, v0 + 1); assert.equal(room.m.phase, 'duel');
+  assert.equal(room.m.history.length, 2, 'no committed row until combat resolves');
   assert.equal(room.m.running, 'White'); assert.equal(room.m.since, T0 + 3000);
   assert.deepStrictEqual(eventsOf(r.out).map(e => [e.name, e.detail.stage]), [['duel', 'choose']]);
   assert.equal(msgsTo(r.out, 'Black', 'update')[0].view.fight.sealed, false);
@@ -321,10 +339,14 @@ test('expiry: lobby idle, after over, 4 h cap only outside playing', () => {
   assert.equal(R.alarm(room, {now: T0 + 1000 + 15 * MIN}).room, null);
 });
 
-test('rematch: both ready after over, colours swap, v continues', () => {
+test('rematch: both ready after over, colours swap, public history resets, v continues', () => {
   const decks = plainDecks(SETTINGS);
   let {room} = start();
+  room = go(room, 'White', mv(room, 52, 36), T0 + 500).room;
   room = go(room, 'Black', {t: 'resign'}, T0 + 1000).room;
+  assert.equal(room.m.history.length, 1);
+  room.seats.White.nickname = 'Jules';
+  room.seats.Black.nickname = 'River';
   const v = room.v;
   expectError(go(room, 'White', {t: 'ready', deck: ['boots']}, T0 + 2000), 'White', 'bad_deck', room);
   let r = go(room, 'White', {t: 'ready', deck: decks.Black}, T0 + 2000);
@@ -336,6 +358,8 @@ test('rematch: both ready after over, colours swap, v continues', () => {
   assert.equal(room.state, 'playing'); assert.equal(room.v, v + 1); assert.equal(room.matches, 2);
   assert.equal(R.seatOf(room, TOKENS.White), 'Black'); assert.equal(R.seatOf(room, TOKENS.Black), 'White');
   assert.equal(room.seats.Black.creator, true);
+  assert.deepStrictEqual(room.m.history, []);
+  assert.deepStrictEqual(R.welcome(room, 'Black', T0 + 3000).view.names, {White: 'River', Black: 'Jules'});
   assert.deepStrictEqual(room.rematch, {White: false, Black: false});
   assert.equal(eventsOf(r.out)[0].name, 'start');
   assert.equal(room.m.result, ''); assert.deepStrictEqual(room.m.scores, {White: 0, Black: 0});

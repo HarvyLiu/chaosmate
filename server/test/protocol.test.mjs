@@ -4,7 +4,7 @@ import {readFileSync, existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {
   P, ERR, CLOSE, MAX_FRAME_BYTES, MAX_DECK, FORMATS, PRESETS, CHAOS,
-  parseFrame, validSettings, validDeck, takeFrame, SUBPROTOCOL, offeredProtocols, protocolHeaders
+  parseFrame, parseNickname, validSettings, validDeck, takeFrame, SUBPROTOCOL, offeredProtocols, protocolHeaders
 } from '../src/protocol.js';
 import {cards, makeDecks} from '../src/gen/engine.js';
 
@@ -13,9 +13,20 @@ const TOKEN = 'AbCdEfGhIjKlMnOpQrSt_-';
 const frame = obj => parseFrame(JSON.stringify(obj));
 const okMove = {t: 'move', v: 3, from: 52, to: 36, card: null, promo: null, place: null};
 
+test('nicknames: optional, trimmed, and limited by Unicode code point', () => {
+  assert.equal(parseNickname(), '');
+  assert.equal(parseNickname('   '), '');
+  assert.equal(parseNickname(' \u68cb\u53cb '), '\u68cb\u53cb');
+  const emoji = '\u{1f409}';
+  assert.equal(parseNickname(emoji.repeat(16)), emoji.repeat(16));
+  assert.equal(parseNickname(emoji.repeat(17)), null);
+  assert.equal(parseNickname('line\nbreak'), null);
+  assert.equal(parseNickname({name: 'White'}), null);
+});
+
 test('constants: p, error codes, close codes (design section 2)', () => {
   assert.equal(P, 1);
-  assert.deepEqual(Object.keys(ERR).sort(), ['bad_request', 'protocol', 'bad_settings', 'bad_code', 'not_found',
+  assert.deepEqual(Object.keys(ERR).sort(), ['bad_request', 'protocol', 'bad_settings', 'bad_code', 'bad_nickname', 'not_found',
     'rate_limited', 'bad_token', 'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server', 'outdated'].sort());
   for (const [k, v] of Object.entries(ERR)) assert.equal(k, v);
   assert.deepEqual({...CLOSE}, {replaced: 4000, protocol: 4001, hello: 4003, gone: 4004, rate_limited: 4008, too_big: 1009});

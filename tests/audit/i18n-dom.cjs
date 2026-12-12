@@ -10,7 +10,7 @@ const url = pathToFileURL(path.join(__dirname, '..', '..', 'index.html')).href;
 const sizes = [
   {width: 390, height: 844, mobile: true, touch: true},
   {width: 1440, height: 900},
-  // The compact spread is specific to landscape.
+  // Check the scrollable hand spread at the compact landscape breakpoint.
   {width: 844, height: 390, mobile: true, touch: true, spread: true},
 ];
 const shots = process.env.CM_I18N_SHOTS;
@@ -165,7 +165,7 @@ async function run(size, lang) {
     await page.waitFor('document.querySelector(".hand__slot .cm-card__name")');
     await check('table', '#screen', true);
     if (size.spread) {
-      await click('.hand__more');
+      await click('[data-hand-open]');
       await check('spread', '.hand.is-spread', true);
       return;
     }
@@ -242,6 +242,7 @@ async function run(size, lang) {
     });
     await go('online', {mode: 'create'});
     await check('create', '#screen', true);
+    await click('[data-create]');
     await page.eval(code => {
       window.room = {state: 'lobby', code, seat: 'White', lobby: {seats: {White: {taken: true}}}};
       CM.online.state = () => window.room;
