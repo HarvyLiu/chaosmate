@@ -331,6 +331,9 @@
         for (const q of e.lost || []) if (Number.isInteger(q) && q >= 0) ring(q, rootVar('--st-scorch', '#e0702e'), {scale: 1.2, dur: 420});
         sound('place');
       }, land);
+    } else if (e.kind === 'shot' && Number.isInteger(e.at)) {
+      note('shot');
+      later(() => { ring(e.at, rootVar('--st-blunder', '#3a4440'), {scale: 1.5, dur: 520}); sound('discard'); }, land);
     } else if (e.kind === 'burn' && Number.isInteger(e.at)) {
       note('burn');
       later(() => { ring(e.at, rootVar('--st-scorch', '#e0702e'), {scale: 1.5, dur: 520}); sound('discard'); }, land);

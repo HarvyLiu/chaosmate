@@ -60,9 +60,11 @@ const marked=(s,at,kind)=>!!s.status&&s.status.some(x=>x.at===at&&x.kind===kind)
 // Here Be Dragons (docs/design/cards-v2.md 2.9 and 8): a Dragon ('d'/'D') jumps like a knight. Scorch marks are a status
 // {kind:'scorch', at, owner (the army that fired), n} that travels with the Dragon. A ranged move leaves the mover where it
 // is: a Dragon aimed at an enemy pawn burns it ('burn'); a rook aimed at an enemy Dragon with fewer than two marks throws a
-// fireball ('fire'). Both are read from the board, so a move needs no new field.
+// fireball ('fire'). Blunderbuss: a king with a gun shoots a non-king two squares away in a line ('shot'). All are read from
+// the board, so a move needs no new field.
 const scorch=(s,at)=>{const x=s.status&&s.status.find(y=>y.kind==='scorch'&&y.at===at);return x?x.n:0;};
 const ranged=(s,i,j)=>{const p=s.b[i],q=s.b[j];if(!p||!q||side(p)===side(q))return null;const t=p.toLowerCase(),u=q.toLowerCase();
+ if(t==='k'&&u!=='k'&&marked(s,i,'gun')){const dx=Math.abs(j%8-i%8),dy=Math.abs((j>>3)-(i>>3));if(dx!==1&&dy!==1&&dx<3&&dy<3&&!s.b[(i+j)/2])return 'shot';}
  return t==='d'&&u==='p'?'burn':t==='r'&&u==='d'&&scorch(s,j)<2?'fire':null;};
 const near=i=>{const out=[];for(let a=-1;a<=1;a++)for(let h=-1;h<=1;h++)if(a||h){const j=xy(i%8+a,(i>>3)+h);if(j>=0)out.push(j);}return out;};
 // World activation (docs/design/chaos-activation.md): world cards are numbered in catalogue order; the die has one side per
@@ -127,7 +129,7 @@ function targets(s,i,card,attack=false){const b=s.b,p=b[i];if(!p)return [];const
  if(t==='k'&&!attack&&i===(c==='White'?60:4)&&!threat(s,i,c))for(const a of [-1,1]){const key=c==='White'?(a===1?'K':'Q'):(a===1?'k':'q');if(s.rights.includes(key)&&!b[i+a]&&!b[i+2*a]&&(a===1||!b[i-3])&&!threat(s,i+a,c))out.push(i+2*a);}
  if(has('tunnel')&&t!=='k'&&(x===0||x===7))add(xy(7-x,y),true);
  if(!s.status)return dragons(s,i,card,attack,uniq(out));
- // Blunderbuss: the king captures a non-king two squares away in a line over an empty square; as an attack the reach covers
+ // Blunderbuss: the king shoots a non-king two squares away in a line over an empty square and stays put (ranged); as an attack the reach covers
  // that square whatever stands on it. Tin Soldier: a shielded enemy is never a capture target (en passant included).
  if(t==='k'&&marked(s,i,'gun'))for(const [a,h] of all){const m=dest(a,h),j=dest(2*a,2*h);
   if(m>=0&&j>=0&&!b[m]&&(!b[j]||side(b[j])!==c)&&(attack||b[j]&&b[j].toLowerCase()!=='k'))out.push(j);}
@@ -139,7 +141,7 @@ function dragons(s,i,card,attack,out){const b=s.b,foe=side(b[i])==='White'?'d':'
  if(t==='r'&&card==null)for(let j=0;j<64;j++)if(b[j]===foe&&scorch(s,j)<2&&(j%8===i%8||j>>3===i>>3))out.push(j);
  return out;}
 function threat(s,j,c){return s.b.some((p,i)=>side(p)===enemy(c)&&targets(s,i,null,true).includes(j));}
-function advance(s,i,j,prom='q'){const shot=ranged(s,i,j);if(shot){const b=s.b.slice();if(shot==='burn')b[j]='';return {...s,b,ep:-1,turn:enemy(s.turn)};} // the mover stays
+function advance(s,i,j,prom='q'){const shot=ranged(s,i,j);if(shot){const b=s.b.slice();if(shot!=='fire')b[j]='';return {...s,b,ep:-1,turn:enemy(s.turn)};} // the mover stays
  const b=s.b.slice(),p=b[i],k=p.toLowerCase(),w=side(p)==='White';let rights=s.rights;
  if(b[j]&&side(b[j])===side(p)){b[i]=b[j];b[j]=p; // Understudy swap
   for(const [pos,key] of [[0,'q'],[7,'k'],[56,'Q'],[63,'K']])if(i===pos||j===pos)rights=rights.replace(key,'');return {...s,b,rights,ep:-1,turn:enemy(s.turn)};}
@@ -190,7 +192,7 @@ function resolveMove(s,i,j,p,card,outcome,place){
  const placed=card==='drummer'&&Number.isInteger(place)&&!n.b[place];if(placed)n.b[place]=s.turn==='White'?'P':'p';
  const marks=s.status||PIECE_OF[card]||card==='snare'?statusStep(s,n,i,j,card,defended,captured,place,mover,shot):[];
  let fire=null;if(shot==='fire'){fire={kind:'scorch',at:j,n:scorch(s,j)+1};n.status=[...(n.status||[]).filter(x=>!(x.kind==='scorch'&&x.at===j)),{kind:'scorch',at:j,owner:s.turn,n:fire.n}];}
- const effects=[...marks,...(fused?[fused]:[]),...(shot==='burn'?[{kind:'burn',at:j,piece:s.b[j]}]:[]),...(fire?[fire]:[]),...(card==='post'?[{kind:'draw'}]:card==='found'?[{kind:'return'}]:card==='pickpocket'?[{kind:'discard'}]:card==='changeling'?[{kind:'trade',army:s.turn}]:placed?[{kind:'place',at:place}]:[])];
+ const effects=[...marks,...(fused?[fused]:[]),...(shot==='burn'||shot==='shot'?[{kind:shot,at:j,piece:s.b[j]}]:[]),...(fire?[fire]:[]),...(card==='post'?[{kind:'draw'}]:card==='found'?[{kind:'return'}]:card==='pickpocket'?[{kind:'discard'}]:card==='changeling'?[{kind:'trade',army:s.turn}]:placed?[{kind:'place',at:place}]:[])];
  n.loanMask=card==='swap'?0:(s.loanMask>>>1)^(card==='borrow'?3:0);
  n.swapped=Boolean(s.swapped)!==(card==='swap');
  n.lastMove={mover,captured,credit:captured?(defended?enemy(mover):mover):null,clockBonusMs:card==='watch'?5000:0,effects};
@@ -201,7 +203,7 @@ function resolveMove(s,i,j,p,card,outcome,place){
 // Piece statuses after the board move of i to j: the mover's travel to j, a castling rook's to its new square, an Understudy
 // partner's to i; a captured piece's (en passant too) and a repelled attacker's vanish. Snares stay. A new array.
 function travel(s,i,j,defended,shot){const b=s.b,p=b[i];if(!s.status)return [];if(defended)return s.status.filter(x=>x.kind==='trap'||x.at!==i);
- if(shot)return s.status.filter(x=>x.kind==='trap'||!(shot==='burn'&&x.at===j)); // a ranged move: the mover stays, a burned pawn's go
+ if(shot)return s.status.filter(x=>x.kind==='trap'||!(shot!=='fire'&&x.at===j)); // a ranged move: the mover stays, a burned pawn's go
  const own=!!b[j]&&side(b[j])===side(p),pawn=p.toLowerCase()==='p'&&j===s.ep&&!b[j]&&Math.abs(i%8-j%8)===1?j+(side(p)==='White'?8:-8):-1,
   rook=p.toLowerCase()==='k'&&Math.abs(i-j)===2&&!b[j]?(j>i?i+3:i-4):-1;
  return s.status.filter(x=>x.kind==='trap'||!(x.at===j&&!own)&&x.at!==pawn).map(x=>{if(x.kind==='trap')return x;
@@ -342,7 +344,7 @@ function applyEffects(m,seat,effects=[],random=Math.random){const out=[];for(con
   const t='nbrq'[Math.floor(random()*4)],piece=side(p)==='White'?t.toUpperCase():t;s.b[e.at]=piece;
   if(s.status&&'bq'.includes(t))s.status=s.status.filter(x=>!(x.kind==='sick'&&x.at===e.at));out.push({kind:'grow',seat,at:e.at,piece});break;}
  // Board reports from resolveMove (statuses): nothing left to decide. trap (a placement) and a held spring are private to the owner online.
- case 'trap':case 'spring':case 'die':case 'convert':case 'defect':case 'fuse':case 'burn':case 'scorch':out.push({...e,seat});break;
+ case 'trap':case 'spring':case 'die':case 'convert':case 'defect':case 'fuse':case 'burn':case 'scorch':case 'shot':out.push({...e,seat});break;
  default:throw new Error('Unknown effect '+e.kind);}}return out;}
 // Draws the top card into hand; returns its id, or null when the deck is empty.
 function draw(deck,hand){if(!deck.length)return null;const id=deck.pop();hand.push(id);return id;}

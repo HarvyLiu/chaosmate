@@ -388,8 +388,10 @@ test('st blunderbuss: the reach is an attack (it guards squares and gives check)
  s.b[sq('d2')]='p';assert.ok(!threat(s,sq('d3'),'Black'));
  let n=board({63:'',[sq('e1')]:'K'});const line=[['e1','e2','blunder'],['a8','b8'],['e2','e1'],['b8','a8'],['e1','e2'],['a8','b8'],['e2','e1'],['b8','a8'],['e1','e2']];
  line.forEach(([a,b,c],k)=>{n=move(n,sq(a),sq(b),c);if(k<8)assert.ok(stat(n,'gun'),'after ply '+(k+1));});assert.equal(stat(n,'gun'),undefined,'gone after the fifth own move');});
-test('st blunderbuss: never shoots a king, never into check',()=>{const s=board({63:'',[sq('d1')]:'K',[sq('d3')]:'n',[sq('h3')]:'r'});s.status=[{kind:'gun',at:sq('d1'),owner:'White',plies:5}];
- assert.ok(!legal(s,sq('d1')).includes(sq('d3')),'d3 is on the h3 rook\'s rank');s.b[sq('h3')]='';assert.ok(legal(s,sq('d1')).includes(sq('d3')));const n=move(s,sq('d1'),sq('d3'));assert.equal(n.b[sq('d3')],'K');assert.equal(stat(n,'gun').at,sq('d3'));});
+test('st blunderbuss: never shoots a king, never into check; the king stays and the target is removed',()=>{const s=board({63:'',[sq('d1')]:'K',[sq('d3')]:'n',[sq('h3')]:'r'});s.status=[{kind:'gun',at:sq('d1'),owner:'White',plies:5}];
+ assert.ok(legal(s,sq('d1')).includes(sq('d3')),'the king does not move onto the rook\'s rank');const n=move(s,sq('d1'),sq('d3'));assert.equal(n.b[sq('d3')],'');assert.equal(n.b[sq('d1')],'K');assert.equal(stat(n,'gun').at,sq('d1'));
+ const p=board({63:'',[sq('d1')]:'K',[sq('d3')]:'n',[sq('d8')]:'r'});p.status=[{kind:'gun',at:sq('d1'),owner:'White',plies:5}];assert.ok(!legal(p,sq('d1')).includes(sq('d3')),'the knight shields the king from the d8 rook');
+ const k=board({63:'',[sq('d1')]:'K',0:'',[sq('d3')]:'k'});k.status=[{kind:'gun',at:sq('d1'),owner:'White',plies:5}];assert.ok(!legal(k,sq('d1')).includes(sq('d3')),'never a king');});
 // 2.5 Snare
 test('st snare: a normal move, then a hidden snare on an empty square of your half',()=>{const s=board({52:'P'});
  const p=picks(s,52,44,undefined,'snare');assert.ok(p.includes(sq('a3')));assert.ok(!p.includes(44));assert.ok(p.every(q=>q>=32));assert.ok(!p.includes(63));
@@ -554,3 +556,8 @@ test('dr review: the card makes a plain knight jump; no law move, no Understudy 
  const s=board({[sq('b7')]:'B',[sq('d2')]:'N',[sq('e3')]:'B',[sq('g4')]:'N'});s.mode='chaos';s.laws=['understudy','relay','echo','ferryman'];
  const jumps=['b1','b3','c4','e4','f1','f3'].map(sq).filter(j=>!s.b[j]).sort((a,b)=>a-b);assert.deepEqual(legal(s,sq('d2'),'dragon').sort((a,b)=>a-b),jumps);
  assert.ok(legal(s,sq('d2')).includes(sq('e3')),'the swap is still a plain move under the law');});
+test('st blunderbuss: a shot reports its capture, scores it, opens no duel and takes a corner rook\'s castling right',()=>{
+ const s=board({63:'',[sq('f1')]:'K',[sq('h3')]:'r',[sq('h1')]:'R',[sq('f3')]:'b',0:'',[sq('e8')]:'k',[sq('h8')]:'r'});s.rights='kK';s.status=[{kind:'gun',at:sq('f1'),owner:'White',plies:5}];s.mode='duel';
+ assert.equal(duelOpens(s,sq('f1'),sq('f3')),false);const n=move(s,sq('f1'),sq('f3'));assert.equal(n.lastMove.captured,'b');assert.equal(n.lastMove.credit,'White');
+ assert.deepEqual(n.lastMove.effects.find(e=>e.kind==='shot'),{kind:'shot',at:sq('f3'),piece:'b'});assert.equal(n.b[sq('f1')],'K');
+ const t=board({0:'',[sq('f8')]:'K',63:'',[sq('h1')]:'k',[sq('h8')]:'r'});t.rights='k';t.status=[{kind:'gun',at:sq('f8'),owner:'White',plies:5}];assert.equal(move(t,sq('f8'),sq('h8')).rights,'');});

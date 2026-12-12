@@ -768,7 +768,7 @@
     });
     on('world', () => objective(true));
     // Online there is no curtain: say what the other seat's card did (a stolen card is named to its owner).
-    const NEW_FX = new Set(['trap', 'spring', 'die', 'convert', 'defect', 'grow', 'fuse', 'burn', 'scorch']); // sentences that stand alone, for both seats
+    const NEW_FX = new Set(['trap', 'spring', 'die', 'convert', 'defect', 'grow', 'fuse', 'burn', 'scorch', 'shot']); // sentences that stand alone, for both seats
     on('effect', e => {
       if (!M.seat || !e || !CM.moments || typeof CM.moments.effectText !== 'function') return;
       const mover = M.lastMove && M.lastMove.seat;

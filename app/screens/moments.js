@@ -92,6 +92,7 @@
       const gone = (Number.isInteger(kn) && kn >= 0 ? `the knight on ${square(kn)}` : '') + (Number.isInteger(kn) && kn >= 0 && Number.isInteger(bi) && bi >= 0 ? ' and ' : '') + (Number.isInteger(bi) && bi >= 0 ? `the bishop on ${square(bi)}` : '');
       return `Here Be Dragons: the knight on ${square(e.at)} becomes a Dragon${gone ? `; ${gone} leave` : ''}`;
     }
+    if (e.kind === 'shot' && Number.isInteger(e.at)) return `Blunderbuss: the king shoots the ${pn(e.piece)} on ${square(e.at)}`;
     if (e.kind === 'burn' && Number.isInteger(e.at)) return `The Dragon burns the ${pn(e.piece)} on ${square(e.at)}`;
     if (e.kind === 'scorch' && Number.isInteger(e.at)) return `Fireball: the Dragon on ${square(e.at)} is scorched (${e.n >= 2 ? 2 : 1} of 2)${e.n >= 2 ? ': any piece can capture it now' : ''}`;
     if (e.kind === 'trade') return Number.isInteger(e.a) && Number.isInteger(e.b) ? `Changeling: ${square(e.a)} and ${square(e.b)} traded places` : 'Changeling: no safe trade';

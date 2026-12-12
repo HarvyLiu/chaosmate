@@ -398,6 +398,7 @@ async function statusCopy() {
     await eq({kind: 'grow', seat: 'White', at: 18, piece: 'R'}, 'Ugly Duckling: the pawn on c6 grew into a rook', 'grow line');
     await eq({kind: 'fuse', seat: 'White', at: 45, lost: [57, 58]}, 'Here Be Dragons: the knight on f3 becomes a Dragon; the knight on b1 and the bishop on c1 leave', 'fuse line');
     await eq({kind: 'burn', seat: 'White', at: 20, piece: 'p'}, 'The Dragon burns the pawn on e6', 'burn line');
+    await eq({kind: 'shot', seat: 'White', at: 36, piece: 'n'}, 'Blunderbuss: the king shoots the knight on e4', 'Blunderbuss shot line');
     await eq({kind: 'scorch', seat: 'Black', at: 28, n: 1}, 'Fireball: the Dragon on e5 is scorched (1 of 2)', 'scorch line, one mark');
     await eq({kind: 'scorch', seat: 'Black', at: 28, n: 2}, 'Fireball: the Dragon on e5 is scorched (2 of 2): any piece can capture it now', 'scorch line, two marks');
     await eq({kind: 'trade', a: 12, b: 55}, 'Changeling: e7 and h2 traded places', 'Changeling line unchanged');

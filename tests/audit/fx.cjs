@@ -180,6 +180,7 @@ async function statusRun() {
     // Cards v2 stage 4: the fuse rings the Dragon and both lost squares; a burn and a scorch ring their square.
     ok(await rings({kind: 'fuse', seat: 'White', at: 42, lost: [57, 58]}) === 3 && await page.eval('CM.fx.played().includes("fuse")'), 'Here Be Dragons rings the Dragon and both lost squares');
     ok(await rings({kind: 'burn', seat: 'White', at: 20, piece: 'p'}) === 1 && await page.eval('CM.fx.played().includes("burn")'), 'a burn rings the burned pawn');
+    ok(await rings({kind: 'shot', seat: 'White', at: 36, piece: 'n'}) === 1 && await page.eval('CM.fx.played().includes("shot")'), 'a Blunderbuss shot rings the shot piece');
     ok(await rings({kind: 'scorch', seat: 'Black', at: 28, n: 1}) === 1 && await rings({kind: 'scorch', seat: 'Black', at: 28, n: 2}) === 1 && await page.eval('CM.fx.played().includes("scorch")'), 'a fireball rings the Dragon at one and at two marks');
     await page.eval(() => { CM.fx.clear(); return true; });
     const before = await page.eval('CM.fx.played().length');

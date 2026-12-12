@@ -187,11 +187,11 @@
         {say: 'The first capture: the card\u2019s own move counts.'}, {reply: 'g8-f8'}, {say: 'The second capture needs no card.'},
         {reply: 'd5-e6'}, {say: 'The duckling grows into a random piece.'}]}),
     blunder: H('Status', 'For 5 turns your king shoots two squares along a line, so attackers must keep their distance.',
-      [['capture', 'The shot', 'a capture two squares away in a straight line, with the square between empty.'],
+      [['capture', 'The shot', 'the king shoots a piece two squares away in a straight line, over an empty square, and stays where it is.'],
         ['warn', 'Limits', 'never into check, and never castling with the card.'], ['check', 'Reach', 'the shot counts as attack: it guards squares and can give check.']],
       {crop: 'c1:g6', board: 'Ke1 ne4 kg5', steps: [
         {say: 'Play it with a king step: it now holds a Blunderbuss.'}, {play: true}, {pick: 'e1'}, {move: 'e1-e2'},
-        {reply: 'g5-g6'}, {pick: 'e2', plain: true}, {say: 'For 5 turns it also shoots two squares in a line.'}, {reply: 'e2-e4'}]}),
+        {reply: 'g5-g6'}, {pick: 'e2', plain: true}, {say: 'For 5 turns it shoots two squares in a line and stays put.'}, {reply: 'e2-e4'}]}),
     snare: H('Status', 'A hidden trap your opponent cannot see.',
       [['place', 'After your move', 'make a normal move, then hide the snare on an empty square in your half.'],
         ['capture', 'Springs', 'an enemy piece that is not a king dies on it. A king clears it. Your own pieces are safe.'],
