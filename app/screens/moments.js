@@ -317,39 +317,44 @@
     const b = banner = {el: null, sweeping: true, anim: null, offKey: () => {}, pending: true};
     later(() => { if (banner === b) { banner = null; showBanner(id, opening, replaced); } }, 440);
   }
+  // VFX v2 (docs/review/vfx-v2-mockup.html, approved 2026-12-12): each world arrives with its own art over the board
+  // (CM.fx.entrance draws it on this stage, sized like the board) under a name plate: the kicker (this game's world,
+  // the world changes, or Replaces ...), the name and the rule. 1600 ms; a tap anywhere on the stage or Escape skips.
+  // Reduced motion: the art only fades, and the plate stays still with a Dismiss button; clicks pass everywhere else.
+  const PLATE = {duel: [71, 84], race: [50, 74], hill: [80, 84], chaos: [50, 84]}; // plate centre y and width, % of the board
   function showBanner(id, opening, replaced) {
     endBanner();
     const card = cards[id];
     if (!card) return;
-    const el = h('div', 'mo-banner' + (reduced() ? ' is-static' : ''));
+    const still = reduced();
+    const el = h('div', 'mo-banner' + (still ? ' is-static' : ''));
     el.setAttribute('role', 'status');
-    const band = h('div', 'mo-banner__band');
-    const text = h('div', 'mo-banner__text');
-    text.append(h('p', 'mo-kicker mo-kicker--chaos', CM.t(opening ? 'moments.banner.opening' : 'moments.banner.changes')), h('p', 'mo-banner__name', CM.cardName(id)), h('p', 'mo-banner__rule', CM.cardText(id)));
-    if (cards[replaced]) text.append(h('p', 'mo-banner__replaces', CM.t('moments.banner.replaces', {replacedCard: replaced})));
-    band.append(text);
-    el.append(band);
     const rect = CM.table && CM.table.boardRect && CM.table.boardRect();
-    el.style.top = rect ? `${rect.top + rect.height / 2}px` : '50%'; // i18n-ok: CSS pixel value
-    const b = banner = {el, sweeping: !reduced(), anim: null};
+    if (rect && rect.width) Object.assign(el.style, {left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px', height: rect.height + 'px'}); // i18n-ok: CSS pixel values
+    else el.classList.add('is-centred');
+    const [y, w] = PLATE[id] || [50, 84];
+    const band = h('div', 'mo-banner__band');
+    band.style.top = y + '%'; band.style.width = w + '%'; // i18n-ok: CSS percentages
+    const kicker = cards[replaced] ? h('p', 'mo-banner__kicker mo-banner__replaces', CM.t('moments.banner.replaces', {replacedCard: replaced}))
+      : h('p', 'mo-banner__kicker', CM.t(opening ? 'moments.banner.opening' : 'moments.banner.changes'));
+    band.append(kicker, h('p', 'mo-banner__name', CM.cardName(id)), h('p', 'mo-banner__rule', CM.cardText(id)));
+    el.append(band);
+    const b = banner = {el, sweeping: !still, anim: null, stop: null};
     const onKey = e => { if (e.key === 'Escape' && banner === b) { e.preventDefault(); endBanner(); } }; // i18n-ok: key name
     b.offKey = () => document.removeEventListener('keydown', onKey, true);
     document.addEventListener('keydown', onKey, true);
-    if (reduced()) {
+    if (still) {
       band.append(button('btn btn--quiet mo-banner__close', CM.t('moments.banner.dismiss'), endBanner));
     } else {
-      band.addEventListener('click', endBanner);
-      band.setAttribute('aria-label', CM.t('moments.banner.skip', {name: CM.cardName(id), rule: CM.cardText(id)}));
+      el.addEventListener('click', endBanner);
+      el.setAttribute('aria-label', CM.t('moments.banner.skip', {name: CM.cardName(id), rule: CM.cardText(id)}));
     }
     root.append(el);
-    if (!reduced()) {
-      b.anim = band.animate([
-        {transform: 'translateX(-105%)', offset: 0, easing: ease().enter},
-        {transform: 'translateX(0)', offset: .24},
-        {transform: 'translateX(0)', offset: .8, easing: ease().exit},
-        {transform: 'translateX(105%)', offset: 1}
-      ], {duration: 1600, fill: 'both'});
-      text.animate([{transform: 'translateX(-40px)'}, {transform: 'none'}], {duration: 700, easing: ease().enter});
+    // The art goes in under the plate (CM.fx is absent on the test pages that do not load it).
+    if (CM.fx && CM.fx.entrance) { try { b.stop = CM.fx.entrance(el, id); } catch (err) { console.error('fx', err); } el.append(band); }
+    if (!still) {
+      b.anim = band.animate([{opacity: 0, transform: 'scale(.95)'}, {opacity: 1, transform: 'none', offset: .25},
+        {opacity: 1, transform: 'none', offset: .86}, {opacity: 0, transform: 'none'}], {duration: 1600, fill: 'both'});
       b.anim.finished.then(() => { if (banner === b) endBanner(); }, () => {});
     }
   }
@@ -359,6 +364,7 @@
     banner = null;
     b.offKey();
     if (b.anim) b.anim.cancel();
+    if (b.stop) b.stop();
     if (b.el) b.el.remove();
     flush();
   }

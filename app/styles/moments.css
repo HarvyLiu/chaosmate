@@ -168,32 +168,35 @@
 }
 
 /* ------------------------------------------------------------ world banner */
-.mo-banner { position: fixed; left: 0; right: 0; transform: translateY(-50%); display: grid; }
+/* VFX v2 (docs/review/vfx-v2-mockup.html): a stage over the board (fx.js entrance() draws each world's art on it)
+   under a name plate. Sizes are cqw of the board, as in the mockup. */
+.mo-banner { position: fixed; container-type: size; cursor: pointer; }
+.mo-banner.is-centred { left: 50%; top: 50%; width: min(92vw, 92vh); height: min(92vw, 92vh); translate: -50% -50%; }
 .mo-banner__band {
-  position: relative;
-  display: flex; align-items: center; justify-content: center; gap: var(--space-6);
-  padding: var(--space-5) var(--space-6);
-  background: linear-gradient(180deg, #e05a4a, #b8443a 22%, #b8443a);
-  -webkit-mask: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
-          mask: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
-  box-shadow: 0 14px 30px rgba(0, 0, 0, .35);
-  color: var(--cream-0);
-  text-align: center;
-  cursor: pointer;
+  position: absolute; left: 50%; translate: -50% -50%; z-index: 4;
+  display: grid; justify-items: center; text-align: center;
+  padding: 5cqw 4cqw 3.6cqw;
+  background: var(--cream-1); color: var(--ink-0);
+  border: .65cqw solid var(--felt-0); border-radius: 2cqw;
+  box-shadow: 0 .95cqw var(--felt-0), inset 0 0 0 .55cqw var(--cream-2), inset 0 0 0 .8cqw var(--gold-dark), var(--shadow-soft);
 }
-.mo-banner__band::before, .mo-banner__band::after {
-  content: ""; position: absolute; left: 8%; right: 8%; height: 3px;
-  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+.mo-banner__kicker {
+  position: absolute; top: -3.4cqw; justify-self: center; white-space: nowrap;
+  background: var(--chaos-dark); color: var(--cream-0);
+  border: .45cqw solid var(--felt-0); border-radius: .9cqw; padding: 1cqw 3.5cqw;
+  font: 800 2.55cqw/1.3 var(--font-ui); letter-spacing: .09em; text-transform: uppercase;
+  box-shadow: 0 .48cqw var(--felt-0);
 }
-.mo-banner__band::before { top: 0; }
-.mo-banner__band::after { bottom: 0; }
-.mo-banner__text { display: grid; gap: var(--space-1); max-width: 52ch; text-wrap: balance; }
-.mo-banner__text p { text-wrap: balance; }
-.mo-banner__text .mo-kicker--chaos { color: var(--cream-0); }
-.mo-banner__name { font: 900 clamp(1.8rem, 4.5vw, 2.8rem)/1.05 var(--font-display); letter-spacing: var(--display-tracking); text-shadow: 0 3px 0 rgba(11, 32, 25, .5); }
-.mo-banner__rule { font-weight: 600; color: var(--cream-1); }
-.mo-banner__replaces { margin-top: var(--space-1); font-size: .9em; font-style: italic; color: var(--cream-2); }
-/* Reduced motion: a static band that lets clicks through everywhere except its Dismiss button. */
+.mo-banner__kicker::before, .mo-banner__kicker::after {
+  content: ""; display: inline-block; vertical-align: middle; width: 1.65cqw; height: 1.65cqw; transform: rotate(45deg);
+  background: var(--gold); border: .23cqw solid var(--felt-0); margin: 0 2cqw .4cqw 0;
+}
+.mo-banner__kicker::after { margin: 0 0 .4cqw 2cqw; }
+.mo-banner__name { font: 900 6.6cqw/1.1 var(--font-display); letter-spacing: var(--display-tracking); color: var(--ink-0); }
+.mo-banner__rule { font: 600 3.18cqw/1.25 var(--font-ui); color: var(--ink-1); text-wrap: balance; margin-top: 1cqw; }
+.mo-banner__close { margin-top: 2cqw; color: var(--ink-0); }
+.mo-banner__close.btn--quiet::after { background: rgba(27, 36, 32, .06); box-shadow: inset 0 0 0 1.5px var(--ink-1); }
+/* Reduced motion: a still plate that lets clicks through everywhere except its Dismiss button. */
 #overlay.mo-layer > .mo-banner.is-static, .mo-banner.is-static .mo-banner__band { pointer-events: none; cursor: default; }
 .mo-banner.is-static .mo-banner__close { pointer-events: auto; }
 

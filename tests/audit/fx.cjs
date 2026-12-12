@@ -101,7 +101,8 @@ async function main() {
     ok(flies.length > 0 && flies.every(f => f.cards.length > 0 && f.cards.every(c => /cm-card--back/.test(c) && !/rarity-/.test(c))), `extra draw flies as a card back only: ${JSON.stringify(flies)}`);
     await passTurn(page);
 
-    // Black plays a world (woken): table vignette, sweeps, objective glow, board jolt; under 50 ms per frame.
+    // Black plays a world (woken): VFX v2 Crown Run entrance (shade, finish lines, kings, sparks) under the name plate,
+    // objective glow; no shared red sweep and no jolt (only Trial by Combat strikes); under 50 ms per frame.
     await page.eval(() => { CM.match.s = {...CM.match.s, woken: ['race']}; CM.match.hands.Black = ['race']; CM.bus.emit('reveal', {seat: 'Black', newest: null}); return true; });
     await page.wait(500);
     await reset(page);
@@ -116,9 +117,23 @@ async function main() {
     console.log(`  world played: worst main-thread work ${wj.worstWork} ms, rAF max ${wj.rafMax} ms (info) over ${wj.frames} frames`);
     ok(wj.worstWork < 50, `world played: main-thread work per frame < 50 ms (worst ${wj.worstWork}; ${JSON.stringify(wj.entries)})`);
     k = await kinds(page);
-    for (const c of ['fx-vignette', 'fx-sweep', 'fx-objglow', 'fx-glow']) ok(k.includes(c), `world played shows ${c} (${k})`);
-    ok(await page.eval('window.__jolt') >= 1 && await page.eval('CM.fx.played().includes("world")'), 'world played jolts the board (Wild)');
+    for (const c of ['fx-shade', 'fx-finish', 'fx-art', 'fx-line', 'fx-spark', 'fx-objglow']) ok(k.includes(c), `Crown Run entrance shows ${c} (${k})`);
+    ok(!/fx-vignette|fx-sweep|fx-glow/.test(k), `the shared red world sweep is gone (${k})`);
+    ok(await page.eval('window.__jolt') === 0 && await page.eval('CM.fx.played().includes("world") && CM.fx.played().includes("world:race")'), 'Crown Run entrance: noted, no board jolt');
     await page.screenshot(path.join(shots, 'fx-world-1366x768.png'));
+    await page.waitFor('!document.querySelector("#overlay .mo-banner")', 3000);
+    await reset(page);
+    await page.eval(() => { window.__jolt = 0; CM.bus.emit('world', {id: 'duel', replaced: 'race'}); return true; });
+    await page.waitFor('document.querySelector("#overlay .mo-banner .fx-art")', 2000);
+    await page.wait(500);
+    k = await kinds(page);
+    ok(['fx-shade', 'fx-art', 'fx-spark'].every(c => k.includes(c)) && await page.eval('document.querySelectorAll("#overlay .mo-banner .fx-art").length === 4'), `Trial by Combat entrance: guard, two blades, flash (${k})`);
+    ok(await page.eval('document.querySelector(".mo-banner__replaces").textContent === "Replaces Crown Run" && /Trial by Combat/.test(document.querySelector(".mo-banner__name").textContent)'), 'plate: Replaces kicker and the world name');
+    ok(await page.eval('window.__jolt') === 1, 'Trial by Combat: the blades strike the board once');
+    // The handoff curtain (a modal dialog) is already up in this run, so the tap is dispatched on the stage itself.
+    await page.eval(() => { document.querySelector('#overlay .mo-banner').click(); return true; });
+    ok(await page.eval('!document.querySelector("#overlay .mo-banner") && !document.querySelector(".fx-v2")'), 'a tap skips the entrance and removes its art');
+    ok(await page.eval('CM.fx.count()') < 48, 'skipped entrance leaves no live elements behind');
 
     // Sound row in the match menu: four levels; Low is stored and pressed.
     await page.waitFor('CM.match.phase === "handoff" || CM.match.phase === "play"', 3000);
@@ -166,22 +181,62 @@ async function main() {
 async function statusRun() {
   await cdp.run(url, {width: 1366, height: 768}, async page => {
     await toTable(page);
+    // Emits an effect and returns how many elements of each v2 kind it drew (the first class name).
+    const drawn = async (e, wait) => {
+      await reset(page);
+      await page.eval(ev => { CM.bus.emit('effect', ev); return true; }, e);
+      await page.wait(wait || 350);
+      return page.eval('window.__fxOnly().reduce((o, f) => { const c = f.cls.split(" ")[0]; o[c] = (o[c] || 0) + 1; return o; }, {})');
+    };
+    let d = await drawn({kind: 'spring', seat: 'White', at: 40, piece: 'n', result: 'sprung', by: 'Black'});
+    ok(d['fx-snare'] === 1 && d['fx-loop'] === 1 && d['fx-ghost'] === 1 && await page.eval('CM.fx.played().includes("spring")'), `a sprung snare: snare square, closing loop, the knight's ghost (${JSON.stringify(d)})`);
+    d = await drawn({kind: 'die', seat: 'White', at: 27, piece: 'p'});
+    ok(d['fx-spirit'] === 1 && d['fx-ghost'] === 1 && d['fx-smoke'] === 1 && await page.eval('CM.fx.played().includes("die")'), `a plague death: ghost, smoke, rising spirit (${JSON.stringify(d)})`);
+    d = await drawn({kind: 'convert', seat: 'White', at: 28, piece: 'N'});
+    ok(d['fx-seal'] === 1 && d['fx-spark'] === 5 && await page.eval('CM.fx.played().includes("convert")'), `Love Potion: a heart seals the won piece (${JSON.stringify(d)})`);
+    d = await drawn({kind: 'defect', seat: 'White', at: [3, 11, 19]});
+    ok(d['fx-seal'] === 3 && d['fx-line'] === 2 && await page.eval('CM.fx.played().includes("defect")'), `a defecting queen leads two followers, a heart on each (${JSON.stringify(d)})`);
+    d = await drawn({kind: 'grow', seat: 'White', at: 18, piece: 'R'});
+    ok(d['fx-line'] === 1 && d['fx-spark'] === 8 && d['fx-halo'] === 1 && await page.eval('CM.fx.played().includes("grow")'), `Ugly Duckling grows: bar, rising sparks, halo (${JSON.stringify(d)})`);
+    d = await drawn({kind: 'fuse', seat: 'White', at: 42, lost: [57, 58]});
+    ok(d['fx-ghost'] === 2 && d['fx-line'] === 2 && d['fx-halo'] === 3 && d['fx-spark'] === 14 && await page.eval('CM.fx.played().includes("fuse")'), `Here Be Dragons: the knight and bishop fly into the Dragon (${JSON.stringify(d)})`);
+    // Without a move first, a ranged effect has no from square: only the impact.
+    d = await drawn({kind: 'shot', seat: 'White', at: 36, piece: 'n'});
+    ok(d['fx-sight'] === 1 && d['fx-halo'] === 1 && !d['fx-pellet'] && await page.eval('CM.fx.played().includes("shot")'), `a Blunderbuss shot without a move: sight and impact only (${JSON.stringify(d)})`);
+    d = await drawn({kind: 'scorch', seat: 'Black', at: 28, n: 2});
+    ok(d['fx-halo'] === 1 && !d['fx-orb'] && await page.eval('CM.fx.played().includes("scorch")'), `a scorch without a move: impact only (${JSON.stringify(d)})`);
+    // Real ranged moves: the mover stays; a projectile flies from it.
+    const setBoard = b => page.eval(sqs => { const s = CM.match.s, b = s.b.slice(); for (const [i, p] of Object.entries(sqs)) b[i] = p; CM.match.s = {...s, b}; CM.bus.emit('reveal', {seat: 'White', newest: null}); return true; }, b);
+    await setBoard({36: 'D', 19: 'p'});
+    await page.wait(300);
+    await reset(page);
+    await page.eval(() => { CM.session.select(36); CM.session.select(19); return true; });
+    await page.wait(300);
+    d = await page.eval('window.__fxOnly().reduce((o, f) => { const c = f.cls.split(" ")[0]; o[c] = (o[c] || 0) + 1; return o; }, {})');
+    ok(d['fx-orb'] === 5 && d['fx-ghost'] === 1 && !d['fx-shard'] && await page.eval('CM.match.s.b[36] === "D" && CM.match.s.b[19] === ""'), `burn: five embers fly from the Dragon, which stays; the pawn's ghost; no capture shards (${JSON.stringify(d)})`);
+    await passTurn(page);
+    await page.eval(() => { const s = CM.match.s, b = s.b.slice(); b[24] = 'r'; b[25] = 'p'; b[29] = 'D'; CM.match.s = {...s, b}; CM.bus.emit('reveal', {seat: 'Black', newest: null}); return true; });
+    await page.wait(300);
+    await reset(page);
+    await page.eval(() => { CM.session.select(24); CM.session.select(29); return true; });
+    await page.wait(300);
+    d = await page.eval('window.__fxOnly().reduce((o, f) => { const c = f.cls.split(" ")[0]; o[c] = (o[c] || 0) + 1; return o; }, {})');
+    ok(d['fx-orb'] === 1 && d['fx-line'] === 1 && await page.eval('CM.match.s.b[24] === "r" && CM.match.s.b[29] === "D" && CM.fx.played().includes("scorch")'), `fireball: one orb along the rank through the pawn, rook and Dragon stay (${JSON.stringify(d)})`);
+    await passTurn(page);
+    // A status card lands: Tin Soldier on the moved knight.
+    await page.eval(() => { CM.match.hands.White = ['tin']; CM.bus.emit('reveal', {seat: 'White', newest: null}); return true; });
+    await page.wait(400);
+    await reset(page);
+    await page.eval(() => { CM.session.arm(0); CM.session.select(62); CM.session.select(45); return true; });
+    await page.wait(700);
+    d = await page.eval('window.__fxOnly().reduce((o, f) => { const c = f.cls.split(" ")[0]; o[c] = (o[c] || 0) + 1; return o; }, {})');
+    ok(d['fx-seal'] === 1 && await page.eval('CM.fx.played().includes("status:shield")'), `Tin Soldier: a shield seal lands on the knight (${JSON.stringify(d)})`);
     const rings = async (e, wait) => {
       await reset(page);
       await page.eval(ev => { CM.bus.emit('effect', ev); return true; }, e);
       await page.wait(wait || 350);
-      return page.eval('window.__fxOnly().filter(f => /^fx-ring/.test(f.cls)).length');
+      return page.eval('window.__fxOnly().filter(f => /^fx-/.test(f.cls)).length');
     };
-    ok(await rings({kind: 'spring', seat: 'White', at: 40, piece: 'n', result: 'sprung', by: 'Black'}) === 1 && await page.eval('CM.fx.played().includes("spring")'), 'a sprung snare rings its square');
-    ok(await rings({kind: 'die', seat: 'White', at: 27, piece: 'p'}) === 1 && await page.eval('CM.fx.played().includes("die")'), 'a plague death rings its square');
-    ok(await rings({kind: 'convert', seat: 'White', at: 28, piece: 'N'}) === 1 && await page.eval('CM.fx.played().includes("convert")'), 'Love Potion rings the won piece');
-    ok(await rings({kind: 'defect', seat: 'White', at: [3, 11, 19]}) === 3 && await page.eval('CM.fx.played().includes("defect")'), 'a defecting queen and her two followers each ring');
-    ok(await rings({kind: 'grow', seat: 'White', at: 18, piece: 'R'}) === 1 && await page.eval('CM.fx.played().includes("grow")'), 'Ugly Duckling rings its square');
-    // Cards v2 stage 4: the fuse rings the Dragon and both lost squares; a burn and a scorch ring their square.
-    ok(await rings({kind: 'fuse', seat: 'White', at: 42, lost: [57, 58]}) === 3 && await page.eval('CM.fx.played().includes("fuse")'), 'Here Be Dragons rings the Dragon and both lost squares');
-    ok(await rings({kind: 'burn', seat: 'White', at: 20, piece: 'p'}) === 1 && await page.eval('CM.fx.played().includes("burn")'), 'a burn rings the burned pawn');
-    ok(await rings({kind: 'shot', seat: 'White', at: 36, piece: 'n'}) === 1 && await page.eval('CM.fx.played().includes("shot")'), 'a Blunderbuss shot rings the shot piece');
-    ok(await rings({kind: 'scorch', seat: 'Black', at: 28, n: 1}) === 1 && await rings({kind: 'scorch', seat: 'Black', at: 28, n: 2}) === 1 && await page.eval('CM.fx.played().includes("scorch")'), 'a fireball rings the Dragon at one and at two marks');
     await page.eval(() => { CM.fx.clear(); return true; });
     const before = await page.eval('CM.fx.played().length');
     ok(await rings({kind: 'trap', seat: 'White', at: 40}) === 0 && await rings({kind: 'spring', seat: 'White', at: 40, piece: 'n', result: 'held', by: 'White'}) === 0, 'a hidden or held snare shows nothing on the board');
@@ -232,7 +287,7 @@ async function reducedRun() {
         const list = Array.isArray(kf) ? kf : [kf];
         // Movement = a transform that changes between keyframes (a fixed rotate or offset is not movement).
         const moving = new Set(list.map(f => (f && f.transform) || 'none')).size > 1;
-        if (moving && this.closest && (this.closest('.fx, .fx-table') || this.matches('[data-board]'))) window.__transformAnims.push(this.className + ' ' + JSON.stringify(list.map(f => f.transform)));
+        if (moving && this.closest && (this.closest('.fx, .fx-table, .mo-banner') || this.matches('[data-board]'))) window.__transformAnims.push(this.className + ' ' + JSON.stringify(list.map(f => f.transform)));
         return orig.call(this, kf, o);
       };
       return true;
@@ -246,6 +301,10 @@ async function reducedRun() {
     await page.wait(400);
     const k = await kinds(page);
     ok(/fx-ring/.test(k) && /fx-veil/.test(k) && !/fx-wave|fx-glow|fx-shard|fx-comet/.test(k), `reduced motion: fades only, no wave, glow, shards or comet (${k})`);
+    await page.eval(() => { CM.bus.emit('effect', {kind: 'die', seat: 'White', at: 27, piece: 'p'}); CM.bus.emit('world', {id: 'chaos'}); return true; });
+    await page.waitFor('document.querySelector("#overlay .mo-banner.is-static .fx-cardback")', 2000);
+    ok(await page.eval('!!document.querySelector(".fx-spirit") && !!document.querySelector(".mo-banner__close")'), 'reduced motion: the plague spirit and the Pandemonium art still show; the plate is still with Dismiss');
+    await page.click('.mo-banner__close');
     const moving = await page.eval('window.__transformAnims');
     ok(moving.length === 0, `reduced motion: no transform keyframes on fx or the board: ${JSON.stringify(moving)}`);
     clean(page, 'reduced');

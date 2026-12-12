@@ -24,3 +24,57 @@
 .fx-sweep > i.fx-sweep__law { top: 0; bottom: 0; width: 100%; background: linear-gradient(90deg, transparent, rgba(244, 193, 79, .55), transparent); }
 .fx-vignette { inset: 0; background: radial-gradient(ellipse at 50% 50%, transparent 35%, rgba(224, 90, 74, .55) 100%); }
 .fx-objglow { border-radius: var(--radius-panel); box-shadow: inset 0 0 0 3px var(--chaos), inset 0 0 30px rgba(224, 90, 74, .5); }
+
+/* VFX v2 (docs/review/vfx-v2-mockup.html, approved 2026-12-12; fx.js scene()): sizes in cqw of the board, so the
+   board layer and the world banner stage are size containers. .is-soft is the glowing look of the status moments,
+   the burn and the shot; the inked look (worlds, fireball) matches the printed card art. */
+.fx { container-type: size; }
+.fx-v2 { position: absolute; translate: -50% -50%; color: var(--c); opacity: 0; pointer-events: none; }
+.fx-halo { border: .55cqw solid; border-radius: 50%; box-shadow: 0 0 0 .23cqw var(--ink-0), inset 0 0 0 .2cqw var(--ink-0); }
+.fx-spark { background: currentColor; border: .24cqw solid var(--felt-0); border-radius: 14%; }
+.fx-shade { background: radial-gradient(ellipse, color-mix(in srgb, var(--felt-0) 45%, transparent), color-mix(in srgb, var(--felt-0) 76%, transparent)); }
+.fx-art { filter: drop-shadow(0 .65cqw var(--felt-0)); z-index: 2; }
+.fx-art svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.fx-cardback { z-index: 1; border: .52cqw solid var(--felt-0); border-radius: 9%;
+  box-shadow: inset 0 0 0 .45cqw var(--gold), inset 0 0 0 1cqw var(--felt-2), 0 .6cqw var(--felt-0);
+  background: repeating-linear-gradient(45deg, transparent 0 1.7cqw, var(--gold-dark) 1.7cqw 1.85cqw), repeating-linear-gradient(-45deg, var(--felt-3) 0 1.7cqw, var(--gold-dark) 1.7cqw 1.85cqw); }
+.fx-cardback::after { content: ""; position: absolute; inset: 34% 26%; background: var(--gold); border: .6cqw solid var(--felt-0); transform: rotate(45deg); }
+.fx-finish { background: repeating-conic-gradient(var(--cream-1) 0 25%, var(--felt-0) 0 50%) 0 0 / 4cqw 4cqw; border-block: .4cqw solid var(--felt-0); }
+.fx-line { background: linear-gradient(90deg, transparent, currentColor); transform-origin: left; }
+.fx-orb { border-radius: 50%; background: var(--cream-0); border: .32cqw solid var(--felt-0);
+  box-shadow: inset 0 0 0 .72cqw currentColor, inset 0 0 0 1.4cqw var(--gold), 0 .32cqw var(--chaos-dark); }
+.fx-orb::before { content: ""; position: absolute; right: 64%; top: -9%; width: 210%; height: 118%;
+  background: linear-gradient(var(--st-scorch) 20%, var(--gold) 20% 40%, var(--cream-0) 40% 60%, var(--gold) 60% 80%, var(--st-scorch) 80%);
+  clip-path: polygon(0 5%, 56% 19%, 38% 0, 100% 11%, 100% 89%, 23% 100%, 48% 72%, 0 54%, 40% 43%); }
+.fx-sight { border: .72cqw solid currentColor; border-radius: 50%; box-shadow: 0 0 0 .35cqw var(--felt-0), inset 0 0 0 .35cqw var(--felt-0); z-index: 3; }
+.fx-sight::before, .fx-sight::after { content: ""; position: absolute; inset: -24% 44%;
+  background: linear-gradient(currentColor 28%, transparent 28% 72%, currentColor 72%);
+  filter: drop-shadow(.25cqw 0 var(--felt-0)) drop-shadow(-.25cqw 0 var(--felt-0)); }
+.fx-sight::after { transform: rotate(90deg); }
+.fx-halo.is-soft { border: .6cqw solid; box-shadow: 0 0 1.6cqw currentColor, inset 0 0 1.2cqw currentColor; }
+.fx-spark.is-soft { border: 0; border-radius: 0; box-shadow: 0 0 .8cqw currentColor; }
+.fx-line.is-soft { background: linear-gradient(90deg, transparent, currentColor 65%, var(--cream-0)); box-shadow: 0 0 1cqw currentColor; }
+.fx-orb.is-soft { border: 0; background: radial-gradient(var(--cream-0) 12%, var(--gold) 35%, var(--st-duck) 46%, currentColor 65%);
+  box-shadow: 0 0 1cqw .4cqw currentColor, 0 0 3cqw var(--gold); }
+.fx-orb.is-soft::before { top: 0; right: 70%; width: 190%; height: 100%; background: linear-gradient(90deg, transparent, currentColor 65%, var(--gold));
+  clip-path: polygon(0 15%, 52% 27%, 32% 0, 100% 10%, 100% 90%, 15% 100%, 44% 68%, 0 58%, 40% 48%); }
+.fx-pellet { background: var(--ink-0); border: .4cqw solid var(--cream-1); border-radius: 50%; box-shadow: 0 0 1cqw var(--gold); }
+.fx-smoke { background: radial-gradient(currentColor, transparent 70%); border-radius: 50%; }
+.fx-seal { background: currentColor; }
+.fx-snare { border: .52cqw dashed currentColor; border-radius: 1cqw; box-shadow: inset 0 0 3cqw currentColor; }
+.fx-loop { border: .62cqw solid var(--gold); border-radius: 50%; box-shadow: 0 0 0 .32cqw var(--felt-0), inset 0 0 0 .32cqw var(--felt-0); }
+.fx-loop::before { content: ""; position: absolute; right: 6%; bottom: 75%; width: .65cqw; height: 7cqw; background: var(--gold);
+  box-shadow: 0 0 0 .28cqw var(--felt-0); transform-origin: bottom; transform: rotate(32deg); border-radius: 1cqw; }
+.fx-loop::after { content: ""; position: absolute; right: 0; top: -16%; width: 2cqw; height: 1.65cqw; border-radius: 40%;
+  background: var(--gold-dark); border: .3cqw solid var(--felt-0); transform: rotate(28deg); }
+/* The plague spirit: the head leads, the taper stretches from the square before it lifts clear. */
+.fx-spirit { z-index: 3; filter: drop-shadow(0 0 .55cqw currentColor) drop-shadow(0 0 1cqw currentColor); }
+.fx-spirit i, .fx-spirit b { position: absolute; inset: 0; border-radius: 50%; background: currentColor; }
+.fx-spirit b { background: linear-gradient(color-mix(in srgb, var(--cream-0) 65%, currentColor), currentColor 88%); }
+.fx-spirit b::after { content: ""; position: absolute; inset: 26% 18% 32%; transform: skewX(-9deg);
+  background: radial-gradient(ellipse 13% 45% at 24% 50%, var(--cream-0) 80%, transparent 100%), radial-gradient(ellipse 13% 45% at 76% 50%, var(--cream-0) 80%, transparent 100%); }
+.fx-mantle { background: linear-gradient(102deg, var(--chaos-dark) 0 26%, var(--chaos) 27% 68%, var(--chaos-dark) 69%);
+  clip-path: polygon(25% 0, 50% 9%, 75% 0, 100% 100%, 50% 77%, 0 100%); }
+.fx-mantle::before { content: ""; position: absolute; top: 12%; left: 41%; width: 18%; aspect-ratio: 1; background: var(--gold); border-radius: 50%; box-shadow: 0 .25cqw var(--chaos-dark); }
+/* A piece the board has already removed or changed, kept on its square until the effect reaches it. */
+.fx-ghost { padding: .4cqw; z-index: 1; }

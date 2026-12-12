@@ -165,6 +165,12 @@ async function suite(page, tag, o) {
   await page.waitFor('document.querySelector("#overlay .mo-banner")', 2000);
   ok(await page.eval('/Trial by Combat/.test(document.querySelector(".mo-banner").textContent) && /How to win/.test(document.querySelector(".mo-banner").textContent)'), 'banner names the card and the new win condition');
   ok(await page.eval('!document.querySelector(".mo-banner__replaces")'), 'no world was replaced: no Replaces line');
+  // VFX v2: the entrance stage covers the board exactly and its name plate lies inside it.
+  ok(await page.eval(() => {
+    const s = document.querySelector('#overlay .mo-banner').getBoundingClientRect(), b = CM.table.boardRect(), p = document.querySelector('.mo-banner__band').getBoundingClientRect();
+    return Math.abs(s.left - b.left) < 1 && Math.abs(s.top - b.top) < 1 && Math.abs(s.width - b.width) < 1 && p.left >= s.left && p.right <= s.right && p.bottom <= s.bottom;
+  }), 'world entrance: stage over the board, plate inside it');
+  ok(await page.eval('document.querySelector(".mo-banner__kicker").textContent === CM.t("moments.banner.changes")'), 'plate kicker: the world changes');
   if (!o.reduced) {
     await page.wait(500);
     await shot('banner');
