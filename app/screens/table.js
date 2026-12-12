@@ -11,8 +11,8 @@
 // once under reduced motion.
 // CM.table = {squareRect(sq), boardRect(), handHost()} \u2014 each returns null while unmounted.
 (function () {
-  const NAMES = {p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king'};
-  const LETTER = {p: '', n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K'};
+  const NAMES = {p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king', d: 'dragon'};
+  const LETTER = {p: '', n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K', d: 'D'};
   const FAN_MAX = 8;
   const fine = matchMedia('(hover: hover) and (pointer: fine)');
   let ui = null, rotateHinted = false;
@@ -272,9 +272,10 @@
       charm: '<svg class="ico" viewBox="0 0 10 10"><path d="M5 8.6 1.4 5A2.1 2.1 0 0 1 5 2.6 2.1 2.1 0 0 1 8.6 5Z"/></svg>',
       follower: '<svg class="ico" viewBox="0 0 10 10"><path class="stk" d="M5 8.1 2.1 5.2A1.8 1.8 0 0 1 5 3 1.8 1.8 0 0 1 7.9 5.2Z"/></svg>',
       plague: '<svg class="ico" viewBox="0 0 10 10"><circle cx="5" cy="5" r="2"/><circle cx="5" cy="1.6" r="1.1"/><circle cx="2" cy="7" r="1.1"/><circle cx="8" cy="7" r="1.1"/></svg>',
-      snare: '<svg class="ico" viewBox="0 0 10 10"><path class="stk" d="M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5"/><circle class="stk" cx="5" cy="5" r="3.2"/></svg>'
+      snare: '<svg class="ico" viewBox="0 0 10 10"><path class="stk" d="M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5"/><circle class="stk" cx="5" cy="5" r="3.2"/></svg>',
+      scorch: '<svg class="ico" viewBox="0 0 10 10"><path d="M5 0C6 3 9 4 9 7a4 3 0 0 1-8 0c0-2 2-3 2-5 1 1 1 2 2 2C5 3 5 1 5 0Z"/></svg>'
     };
-    const ST = {shield: 'shield', taunt: 'cloak', cygnet: 'duckling', gun: 'blunder', charm: 'charm', follower: 'follower', sick: 'plague', trap: 'snare'};
+    const ST = {shield: 'shield', taunt: 'cloak', cygnet: 'duckling', gun: 'blunder', charm: 'charm', follower: 'follower', sick: 'plague', trap: 'snare', scorch: 'scorch'};
     const turnsOf = s => Math.max(1, Math.ceil((s.plies || 0) / 2));
     const turnWord = n => `${n} ${n === 1 ? 'turn' : 'turns'}`;
     // One status as {st (data-st), n (chip text or ''), dying, label}.
@@ -287,14 +288,15 @@
       if (s.kind === 'charm') return {st, n: String(t), label: `charmed, ${turnWord(t)}`};
       if (s.kind === 'follower') return {st, n: '', label: 'follower'};
       if (s.kind === 'sick') return {st, n: String(t), dying: (s.plies || 0) <= 2, label: `plague, dies in ${turnWord(t)}`};
+      if (s.kind === 'scorch') return {st, n: String(s.n || 1), hot: (s.n || 1) >= 2, label: `scorched, ${s.n || 1} of 2 marks${(s.n || 1) >= 2 ? ', any piece can capture it' : ''}`};
       return {st: st || 'snare', n: '', label: 'snare'};
     }
     const SNARE_MARK = `<span class="st-snare" data-st="snare"><span class="st-pill" data-st="snare">${ICON.snare}</span></span>`;
     function badgeHTML(list) {
       const vis = list.slice(0, 2); // a third status is named in the square's label only
-      const rings = vis.map((x, i) => `<span class="st-ring${i ? ' r2' : ''}${x.dying ? ' is-dying' : ''}${x.st === 'follower' ? ' is-follow' : ''}" data-st="${x.st}"></span>`).join('');
+      const rings = vis.map((x, i) => `<span class="st-ring${i ? ' r2' : ''}${x.dying ? ' is-dying' : ''}${x.hot ? ' is-hot' : ''}${x.st === 'follower' ? ' is-follow' : ''}" data-st="${x.st}"></span>`).join('');
       const chips = vis.filter(x => x.st !== 'follower');
-      return rings + chips.map((x, i) => `<span class="st-chip${chips.length > 1 ? (i ? ' r' : ' l') : ''}${x.dying ? ' is-dying' : ''}" data-st="${x.st}">${ICON[x.st]}${x.n}</span>`).join('');
+      return rings + chips.map((x, i) => `<span class="st-chip${chips.length > 1 ? (i ? ' r' : ' l') : ''}${x.dying ? ' is-dying' : ''}${x.hot ? ' is-hot' : ''}" data-st="${x.st}">${ICON[x.st]}${x.n}</span>`).join('');
     }
     // Pass & Play: a snare shows only while the hand of the seat that hid it is up. Online: whatever the server sent.
     function trapsShown() {
@@ -314,7 +316,7 @@
       for (const t of s.status || []) if (t.kind !== 'trap') (by[t.at] = by[t.at] || []).push(stInfo(t));
       st.pieces.forEach((node, i) => {
         if (!node) return;
-        const list = by[i] || [], key = list.map(x => x.st + x.n + (x.dying ? '!' : '')).join('|');
+        const list = by[i] || [], key = list.map(x => x.st + x.n + (x.dying ? '!' : '') + (x.hot ? '*' : '')).join('|');
         if (list.length) words[i] = list.map(x => x.label);
         if ((node.dataset.stk || '') === key) return;
         let box = node.querySelector(':scope > .pc__st');
@@ -361,7 +363,7 @@
         t.toggle('is-movable', movable);
         t.toggle('is-target', target);
         let label = `${square(i)}, ${p ? `${side(p)} ${NAMES[p.toLowerCase()]}` : 'empty'}` +
-          (i === sel ? ', selected' : '') + (placing && cardOnly.includes(i) ? (pk === 'snare' ? ', hide the snare here' : pk === 'convert' ? ', win this piece' : ', place the pawn here') : target ? (cardOnly.includes(i) ? ', card move destination' : ', legal destination') : '');
+          (i === sel ? ', selected' : '') + (placing && cardOnly.includes(i) ? (pk === 'snare' ? ', hide the snare here' : pk === 'convert' ? ', win this piece' : pk === 'fuse' ? ', lose this bishop' : ', place the pawn here') : target ? (cardOnly.includes(i) ? ', card move destination' : ', legal destination') : '');
         const wl = words[i] ? `, ${words[i].join(', ')}` : '';
         label += wl;
         if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
@@ -617,7 +619,7 @@
     // A faint pawn on the hovered square, the moving piece shown on its destination, and the prompt.
     function ghostAt(i) {
       const kind = M.placing ? M.placing.kind || 'place' : 'place';
-      if (i < 0 || M.phase !== 'place' || kind === 'convert') { if (st.ghost) st.ghost.hidden = true; return; }
+      if (i < 0 || M.phase !== 'place' || kind === 'convert' || kind === 'fuse') { if (st.ghost) st.ghost.hidden = true; return; }
       if (!st.ghost) {
         st.ghost = document.createElement('span');
         st.ghost.className = 'pc is-ghost';
@@ -646,7 +648,7 @@
       if (P.cap) P.cap.classList.remove('is-previewed');
       if (back && st.pieces[P.from] === P.node) place(P.node, P.from);
     }
-    const PICK = {place: ['Drummer Boy', 'Place a pawn on your second rank.'], snare: ['Snare', 'Hide your snare in your half.'], convert: ['Love Potion', 'Pick a piece to win.']};
+    const PICK = {place: ['Drummer Boy', 'Place a pawn on your second rank.'], snare: ['Snare', 'Hide your snare in your half.'], convert: ['Love Potion', 'Pick a piece to win.'], fuse: ['Here Be Dragons', 'Pick the bishop to lose.']};
     function ask(show, kind) {
       if (show) { const c = PICK[kind] || PICK.place; el.askTitle.textContent = c[0]; el.askText.textContent = c[1]; }
       if (el.ask.hidden === !show) return;
@@ -766,7 +768,7 @@
     });
     on('world', () => objective(true));
     // Online there is no curtain: say what the other seat's card did (a stolen card is named to its owner).
-    const NEW_FX = new Set(['trap', 'spring', 'die', 'convert', 'defect', 'grow']); // sentences that stand alone, for both seats
+    const NEW_FX = new Set(['trap', 'spring', 'die', 'convert', 'defect', 'grow', 'fuse', 'burn', 'scorch']); // sentences that stand alone, for both seats
     on('effect', e => {
       if (!M.seat || !e || !CM.moments || typeof CM.moments.effectText !== 'function') return;
       const mover = M.lastMove && M.lastMove.seat;

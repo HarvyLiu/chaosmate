@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Dragon piece and scorch marks: mockup</title>
+<style>
+body { margin: 0; padding: 20px; background: #1d2b28; color: #f3ead2; font: 14px/1.4 system-ui, sans-serif; }
+h2 { font-size: 16px; margin: 18px 0 6px; } p { margin: 0 0 8px; color: #cfc6ad; max-width: 760px; }
+.row { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start; }
+.opt { background: #24352f; border-radius: 10px; padding: 10px 12px; }
+.opt b { display: block; margin-bottom: 6px; }
+.sqs { display: flex; }
+.sq { --u: 72px; width: var(--u); height: var(--u); position: relative; display: grid; place-items: center; }
+.sq.l { background: #e9dcb6; } .sq.d { background: #7f9a7a; }
+.chessman { display: block; width: 88%; height: 88%; --body: #283a39; --edge: #182724; position: relative; z-index: 1; }
+.chessman.ivory { --body: #fff5d9; --edge: #4c4636; }
+.sq.small { --u: 40px; }
+/* scorch variant B: ring + count chip */
+.ring { position: absolute; left: 11%; right: 11%; bottom: 6%; height: 26%; border-radius: 50%; border: calc(var(--u) * .075) solid #e0702e; box-shadow: 0 0 0 calc(var(--u) * .03) #182724; }
+.chip { position: absolute; z-index: 2; bottom: -1%; left: 50%; transform: translateX(-50%); height: calc(var(--u) * .3); min-width: calc(var(--u) * .3); padding: 0 calc(var(--u) * .06); border-radius: 999px; background: #e0702e; color: #1b1208; font: 700 calc(var(--u) * .2)/calc(var(--u) * .3) system-ui; display: flex; align-items: center; gap: 1px; box-shadow: 0 0 0 calc(var(--u) * .03) #182724; }
+.chip svg { width: calc(var(--u) * .2); height: calc(var(--u) * .2); }
+.ring.hot { border-color: #c2283a; } .chip.hot { background: #c2283a; color: #fff5d9; }
+/* scorch variant S: soot on the piece itself */
+.soot { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+</style></head><body>
+<h1 style="font-size:20px;margin:0 0 4px">Here Be Dragons: the Dragon piece and scorch marks</h1>
+<p>The Dragon after the user's reference (2026-12-12): a bold S-shaped body, a right-facing head with three swept-back frills, an open toothed jaw and a slanted eye, a small tree-shaped fin, on a flat slab base. Body and edge colours come from the side, like every chessman. Large, then at the table size (72 px, beside the knight) and the phone size (40 px).</p>
+
+<h2>1. Dragon piece</h2>
+<div class="sqs" id="big" style="margin-bottom:10px"></div>
+<div class="row" id="pieces"></div>
+
+<h2>2. Scorch marks (0, 1, 2 fireballs)</h2>
+<p>Stage 3 badge style (variant B): an ember ring under the piece plus a count chip with a flame. At two marks it turns crimson: any piece can capture it now.</p>
+<div class="row" id="scorch"></div>
+
+<script>
+const BASE = '<path d="M22 41h20l1 5 7 4v5H14v-5l7-4Z"/><path d="M19 50h26" fill="none"/>';
+const heads = {
+  n: '<path d="m20 41 5-8 9-6-8 2-6 5-8-6 5-10 9-7 2-9 6 7 8-3c9 10 9 22 2 37H20Z"/><circle cx="28" cy="20" r="2" fill="var(--edge)" stroke="none"/>',
+  A: '<path d="M20 41 24 32 14 33 11 29 22 27 10 23 14 18 24 14 21 4 30 11 35 3 37 13 45 13 43 18 51 20 46 24 53 28 46 31 47 41Z"/><circle cx="25" cy="19" r="2" fill="var(--edge)" stroke="none"/><path d="M15 21h3" fill="none"/>',
+  B: '<path d="M38 31 45 5l3 9 6-5 1 10 7-1-11 16Z"/><path d="M45 9 42 30M54 13 44 31" fill="none"/><path d="M20 41 24 32 14 32 11 27 21 24 13 20 18 14 27 13 31 6 34 13c8 4 13 13 10 28Z"/><circle cx="25" cy="18" r="2" fill="var(--edge)" stroke="none"/>',
+  C: '<path d="M20 41c0-7 13-9 13-16 0-5-9-5-9-11 0-6 7-9 13-9l3-3 1 4 7 1-5 4c-2 5-9 3-9 8 0 6 14 7 14 17 0 2 0 3-1 5Z"/><path d="M28 12l-4-3M44 30l5-1M44 36l5 1M30 30l-5-1" fill="none"/><circle cx="41" cy="7" r="1.6" fill="var(--edge)" stroke="none"/>'
+};
+heads.D = '<path d="M15 49h5q2-2 3-5l-5 1q5-4 8-12 3 5 8 9-2 1-5 1 3 5 7 2c6-5-1-10-9-15-5-3-8-6-9-9l-3 5c-4-5-2-12 3-15-4-1-6-4-6-6q6 0 13 2-2-3-1-6l7 5q0-3 2-5l10 10 2 3 6 3v2l-5 5-1-3-3 2-1-3-2 1c0-5-8-8-9-3-1 3 3 5 7 8 9 6 11 16 6 23h4q2 0 2 2v4H13v-4q0-2 2-2Z"/><path d="m37 12 3 1.2M15 49h14m6 0h10" fill="none"/>';
+const man = (h, side) => `<svg class="chessman ${side}" viewBox="0 0 64 60"><g fill="var(--body)" stroke="var(--edge)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">${heads[h]}${h==='D'?'':BASE}</g></svg>`;
+document.getElementById('big').innerHTML = '<div class="sq d" style="--u:200px">' + man('D','ivory') + '</div><div class="sq l" style="--u:200px">' + man('D','ink') + '</div>';
+const flame = '<svg viewBox="0 0 10 10"><path d="M5 0C6 3 9 4 9 7a4 3 0 0 1-8 0c0-2 2-3 2-5 1 1 1 2 2 2C5 3 5 1 5 0Z" fill="currentColor"/></svg>';
+var names = { A: 'A. Horned head', B: 'B. Winged head', C: 'C. Serpent coil', D: 'Board sizes' };
+document.getElementById('pieces').innerHTML = ['D'].map(h => `<div class="opt"><b>${names[h]}</b><div class="sqs">
+  <div class="sq l">${man('n', 'ivory')}</div><div class="sq d">${man(h, 'ivory')}</div><div class="sq l">${man(h, 'ink')}</div><div class="sq d">${man('n', 'ink')}</div></div>
+  <div class="sqs" style="margin-top:6px"><div class="sq small d">${man(h, 'ivory')}</div><div class="sq small l">${man(h, 'ink')}</div></div></div>`).join('');
+const soot = n => `<svg class="soot" viewBox="0 0 64 60"><g fill="none" stroke="#2a1a10" stroke-width="3" stroke-linecap="round" opacity=".85">${n >= 1 ? '<path d="M27 22l6 6M30 20l5 9"/>' : ''}${n >= 2 ? '<path d="M38 30l5 7M24 44l12 0"/>' : ''}</g></svg>`;
+const ringB = n => n ? `<span class="ring${n > 1 ? ' hot' : ''}"></span><span class="chip${n > 1 ? ' hot' : ''}">${flame}${n}</span>` : '';
+const cell = (cls, side, n, v) => `<div class="sq ${cls}">${v === 'B' ? ringB(n) : ''}${man('D', side)}${v === 'S' ? soot(n) : ''}</div>`;
+document.getElementById('scorch').innerHTML = ['B'].map(v => `<div class="opt"><b>${v === 'B' ? 'B. Ring and count chip' : 'S. Soot on the piece'}</b><div class="sqs">
+  ${[0, 1, 2].map(n => cell(n % 2 ? 'd' : 'l', 'ivory', n, v)).join('')}${[0, 1, 2].map(n => cell(n % 2 ? 'l' : 'd', 'ink', n, v)).join('')}</div>
+  <div class="sqs" style="margin-top:6px">${[1, 2].map(n => cell('small d', 'ivory', n, v).replace('sq small d', 'sq small d')).join('')}</div></div>`).join('');
+</script>
+</body></html>

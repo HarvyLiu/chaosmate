@@ -39,7 +39,7 @@
     world: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/>',
     place: '<path d="m12 3 8 9-8 9-8-9z"/>'
   };
-  const PIECE = {p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king', '*': 'piece'};
+  const PIECE = {p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king', d: 'dragon', '*': 'piece'};
   const H = (kind, why, fine, demo) => ({kind, why, fine, demo});
   const NO_CAPTURE = t => ['capture', 'No capture', t];
   const WORLD_ROWS = [
@@ -235,6 +235,20 @@
       {crop: 'c1:g6', board: 'Kg1 Nc3 rf6 ke8', steps: [
         {say: 'Your knight on c3 and their rook on f6.'}, {play: true}, {pick: 'c3'},
         {say: 'Changeling: make a normal move\u2026'}, {move: 'c3-e4'}, {say: '\u2026then one piece of yours and one of theirs swap.'}]}),
+    dragon: H('Board', 'Fuse your knights into a Dragon that burns pawns from afar, but their pawns learn to run backwards.',
+      [['warn', 'The cost', 'needs exactly two knights and a bishop. The other knight and a bishop (your pick, if you have two) leave.'],
+        ['capture', 'Burns', 'a Dragon aimed at an enemy pawn a knight\u2019s jump away always burns it and stays put. It never moves onto a pawn.'],
+        ['capture', 'Hard to kill', 'only a knight or another Dragon can capture it, until two fireballs have hit it.'],
+        ['warn', 'Fireballs', 'their rooks can throw one at it along a rank or file, through any pieces. The rook stays; two marks and anything can capture it.'],
+        ['warn', 'The curse', 'while it lives, their pawns have Cold Feet, home-rank promotion included.']],
+      {crop: 'c1:h6', board: 'Kg1 Nf3 Ne2 Bc1 pe6 pf4 rh4 bf6 ke8', steps: [
+        {say: 'Two knights and a bishop can become a Dragon.'}, {play: true}, {pick: 'f3'},
+        {say: 'Here Be Dragons: a knight move, and the knight becomes a Dragon.'}, {move: 'f3-d4'},
+        {say: 'The other knight and the bishop are gone.'},
+        {say: 'Their rook throws a fireball through the pawn: one scorch mark.'}, {reply: 'h4-d4'},
+        {say: 'Now the Dragon burns a pawn a knight\u2019s jump away, and stays.'}, {pick: 'd4', plain: true}, {reply: 'd4-e6'},
+        {say: 'A second fireball: with two marks, any piece can take it.'}, {reply: 'h4-d4'},
+        {reply: 'g1-g2'}, {say: 'The bishop takes the scorched Dragon.'}, {reply: 'f6-d4'}]}),
     // Hand
     post: H('Hand', 'A normal move plus a card. Nothing to set up and nothing to lose: pure value, best when your hand runs low.',
       [['capture', 'The move', 'any normal move, captures included.'], ['warn', 'Empty deck', 'you draw nothing.'],
@@ -325,7 +339,7 @@
     if (demo.mode === 'chaos') s.laws = [];
     for (const tok of demo.board.split(/\s+/)) {
       const i = sqOf(tok.slice(1));
-      if (!/^[pnbrqkPNBRQK]$/.test(tok[0]) || i < 0) err(`bad board token ${tok}`); else s.b[i] = tok[0];
+      if (!/^[pnbrqkdPNBRQKD]$/.test(tok[0]) || i < 0) err(`bad board token ${tok}`); else s.b[i] = tok[0];
     }
     if (!s.b.includes('K') || !s.b.includes('k')) err('both kings must be on the board');
     const king = c => s.b.indexOf(c === 'White' ? 'K' : 'k');
@@ -377,7 +391,7 @@
         }
         events.push({t: 'move', from: a, to: b, card: card || null, swap, banner: st.banner || null, place: place >= 0 ? nameOf(place) : null,
           placements: placementsList, before: state.b.slice(), mid, after: n.b.slice(), effects: results,
-          status: (n.status || []).map(x => ({...x}))});
+          stay: !swap && i !== j && n.b[i] === state.b[i], status: (n.status || []).map(x => ({...x}))});
         state = n;
       } else if (st.banner) events.push({t: 'banner', text: st.banner});
       else if (st.clock) events.push({t: 'clock'});
@@ -402,12 +416,14 @@
     blunder: '<circle class="st" cx="5" cy="5" r="2.9"/><path class="st" d="M5 .6v2.1M5 7.3v2.1M.6 5h2.1M7.3 5h2.1"/>',
     charm: '<path d="M5 8.6 1.4 5A2.1 2.1 0 0 1 5 2.6 2.1 2.1 0 0 1 8.6 5Z"/>',
     plague: '<circle cx="5" cy="5" r="2"/><circle cx="5" cy="1.6" r="1.1"/><circle cx="2" cy="7" r="1.1"/><circle cx="8" cy="7" r="1.1"/>',
-    snare: '<path class="st" d="M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5"/><circle class="st" cx="5" cy="5" r="3.2"/>'
+    snare: '<path class="st" d="M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5"/><circle class="st" cx="5" cy="5" r="3.2"/>',
+    scorch: '<path d="M5 0C6 3 9 4 9 7a4 3 0 0 1-8 0c0-2 2-3 2-5 1 1 1 2 2 2C5 3 5 1 5 0Z"/>'
   };
   const ico = k => `<svg class="mbs-ico" viewBox="0 0 10 10" aria-hidden="true">${ICO[k]}</svg>`;
   // engine status kind -> badge name; the number shown is turns left (plies / 2, rounded up), captures for the cygnet, none otherwise.
-  const BADGE = {shield: 'shield', taunt: 'cloak', cygnet: 'duckling', gun: 'blunder', charm: 'charm', follower: 'follower', sick: 'plague', trap: 'snare'};
-  const countOf = x => x.kind === 'cygnet' ? `${x.n || 0}/2` : x.kind === 'follower' || x.plies == null ? '' : String(Math.ceil(x.plies / 2));
+  const BADGE = {shield: 'shield', taunt: 'cloak', cygnet: 'duckling', gun: 'blunder', charm: 'charm', follower: 'follower', sick: 'plague', trap: 'snare', scorch: 'scorch'};
+  const hot = x => x.kind === 'scorch' && x.n >= 2;
+  const countOf = x => x.kind === 'scorch' ? String(x.n || 1) : x.kind === 'cygnet' ? `${x.n || 0}/2` : x.kind === 'follower' || x.plies == null ? '' : String(Math.ceil(x.plies / 2));
   // The two badge layers' HTML for a status list; cell(at) gives the inline position of a square (empty when it is out of view).
   function badgeHtml(list, cell) {
     let rings = '', chips = '';
@@ -416,9 +432,9 @@
     for (const [sq, xs] of at) {
       const pos = cell(sq), traps = xs.filter(x => x.kind === 'trap'), own = xs.filter(x => x.kind !== 'trap');
       if (traps.length) rings += `<span class="mbs" style="${pos}"><span class="mbs-snare" data-st="snare"><span class="mbs-pill">${ico('snare')}</span></span></span>`;
-      rings += own.map((x, k) => `<span class="mbs" style="${pos}"><span class="mbs-ring${k ? ' r2' : ''}${x.kind === 'sick' && x.plies <= 2 ? ' is-dying' : ''}${x.kind === 'follower' ? ' is-follow' : ''}" data-st="${BADGE[x.kind]}"></span></span>`).join('');
+      rings += own.map((x, k) => `<span class="mbs" style="${pos}"><span class="mbs-ring${k ? ' r2' : ''}${x.kind === 'sick' && x.plies <= 2 ? ' is-dying' : ''}${x.kind === 'follower' ? ' is-follow' : ''}${hot(x) ? ' is-hot' : ''}" data-st="${BADGE[x.kind]}"></span></span>`).join('');
       const chipped = own.filter(x => x.kind !== 'follower');
-      chips += chipped.map((x, k) => `<span class="mbs" style="${pos}"><span class="mbs-chip${chipped.length > 1 ? (k ? ' r' : ' l') : ''}${x.kind === 'sick' && x.plies <= 2 ? ' is-dying' : ''}" data-st="${BADGE[x.kind]}" data-n="${countOf(x)}">${ico(BADGE[x.kind])}${countOf(x)}</span></span>`).join('');
+      chips += chipped.map((x, k) => `<span class="mbs" style="${pos}"><span class="mbs-chip${chipped.length > 1 ? (k ? ' r' : ' l') : ''}${x.kind === 'sick' && x.plies <= 2 ? ' is-dying' : ''}${hot(x) ? ' is-hot' : ''}" data-st="${BADGE[x.kind]}" data-n="${countOf(x)}">${ico(BADGE[x.kind])}${countOf(x)}</span></span>`).join('');
     }
     return {rings, chips};
   }
@@ -509,17 +525,23 @@
         // a captured piece fades, a placed or promoted piece pops in.
         async move(ev) {
           const a = ev.from, b = ev.to, mover = pos.get(a), other = pos.get(b);
-          await Promise.all([anim(mover.el, [{transform: tr(a)}, {transform: tr(b)}], {duration: 460}),
-            ev.swap && other ? anim(other.el, [{transform: tr(b)}, {transform: tr(a)}], {duration: 460}) : null]);
-          alive();
-          pos.delete(a); pos.delete(b);
-          if (ev.swap && other) { pos.set(a, other); other.el.style.transform = tr(a); }
-          else if (other) { const v = other.el; anim(v, [{opacity: 1, transform: tr(b)}, {opacity: 0, transform: tr(b) + ' scale(.55)'}], {duration: 260}).then(() => v.remove()); }
-          pos.set(b, mover); mover.el.style.transform = tr(b);
+          if (ev.stay) {
+            // A burn or a fireball: the mover stays put and only flares; the sync below fades a burned pawn.
+            await anim(mover.el.firstElementChild || mover.el, [{transform: 'none'}, {transform: 'scale(1.2)', offset: .4}, {transform: 'none'}], {duration: 460});
+            alive();
+          } else {
+            await Promise.all([anim(mover.el, [{transform: tr(a)}, {transform: tr(b)}], {duration: 460}),
+              ev.swap && other ? anim(other.el, [{transform: tr(b)}, {transform: tr(a)}], {duration: 460}) : null]);
+            alive();
+            pos.delete(a); pos.delete(b);
+            if (ev.swap && other) { pos.set(a, other); other.el.style.transform = tr(a); }
+            else if (other) { const v = other.el; anim(v, [{opacity: 1, transform: tr(b)}, {opacity: 0, transform: tr(b) + ' scale(.55)'}], {duration: 260}).then(() => v.remove()); }
+            pos.set(b, mover); mover.el.style.transform = tr(b);
+          }
           const fresh = [];
           (ev.mid || ev.after).forEach((p, i) => {
             const s = nameOf(i), e = pos.get(s);
-            if (s === ev.place) return;
+            if (s === ev.place && p) return;
             if (!p && e) { const v = e.el; pos.delete(s); anim(v, [{opacity: 1, transform: tr(s)}, {opacity: 0, transform: tr(s) + ' scale(.55)'}], {duration: 300}).then(() => v.remove()); }
             else if (p && (!e || e.p !== p)) fresh.push(put(s, p));
           });
@@ -557,7 +579,7 @@
         else if (ev.t === 'pick') { ctx.clear(); ctx.select(ev.sq); ctx.marks(ev.targets); await ctx.wait(900); }
         else if (ev.t === 'move') {
           ctx.clear(); ctx.select(ev.from); ctx.path(ev.from, ev.to); await ctx.wait(450); ctx.clear();
-          ctx.badges(cur.filter(x => x.kind === 'trap'));
+          ctx.badges(cur.filter(x => x.kind === 'trap' || (x.kind === 'scorch' && (ev.stay || (x.at !== sqOf(ev.from) && x.at !== sqOf(ev.to))))));
           if (ev.banner) await ctx.banner(ev.banner);
           await ctx.move(ev); ctx.last(ev.from, ev.to);
           if (ev.place) { ctx.marks(ev.placements); await ctx.wait(650); ctx.clear(); ctx.last(ev.from, ev.to); if (ev.after[sqOf(ev.place)]) await ctx.pop(ev.place, ev.after[sqOf(ev.place)]); }

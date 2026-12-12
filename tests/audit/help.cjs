@@ -29,21 +29,30 @@ function rules() {
     out.extra = Object.keys(H.data).filter(k => !cards[k]);
     return JSON.parse(JSON.stringify(out));
   })()`, ctx);
-  ok(r.ids.length === 43, `43 cards in game.js (${r.ids.length})`);
+  ok(r.ids.length === 44, `44 cards in game.js (${r.ids.length})`);
   ok(r.missing.length === 0, 'every card has help: missing ' + r.missing.join(', '));
   ok(r.extra.length === 0, 'no help for cards that do not exist: ' + r.extra.join(', '));
   ok(JSON.stringify(r.kinds) === JSON.stringify(['Movement', 'Status', 'Board', 'Hand', 'Tempo', 'Worlds']), 'six kinds');
   ok(r.badKind.length === 0, 'every kind is one of the six: ' + r.badKind.join(', '));
   ok(r.empty.length === 0, 'every card has why, fine print and a demo: ' + r.empty.join(', '));
   ok(r.icons.length === 0, 'every fine-print row has an icon, label and text: ' + r.icons.join(', '));
-  // Section 3 of the design: the 43 cards by kind.
-  const want = {Movement: 23, Status: 7, Board: 3, Hand: 3, Tempo: 3, Worlds: 4};
+  // Section 3 of the design: the 44 cards by kind.
+  const want = {Movement: 23, Status: 7, Board: 4, Hand: 3, Tempo: 3, Worlds: 4};
   ok(Object.entries(want).every(([k, n]) => r.count[k] === n) && Object.keys(r.count).length === 6, 'kind counts match the design: ' + JSON.stringify(r.count));
   ok(r.errors.length === 0, 'every demo is legal on the engine, kings safe, captions <= 90:\n  ' + r.errors.join('\n  '));
   // Every status demo adds its own badge: the engine status kind shows in the snapshot after one of its moves.
   const BADGE = {tin: 'shield', cloak: 'taunt', duckling: 'cygnet', blunder: 'gun', snare: 'trap', potion: 'charm', plague: 'sick'};
   const seen = vm.runInContext(`(() => { const o = {}; for (const id of ${JSON.stringify(Object.keys(BADGE))}) o[id] = [...new Set(CM.cardHelp.simulate(id).events.filter(e => e.t === 'move').flatMap(e => e.status.map(x => x.kind)))]; return JSON.parse(JSON.stringify(o)); })()`, ctx);
   ok(Object.entries(BADGE).every(([id, k]) => seen[id].includes(k)), 'each status demo shows its badge kind on the board: ' + JSON.stringify(seen));
+  // Here Be Dragons demo (stage 4): the knights fuse, the Dragon burns a pawn, two fireballs scorch it (through a pawn),
+  // then a bishop takes it; a burn and a fireball leave the mover where it was.
+  const dr = vm.runInContext(`(() => { const s = CM.cardHelp.simulate('dragon'), mv = s.events.filter(e => e.t === 'move');
+    return JSON.parse(JSON.stringify({errors: s.errors, kinds: mv.map(e => e.effects.map(x => x.kind)), stay: mv.map(e => !!e.stay), n: mv.map(e => e.status.filter(x => x.kind === 'scorch').map(x => x.n)),
+      fused: mv[0].after.filter(p => p === 'D').length, lost: mv[0].effects[0].lost, final: s.final.filter(p => p === 'd' || p === 'D').length})); })()`, ctx);
+  ok(dr.errors.length === 0, 'dragon demo has no errors: ' + dr.errors.join(' | '));
+  ok(JSON.stringify(dr.kinds) === '[["fuse"],["scorch"],["burn"],["scorch"],[],[]]', 'dragon demo: fuse, fireball, burn, fireball, king step, capture: ' + JSON.stringify(dr.kinds));
+  ok(JSON.stringify(dr.stay) === '[false,true,true,true,false,false]', 'burn and fireball leave the mover in place: ' + JSON.stringify(dr.stay));
+  ok(JSON.stringify(dr.n) === '[[],[1],[1],[2],[2],[]]' && dr.fused === 1 && dr.lost.length === 2 && dr.final === 0, 'dragon demo: scorch marks 1 then 2, the bishop takes the Dragon: ' + JSON.stringify(dr));
   const bad = ['app/ui/card-help.js', 'app/styles/card-help.css', 'app/screens/collection.js', 'app/ui/hand.js']
     .filter(f => fs.readFileSync(path.join(root, f), 'utf8').includes('�'));
   ok(bad.length === 0, 'no U+FFFD in ' + bad.join(', '));
@@ -111,10 +120,14 @@ async function browser(ids) {
         await page.wait(1500);
         ok(await page.eval('window.__after === 0 && !document.querySelector(".mb")'), `${size.tag}: closing the dialog stops the player`);
         // Status demos: the badge (ring and chip, or the snare square) shows on the mini board as the demo plays.
-        if (size.tag === '1440x900') for (const id of ['tin', 'cloak', 'duckling', 'blunder', 'snare', 'potion', 'plague']) {
+        if (size.tag === '1440x900') for (const id of ['tin', 'cloak', 'duckling', 'blunder', 'snare', 'potion', 'plague', 'dragon']) {
           await page.eval(i => { CM.inspect(i); }, id);
           await page.waitFor('document.querySelector("#dialog .mb__stt .mbs-chip, #dialog .mb__stb .mbs-snare")', 16000);
           ok(await page.eval('!!document.querySelector("#dialog .mb__stb .mbs-ring, #dialog .mb__stb .mbs-snare")'), `${size.tag} ${id}: the mini board shows its status badge`);
+          if (id === 'dragon') {
+            await page.waitFor('document.querySelector("#dialog .mb__stt .mbs-chip.is-hot")', 24000);
+            ok(await page.eval('!!document.querySelector("#dialog .mb__stb .mbs-ring.is-hot") && !!document.querySelector("#dialog .mb__pcs .chessman")'), `${size.tag} dragon: the second scorch mark turns the badge crimson`);
+          }
           await page.eval('document.querySelector("#dialog .cm-dialog__actions .btn").click()');
           await page.waitFor('!document.getElementById("dialog").open', 2000);
         }

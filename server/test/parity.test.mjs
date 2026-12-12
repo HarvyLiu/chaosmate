@@ -345,6 +345,33 @@ test('Status cards: seeded games agree ply by ply (statuses, picks, plague, snar
   for (const k of ['shield', 'taunt', 'cygnet', 'gun', 'charm', 'sick', 'trap']) assert.ok(seen.status[k] > 0, k + ' never seen');
   for (const k of ['trap', 'die']) assert.ok(seen.effect[k] > 0, k + ' never happened');
 });
+// Cards v2 stage 4: Here Be Dragons (fusion with a bishop pick, burns, fireballs, the Cold Feet curse) agrees ply by ply.
+const DECK_D = ['tin', 'tin', 'cloak', 'cloak', 'duckling', 'duckling', 'blunder', 'snare', 'snare', 'potion', 'dragon',
+  'boots', 'boots', 'tiptoe', 'tiptoe', 'post', 'post', 'watch'];
+test('Here Be Dragons: the test deck is a valid Rapid Standard deck', () => assert.ok(makeDecks(CARDS_A).valid(DECK_D) && DECK_D.length === 18));
+test('Here Be Dragons: seeded games agree ply by ply (fusion, burns, fireballs, scorch marks)', () => {
+  const seen = {effect: {}, plies: 0};
+  for (let seed = 1; seed <= 10; seed++) {
+    const p = pair({settings: CARDS_A, decks: {White: DECK_D, Black: DECK_D.slice().reverse()}, rng: () => mulberry32(seed + 700)});
+    const choose = mulberry32(seed + 1701);
+    while (p.room.state === 'playing' && p.plies < 140) {
+      const m = p.room.m;
+      if (m.phase === 'duel') { step(p, pk(Math.floor(choose() * 3))); continue; }
+      const seat = controller(m.s, m.s.turn), b = m.s.b;
+      const all = moveList(m.s, m.hands[seat], id => p.sess.CM.session.playable(id));
+      // Prefer the card, then fireballs and burns, so every Dragon rule is played often.
+      const kind = a => a.card === 'dragon' ? 0 : !a.card && b[a.to] && (b[a.from].toLowerCase() === 'r' && b[a.to].toLowerCase() === 'd' || b[a.from].toLowerCase() === 'd' && b[a.to].toLowerCase() === 'p') ? 1 : 2;
+      const best = Math.min(...all.map(kind)), pool = best < 2 && choose() < 0.8 ? all.filter(a => kind(a) === best) : all;
+      const a = pool[Math.floor(choose() * pool.length)];
+      const pl = picks(m.s, a.from, a.to, promoting(m.s, a.from, a.to) ? 'q' : undefined, a.card || undefined);
+      const events = step(p, {...a, promo: 'q', place: pl.length ? pl[Math.floor(choose() * pl.length)] : undefined});
+      for (const e of events) if (e.name === 'effect') seen.effect[e.detail.kind] = (seen.effect[e.detail.kind] || 0) + 1;
+    }
+    seen.plies += p.plies;
+  }
+  console.log('dragon coverage', JSON.stringify(seen));
+  for (const k of ['fuse', 'burn', 'scorch']) assert.ok(seen.effect[k] > 0, k + ' never happened: ' + JSON.stringify(seen));
+});
 test('Status cards: a plague death scores nobody (session and server agree)', () => {
   const p = pair({decks: decks(QUIET, QUIET), rng: () => scripted(SKIP)});
   inject(p, st => { st.s.status = [{kind: 'sick', at: 0, owner: 'White', plies: 1}]; });

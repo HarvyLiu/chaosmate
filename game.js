@@ -45,6 +45,7 @@ const cards={
  snare:[3,'Snare','Make a normal move, then hide a snare in your half. An enemy non-king that steps on it dies.'],
  potion:[6,'Love Potion','Move your queen. For 5 turns, an enemy she ends beside joins you. If she checks, all defect.'],
  plague:[6,'Plague Rat','Infect your pawn, knight or rook and move it. Neighbours catch it; the sick die in 3 turns.'],
+ dragon:[6,'Here Be Dragons','Lose a bishop; your knights fuse into a Dragon that burns pawns. Enemy pawns gain Cold Feet.'],
  chaos:[5,'Pandemonium','How to win: checkmate. Every move card played from now on becomes a law for both sides.']};
 // Pandemonium: cards that only generate moves become laws; effect cards, control cards, worlds and Jester cards never do.
 const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&cards[k][0]!==6&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket','tin','cloak','duckling','blunder','snare'].includes(k)));
@@ -53,9 +54,16 @@ const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&cards[k][0]!==6
 // Cloak), cygnet (Ugly Duckling, n captures), gun (Blunderbuss), charm and follower (Love Potion), sick (Plague Rat), trap
 // (Snare, on a square; seat = who hid it). plies counts positions left: each resolveMove ticks the old ones, then adds the card's new ones at full count.
 // Piece statuses travel with their piece; a snare stays on its square. Status cards move only the pieces in PIECE_OF.
-const PIECE_OF={tin:'pnbrq',cloak:'pnbrq',duckling:'p',blunder:'k',potion:'q',plague:'pnr'},
+const PIECE_OF={tin:'pnbrqd',cloak:'pnbrqd',duckling:'p',blunder:'k',potion:'q',plague:'pnr'},
  PLIES={shield:3,taunt:1,gun:8,charm:8,sick:6},CARD_STATUS={tin:'shield',cloak:'taunt',blunder:'gun',plague:'sick'};
 const marked=(s,at,kind)=>!!s.status&&s.status.some(x=>x.at===at&&x.kind===kind),flip=p=>p===p.toUpperCase()?p.toLowerCase():p.toUpperCase();
+// Here Be Dragons (docs/design/cards-v2.md 2.9 and 8): a Dragon ('d'/'D') jumps like a knight. Scorch marks are a status
+// {kind:'scorch', at, owner (the army that fired), n} that travels with the Dragon. A ranged move leaves the mover where it
+// is: a Dragon aimed at an enemy pawn burns it ('burn'); a rook aimed at an enemy Dragon with fewer than two marks throws a
+// fireball ('fire'). Both are read from the board, so a move needs no new field.
+const scorch=(s,at)=>{const x=s.status&&s.status.find(y=>y.kind==='scorch'&&y.at===at);return x?x.n:0;};
+const ranged=(s,i,j)=>{const p=s.b[i],q=s.b[j];if(!p||!q||side(p)===side(q))return null;const t=p.toLowerCase(),u=q.toLowerCase();
+ return t==='d'&&u==='p'?'burn':t==='r'&&u==='d'&&scorch(s,j)<2?'fire':null;};
 const near=i=>{const out=[];for(let a=-1;a<=1;a++)for(let h=-1;h<=1;h++)if(a||h){const j=xy(i%8+a,(i>>3)+h);if(j>=0)out.push(j);}return out;};
 // World activation (docs/design/chaos-activation.md): world cards are numbered in catalogue order; the die has one side per
 // world, at least six. s.woken lists the awake world ids, for both players and for good (a missing list reads as none).
@@ -83,6 +91,8 @@ const isPawn=p=>!!p&&p.toLowerCase()==='p', endRank=i=>i<8||i>55;
 // Pandemonium does not rebuild it on every call (CPU, design R1).
 const lawSets=new WeakMap(),NO_LAWS=new Set();
 const lawSet=laws=>{if(!laws||!laws.length)return NO_LAWS;let set=lawSets.get(laws);if(!set)lawSets.set(laws,set=new Set(laws));return set;};
+// Order-preserving dedupe (cheaper than a Set for these short lists; CPU).
+const uniq=a=>a.length<2?a:a.filter((v,k)=>a.indexOf(v)===k);
 function targets(s,i,card,attack=false){const b=s.b,p=b[i];if(!p)return [];const t=p.toLowerCase(),c=side(p),d=c==='White'?-1:1,x=i%8,y=i>>3,out=[];
  const L=lawSet(s.laws),has=k=>k===card||L.has(k);
  const dest=(a,h)=>xy(x+a,y+h),add=(j,quiet=false)=>{if(j>=0&&(!b[j]||(!quiet&&side(b[j])!==c)))out.push(j);};
@@ -91,11 +101,11 @@ function targets(s,i,card,attack=false){const b=s.b,p=b[i];if(!p)return [];const
   for(const a of [-1,1]){const j=dest(a,d);if(j>=0&&(attack||b[j]&&side(b[j])!==c||j===s.ep))out.push(j);}
   if(!attack){const j=dest(0,d);if(j>=0&&!b[j]){add(j);if(y===(d===1?1:6))add(dest(0,2*d),true);}
    if(has('boots'))for(const a of [-1,1])add(dest(a,0),true);
-   if(has('retreat'))add(dest(0,-d),true);if(has('leap'))add(dest(0,2*d),true);
+   if(has('retreat')||b.includes(c==='White'?'d':'D'))/* an enemy Dragon's curse is Cold Feet */add(dest(0,-d),true);if(has('leap'))add(dest(0,2*d),true);
    if(has('lance'))for(const a of [-1,1]){const j=dest(2*a,2*d);if(j>=0&&b[j]&&!b[dest(a,d)])add(j);}
    if(has('compass'))for(const [a,h] of all)add(dest(a,h));}
  }
- if(t==='n'||t==='b'&&has('mask')||t==='r'&&has('tower')||t==='q'&&has('orbit')||t==='k'&&has('holiday'))for(const a of [-2,-1,1,2])for(const h of [-2,-1,1,2])if(Math.abs(a)+Math.abs(h)===3)add(dest(a,h));
+ if(t==='n'||t==='d'||t==='b'&&has('mask')||t==='r'&&has('tower')||t==='q'&&has('orbit')||t==='k'&&has('holiday'))for(const a of [-2,-1,1,2])for(const h of [-2,-1,1,2])if(Math.abs(a)+Math.abs(h)===3)add(dest(a,h));
  if(has('relay')&&t==='n')add(dest(0,d),true);
  if(has('slip')&&t==='b')for(const a of [-1,1])add(dest(a,0),true);
  if(has('vault')&&t==='r')for(const [a,h] of ort)if(b[dest(a,h)])add(dest(2*a,2*h),true);
@@ -116,14 +126,21 @@ function targets(s,i,card,attack=false){const b=s.b,p=b[i];if(!p)return [];const
   if(j>=0&&b[j]&&side(b[j])===c&&b[j].toLowerCase()!=='k'&&!(t==='p'&&endRank(j))&&!(isPawn(b[j])&&endRank(i)))out.push(j);}
  if(t==='k'&&!attack&&i===(c==='White'?60:4)&&!threat(s,i,c))for(const a of [-1,1]){const key=c==='White'?(a===1?'K':'Q'):(a===1?'k':'q');if(s.rights.includes(key)&&!b[i+a]&&!b[i+2*a]&&(a===1||!b[i-3])&&!threat(s,i+a,c))out.push(i+2*a);}
  if(has('tunnel')&&t!=='k'&&(x===0||x===7))add(xy(7-x,y),true);
- if(!s.status)return [...new Set(out)];
+ if(!s.status)return dragons(s,i,card,attack,uniq(out));
  // Blunderbuss: the king captures a non-king two squares away in a line over an empty square; as an attack the reach covers
  // that square whatever stands on it. Tin Soldier: a shielded enemy is never a capture target (en passant included).
  if(t==='k'&&marked(s,i,'gun'))for(const [a,h] of all){const m=dest(a,h),j=dest(2*a,2*h);
   if(m>=0&&j>=0&&!b[m]&&(!b[j]||side(b[j])!==c)&&(attack||b[j]&&b[j].toLowerCase()!=='k'))out.push(j);}
- return [...new Set(out)].filter(j=>!(b[j]&&side(b[j])!==c&&marked(s,j,'shield'))&&!(!attack&&t==='p'&&j===s.ep&&!b[j]&&marked(s,j-8*d,'shield')));}
+ return dragons(s,i,card,attack,uniq(out).filter(j=>!(b[j]&&side(b[j])!==c&&marked(s,j,'shield'))&&!(!attack&&t==='p'&&j===s.ep&&!b[j]&&marked(s,j-8*d,'shield'))));}
+// Dragons: an enemy Dragon with fewer than two scorch marks is captured only by a knight or a Dragon, and a rook with no card
+// may throw a fireball at it from anywhere on its rank or file, through pieces. Attacks are unchanged, so threat() is too.
+function dragons(s,i,card,attack,out){const b=s.b,foe=side(b[i])==='White'?'d':'D';if(attack||!b.includes(foe))return out;const t=b[i].toLowerCase();
+ if(t!=='n'&&t!=='d')out=out.filter(j=>!(b[j]===foe&&scorch(s,j)<2));
+ if(t==='r'&&card==null)for(let j=0;j<64;j++)if(b[j]===foe&&scorch(s,j)<2&&(j%8===i%8||j>>3===i>>3))out.push(j);
+ return out;}
 function threat(s,j,c){return s.b.some((p,i)=>side(p)===enemy(c)&&targets(s,i,null,true).includes(j));}
-function advance(s,i,j,prom='q'){const b=s.b.slice(),p=b[i],k=p.toLowerCase(),w=side(p)==='White';let rights=s.rights;
+function advance(s,i,j,prom='q'){const shot=ranged(s,i,j);if(shot){const b=s.b.slice();if(shot==='burn')b[j]='';return {...s,b,ep:-1,turn:enemy(s.turn)};} // the mover stays
+ const b=s.b.slice(),p=b[i],k=p.toLowerCase(),w=side(p)==='White';let rights=s.rights;
  if(b[j]&&side(b[j])===side(p)){b[i]=b[j];b[j]=p; // Understudy swap
   for(const [pos,key] of [[0,'q'],[7,'k'],[56,'Q'],[63,'K']])if(i===pos||j===pos)rights=rights.replace(key,'');return {...s,b,rights,ep:-1,turn:enemy(s.turn)};}
  if(k==='p'&&j===s.ep&&!b[j]&&Math.abs(i%8-j%8)===1)b[j+(w?8:-8)]='';
@@ -131,14 +148,14 @@ function advance(s,i,j,prom='q'){const b=s.b.slice(),p=b[i],k=p.toLowerCase(),w=
  for(const [pos,key] of [[0,'q'],[7,'k'],[56,'Q'],[63,'K']])if(i===pos||j===pos)rights=rights.replace(key,'');
  b[j]=k==='p'&&(j<8||j>55)?(w?prom.toUpperCase():prom):p;b[i]='';
  return {...s,b,rights,ep:k==='p'&&Math.abs(i-j)===16&&!b[(i+j)/2]&&!(j<8||j>55)?(i+j)/2:-1,turn:enemy(s.turn)};}
-function contested(s,i,j){return s.mode==='duel'&&s.b[i].toLowerCase()!=='k'&&side(s.b[j])!==side(s.b[i])&&(s.b[j]||s.b[i].toLowerCase()==='p'&&j===s.ep&&Math.abs(i%8-j%8)===1);}
+function contested(s,i,j){return s.mode==='duel'&&!ranged(s,i,j)&&s.b[i].toLowerCase()!=='k'&&side(s.b[j])!==side(s.b[i])&&(s.b[j]||s.b[i].toLowerCase()==='p'&&j===s.ep&&Math.abs(i%8-j%8)===1);}
 // D6: a capture opens a Trial by Combat duel only if losing it (outcome 'defended') would leave the
 // mover's king safe; otherwise the capture resolves at once as won. A world card's own move follows that world.
 function duelOpens(s,i,j,card,place){if(!contested(cards[card]?.[0]===5?{...s,mode:card}:s,i,j))return false;
  const n=resolveMove(s,i,j,undefined,card,'defended',place);return !threat(n,n.b.indexOf(s.turn==='White'?'K':'k'),s.turn);}
 // Trial by Combat as a fighter (docs/design/chaos-engine.md section 6). Health by piece, every piece hits the same.
 // fight.h and fight.max are [attacker, defender]; an en passant defender is a pawn.
-const HEALTH={p:7,n:9,b:9,r:12,q:15},DUEL_ROUNDS=5;
+const HEALTH={p:7,n:9,b:9,r:12,q:15,d:15},DUEL_ROUNDS=5;
 function duelStart(s,i,j){const h=[HEALTH[s.b[i].toLowerCase()],HEALTH[(s.b[j]||'p').toLowerCase()]];return {h,max:h.slice()};}
 // Picks 0 Strike, 1 Guard, 2 Special. DUEL_HIT[a][b] = [to attacker, to defender]: Strike beats Guard (chip 1),
 // Guard beats Special (the Special user takes 2), Special beats Strike (4 against 2); mirrors trade.
@@ -158,18 +175,22 @@ function controller(s,army){return Boolean(s.swapped)!==Boolean(s.loanMask&1)?en
 // lastMove.effects lists seat-owned effects ({kind, ...}) for applyEffects; board effects apply here.
 // place: Drummer Boy's square (from placements()); the pawn is the moving army's and may give check.
 function resolveMove(s,i,j,p,card,outcome,place){
- const defended=outcome==='defended', n=defended?repel(s,i):advance(s,i,j,p);
- const mover=controller(s,s.turn),captured=defended?s.b[i]:(side(s.b[j])===enemy(side(s.b[i]))?s.b[j]:'')||
+ const defended=outcome==='defended',shot=defended?null:ranged(s,i,j),n=defended?repel(s,i):advance(s,i,j,p);
+ const mover=controller(s,s.turn),captured=defended?s.b[i]:shot==='fire'?'':(side(s.b[j])===enemy(side(s.b[i]))?s.b[j]:'')||
   (s.b[i].toLowerCase()==='p'&&s.ep===j&&Math.abs(i%8-j%8)===1?s.b[j+(s.turn==='White'?8:-8)]:'');
  if((card==='phoenix'||lawSet(s.laws).has('phoenix'))&&!defended&&captured&&s.b[i].toLowerCase()==='n'&&i>=8&&i<56)n.b[i]=s.turn==='White'?'P':'p';
+ // Here Be Dragons: the knight on j becomes a Dragon; the army's other knight and a bishop (place, or its only one) go.
+ let fused=null;if(card==='dragon'&&!defended){const w=side(s.b[i])==='White',N=w?'N':'n',B=w?'B':'b',b=n.b;b[j]=w?'D':'d';
+  const other=b.indexOf(N),bish=b[place]===B?place:b.indexOf(B);if(other>=0)b[other]='';if(bish>=0)b[bish]='';fused={kind:'fuse',at:j,lost:[other,bish]};}
  if(cards[card]?.[0]===5)n.mode=card;
  const fate=lawFate(s,card);
  if(fate){if(fate.law&&fate.held!==card)n.laws=[...s.laws.filter(k=>k!==fate.replaces),card];}
  else if(card==='chaos'||s.mode==='chaos'&&cards[card]?.[0]===5)n.laws=[]; // a world replacing Pandemonium ends its laws
  else if(s.mode==='chaos'&&LAWFUL.has(card)&&!(s.laws||[]).includes(card))n.laws=[...(s.laws||[]),card];
  const placed=card==='drummer'&&Number.isInteger(place)&&!n.b[place];if(placed)n.b[place]=s.turn==='White'?'P':'p';
- const marks=s.status||PIECE_OF[card]||card==='snare'?statusStep(s,n,i,j,card,defended,captured,place,mover):[];
- const effects=[...marks,...(card==='post'?[{kind:'draw'}]:card==='found'?[{kind:'return'}]:card==='pickpocket'?[{kind:'discard'}]:card==='changeling'?[{kind:'trade',army:s.turn}]:placed?[{kind:'place',at:place}]:[])];
+ const marks=s.status||PIECE_OF[card]||card==='snare'?statusStep(s,n,i,j,card,defended,captured,place,mover,shot):[];
+ let fire=null;if(shot==='fire'){fire={kind:'scorch',at:j,n:scorch(s,j)+1};n.status=[...(n.status||[]).filter(x=>!(x.kind==='scorch'&&x.at===j)),{kind:'scorch',at:j,owner:s.turn,n:fire.n}];}
+ const effects=[...marks,...(fused?[fused]:[]),...(shot==='burn'?[{kind:'burn',at:j,piece:s.b[j]}]:[]),...(fire?[fire]:[]),...(card==='post'?[{kind:'draw'}]:card==='found'?[{kind:'return'}]:card==='pickpocket'?[{kind:'discard'}]:card==='changeling'?[{kind:'trade',army:s.turn}]:placed?[{kind:'place',at:place}]:[])];
  n.loanMask=card==='swap'?0:(s.loanMask>>>1)^(card==='borrow'?3:0);
  n.swapped=Boolean(s.swapped)!==(card==='swap');
  n.lastMove={mover,captured,credit:captured?(defended?enemy(mover):mover):null,clockBonusMs:card==='watch'?5000:0,effects};
@@ -179,7 +200,8 @@ function resolveMove(s,i,j,p,card,outcome,place){
 }
 // Piece statuses after the board move of i to j: the mover's travel to j, a castling rook's to its new square, an Understudy
 // partner's to i; a captured piece's (en passant too) and a repelled attacker's vanish. Snares stay. A new array.
-function travel(s,i,j,defended){const b=s.b,p=b[i];if(!s.status)return [];if(defended)return s.status.filter(x=>x.kind==='trap'||x.at!==i);
+function travel(s,i,j,defended,shot){const b=s.b,p=b[i];if(!s.status)return [];if(defended)return s.status.filter(x=>x.kind==='trap'||x.at!==i);
+ if(shot)return s.status.filter(x=>x.kind==='trap'||!(shot==='burn'&&x.at===j)); // a ranged move: the mover stays, a burned pawn's go
  const own=!!b[j]&&side(b[j])===side(p),pawn=p.toLowerCase()==='p'&&j===s.ep&&!b[j]&&Math.abs(i%8-j%8)===1?j+(side(p)==='White'?8:-8):-1,
   rook=p.toLowerCase()==='k'&&Math.abs(i-j)===2&&!b[j]?(j>i?i+3:i-4):-1;
  return s.status.filter(x=>x.kind==='trap'||!(x.at===j&&!own)&&x.at!==pawn).map(x=>{if(x.kind==='trap')return x;
@@ -196,7 +218,7 @@ const seen=s=>{if(!s.status)return s;const me=controller(s,s.turn);return s.stat
 // The status part of resolveMove (order: docs/design/cards-v2.md section 7). Mutates n, a fresh state from advance or repel:
 // conversion or defection, duckling count, tick (plague deaths), snare spring on the moved piece, the card's new statuses,
 // plague cure and spread. Returns the effect reports (convert, defect, die, spring {by: the snare's seat}, trap, grow).
-function statusStep(s,n,i,j,card,defended,captured,place,mover){const army=s.turn,b=n.b,fx=[];let st=travel(s,i,j,defended),follower=null,grow=false;n.status=st;
+function statusStep(s,n,i,j,card,defended,captured,place,mover,shot){const army=s.turn,b=n.b,fx=[];let st=travel(s,i,j,defended,shot),follower=null,grow=false;n.status=st;
  const add=x=>{st=st.filter(y=>!(y.kind===x.kind&&y.at===x.at&&y.seat===x.seat));st.push(x);},mine=at=>!!b[at]&&side(b[at])===army;
  let charm=!defended&&b[j]&&b[j].toLowerCase()==='q'&&side(b[j])===army&&(card==='potion'||st.some(x=>x.kind==='charm'&&x.at===j));
  if(charm){if(charmCheck(n,j,army)){const at=[j,...st.filter(x=>x.kind==='follower'&&x.owner===army).map(x=>x.at)];
@@ -250,17 +272,19 @@ function cardReady(s,id,used=[]){return !!cards[id]&&(cards[id][0]!==5||(!!s&&(s
 // Status cards move only their own pieces (PIECE_OF); Blunderbuss's own move never castles; Snare needs a square for its snare.
 // Red Cloak: when a plain move can capture the cloaked piece, every legal move must capture it (cloakForced).
 function legal(s,i,card){const out=plainLegal(s,i,card);if(!out.length||!s.status)return out;const c=cloakForced(s);return c<0?out:out.filter(j=>hits(s,i,j)===c);}
-function plainLegal(s0,i,card){if(side(s0.b[i])!==s0.turn||locked(s0,card))return [];if(PIECE_OF[card]&&!PIECE_OF[card].includes(s0.b[i].toLowerCase()))return [];
+function plainLegal(s0,i,card){if(side(s0.b[i])!==s0.turn||locked(s0,card))return [];if(PIECE_OF[card]&&!PIECE_OF[card].includes(s0.b[i].toLowerCase()))return [];if(card==='dragon'&&!fusable(s0,i))return [];
  const s=seen(s0),key=s.turn==='White'?'K':'k';return targets(s,i,card).filter(j=>{
   if(s.b[j].toLowerCase()==='k')return false;
   if(card==='drummer')return placements(s,i,j).length>0;
   if(card==='blunder'&&Math.abs(i-j)===2&&!s.b[j])return false;
+  if(PIECE_OF[card]&&ranged(s,i,j))return false; // a status card moves its piece: no burn
+  if(card==='dragon'){const dx=Math.abs(i%8-j%8),dy=Math.abs((i>>3)-(j>>3));return dx*dy===2&&side(s.b[j])!==s.turn&&fuseBishops(s,i,j).length>0;} // a plain knight jump only
   const n=resolveMove(s,i,j,undefined,card);if(threat(n,n.b.indexOf(key),s.turn))return false;
   if(card==='snare')return snareSquares(n,s.turn,controller(s,s.turn)).length>0;
   return card!=='changeling'||swapPairs(n,s.turn,true).length>0;
  });}
 // The square a move i to j captures on (en passant: the passed pawn), or -1.
-function hits(s,i,j){const p=s.b[i];if(s.b[j])return side(s.b[j])!==side(p)?j:-1;return p.toLowerCase()==='p'&&j===s.ep&&Math.abs(i%8-j%8)===1?j+(side(p)==='White'?8:-8):-1;}
+function hits(s,i,j){const p=s.b[i];if(ranged(s,i,j)==='fire')return -1;if(s.b[j])return side(s.b[j])!==side(p)?j:-1;return p.toLowerCase()==='p'&&j===s.ep&&Math.abs(i%8-j%8)===1?j+(side(p)==='White'?8:-8):-1;}
 // The cloaked square the side to move must capture on, or -1. Cached per state and board (CPU: legal() runs it per piece).
 const cloakCache=new WeakMap();
 function cloakForced(s){const cl=s.status.find(x=>x.kind==='taunt'&&s.b[x.at]&&side(s.b[x.at])!==s.turn);if(!cl)return -1;
@@ -270,15 +294,21 @@ function cloakForced(s){const cl=s.status.find(x=>x.kind==='taunt'&&s.b[x.at]&&s
 // Pick phase: the squares the mover picks from after moving i to j with card (Drummer Boy placements, Snare squares, or a
 // charmed queen's conversions when she gives no check); [] when the move needs no pick. Never reads the other army's snares.
 function picks(s0,i,j,p,card,outcome){const s=seen(s0);if(card==='drummer')return placements(s,i,j,p,outcome);
+ if(card==='dragon'){const B=side(s.b[i])==='White'?'B':'b';return outcome==='defended'||s.b.filter(x=>x===B).length<2?[]:fuseBishops(s,i,j,p,outcome);}
  if(card==='snare')return snareSquares(resolveMove(s,i,j,p,undefined,outcome),s.turn,controller(s,s.turn));if(outcome==='defended')return [];
  const q=s.b[i];if(!q||q.toLowerCase()!=='q'||!(card==='potion'||marked(s,i,'charm')))return [];
  const n=advance(s,i,j,p);n.status=travel(s,i,j,false);n.laws=resolveMove(s,i,j,p,card,outcome).laws;if(n.b[j].toLowerCase()!=='q')return [];return charmCheck(n,j,s.turn)?[]:convertible(n.b,j,s.turn);}
+// Here Be Dragons: played on one of exactly two knights of the army, which has a bishop to lose.
+function fusable(s,i){const w=side(s.b[i])==='White',N=w?'N':'n';return s.b[i]===N&&s.b.filter(x=>x===N).length===2&&s.b.includes(w?'B':'b');}
+// The bishops whose loss keeps the king safe after the fusing move i to j (the whole move is simulated, statuses included).
+function fuseBishops(s,i,j,p,outcome){const B=side(s.b[i])==='White'?'B':'b',key=s.turn==='White'?'K':'k',out=[];
+ s.b.forEach((x,q)=>{if(x!==B)return;const n=resolveMove(s,i,j,p,'dragon',outcome,q);if(!threat(n,n.b.indexOf(key),s.turn))out.push(q);});return out;}
 // CPU (design R1): a card whose moves the no-card scan already covers adds nothing to "is there a legal move":
 // a law already in force, or a card that only makes a normal move (its effect, world or loan never changes
 // which moves are legal; Changeling only removes moves). Pandemonium is never skipped: playing it clears the laws; nor is any world card while
 // Pandemonium rules with laws in force, since replacing it clears them too.
 // Status cards only mark the moved piece or remove moves (Love Potion's defection), so they are plain too.
-const PLAIN=new Set(['watch','post','found','pickpocket','changeling','borrow','swap','duel','race','hill','tin','cloak','duckling','blunder','snare','potion','plague']);
+const PLAIN=new Set(['watch','post','found','pickpocket','changeling','borrow','swap','duel','race','hill','tin','cloak','duckling','blunder','snare','potion','plague','dragon']);
 const adds=(s,card)=>(!PLAIN.has(card)||cards[card][0]===5&&s.mode==='chaos'&&!!(s.laws||[]).length)&&!(s.laws||[]).includes(card);
 // Order: 1. Claim the Throne for the side to move (its king held a centre square through the other side's ply
 // and is not in check); 2. Crown Run for the side that just moved; 3. mate or stalemate over the hand.
@@ -312,7 +342,7 @@ function applyEffects(m,seat,effects=[],random=Math.random){const out=[];for(con
   const t='nbrq'[Math.floor(random()*4)],piece=side(p)==='White'?t.toUpperCase():t;s.b[e.at]=piece;
   if(s.status&&'bq'.includes(t))s.status=s.status.filter(x=>!(x.kind==='sick'&&x.at===e.at));out.push({kind:'grow',seat,at:e.at,piece});break;}
  // Board reports from resolveMove (statuses): nothing left to decide. trap (a placement) and a held spring are private to the owner online.
- case 'trap':case 'spring':case 'die':case 'convert':case 'defect':out.push({...e,seat});break;
+ case 'trap':case 'spring':case 'die':case 'convert':case 'defect':case 'fuse':case 'burn':case 'scorch':out.push({...e,seat});break;
  default:throw new Error('Unknown effect '+e.kind);}}return out;}
 // Draws the top card into hand; returns its id, or null when the deck is empty.
 function draw(deck,hand){if(!deck.length)return null;const id=deck.pop();hand.push(id);return id;}

@@ -177,6 +177,10 @@ async function statusRun() {
     ok(await rings({kind: 'convert', seat: 'White', at: 28, piece: 'N'}) === 1 && await page.eval('CM.fx.played().includes("convert")'), 'Love Potion rings the won piece');
     ok(await rings({kind: 'defect', seat: 'White', at: [3, 11, 19]}) === 3 && await page.eval('CM.fx.played().includes("defect")'), 'a defecting queen and her two followers each ring');
     ok(await rings({kind: 'grow', seat: 'White', at: 18, piece: 'R'}) === 1 && await page.eval('CM.fx.played().includes("grow")'), 'Ugly Duckling rings its square');
+    // Cards v2 stage 4: the fuse rings the Dragon and both lost squares; a burn and a scorch ring their square.
+    ok(await rings({kind: 'fuse', seat: 'White', at: 42, lost: [57, 58]}) === 3 && await page.eval('CM.fx.played().includes("fuse")'), 'Here Be Dragons rings the Dragon and both lost squares');
+    ok(await rings({kind: 'burn', seat: 'White', at: 20, piece: 'p'}) === 1 && await page.eval('CM.fx.played().includes("burn")'), 'a burn rings the burned pawn');
+    ok(await rings({kind: 'scorch', seat: 'Black', at: 28, n: 1}) === 1 && await rings({kind: 'scorch', seat: 'Black', at: 28, n: 2}) === 1 && await page.eval('CM.fx.played().includes("scorch")'), 'a fireball rings the Dragon at one and at two marks');
     await page.eval(() => { CM.fx.clear(); return true; });
     const before = await page.eval('CM.fx.played().length');
     ok(await rings({kind: 'trap', seat: 'White', at: 40}) === 0 && await rings({kind: 'spring', seat: 'White', at: 40, piece: 'n', result: 'held', by: 'White'}) === 0, 'a hidden or held snare shows nothing on the board');

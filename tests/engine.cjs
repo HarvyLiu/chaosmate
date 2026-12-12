@@ -4,7 +4,7 @@ const src=require('node:fs').readFileSync(require.resolve('../game.js'),'utf8');
 const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}')();
 function board(extra){const s=start();s.rights='';s.b.fill('');Object.assign(s.b,{0:'k',63:'K'},extra);return s;}
 function move(s,i,j,card,p,outcome){assert.ok(legal(s,i,card).includes(j),`${card||'chess'}: ${i} → ${j}`);return resolveMove(s,i,j,p,card,outcome);}
-test('43 distinct cards',()=>assert.equal(Object.keys(cards).length,43));
+test('44 distinct cards',()=>assert.equal(Object.keys(cards).length,44));
 for(const [card,p,i,j,extra] of [
  ['relay','N',35,27],['slip','B',35,36],['vault','R',35,19,{27:'P'}],['ram','P',35,27,{27:'p'}],
  ['echo','N',35,17],['anchor','B',35,51],['escort','P',54,45],['ferryman','N',33,38],
@@ -51,7 +51,7 @@ test('3.4 Crown Run is unchanged',()=>{const s=board({63:'',14:'K'});s.mode='rac
 test('3.5 laws are move sources for both sides, in legal and threat',()=>{let s=board({36:'P'});s.laws=['boots'];assert.ok(legal(s,36).includes(35)&&legal(s,36).includes(37));s=board({20:'p'});s.turn='Black';s.laws=['boots'];assert.ok(legal(s,20).includes(19));
  s=board({0:'',28:'k',36:'P'});assert.equal(threat(s,28,'Black'),false);s.laws=['ram'];assert.equal(threat(s,28,'Black'),true);});
 // ---- M3 stage 4 (docs/design/chaos-engine.md section 6): fighter picks ----
-test('6.2 health by piece; duelStart reads attacker and defender (en passant defender is a pawn)',()=>{assert.deepEqual(HEALTH,{p:7,n:9,b:9,r:12,q:15});assert.equal(DUEL_ROUNDS,5);
+test('6.2 health by piece; duelStart reads attacker and defender (en passant defender is a pawn)',()=>{assert.deepEqual(HEALTH,{p:7,n:9,b:9,r:12,q:15,d:15});assert.equal(DUEL_ROUNDS,5);
  assert.deepEqual(duelStart(board({35:'N',26:'r'}),35,26),{h:[9,12],max:[9,12]});
  const s=board({28:'P',27:'p'});s.ep=19;assert.deepEqual(duelStart(s,28,19),{h:[7,7],max:[7,7]});});
 test('6.3 every cell of the damage table; pure',()=>{const T=[[[2,2],[0,1],[4,2]],[[1,0],[0,0],[0,2]],[[2,4],[2,0],[4,4]]];
@@ -477,3 +477,80 @@ test('st review: legality never depends on a snare the mover\'s seat cannot see 
 test('st review: a Snare after a defended duel still offers its squares',()=>{const s=board({[sq('e4')]:'P',[sq('d5')]:'p'});s.mode='duel';
  const p=picks(s,sq('e4'),sq('d5'),undefined,'snare','defended');assert.ok(p.includes(sq('a3')));assert.ok(p.includes(sq('e4')),'the repelled pawn left e4 empty');
  const n=resolveMove(s,sq('e4'),sq('d5'),undefined,'snare','defended',sq('a3'));assert.ok(stat(n,'trap'));});
+// Cards v2 stage 4: Here Be Dragons (docs/design/cards-v2.md 2.9 and 8).
+const knights=extra=>board({[sq('b1')]:'N',[sq('g1')]:'N',[sq('c1')]:'B',...extra});
+test('dr: Here Be Dragons is a Jester card, never a law',()=>{
+ assert.deepEqual(cards.dragon,[6,'Here Be Dragons','Lose a bishop; your knights fuse into a Dragon that burns pawns. Enemy pawns gain Cold Feet.']);
+ assert.ok(!LAWFUL.has('dragon'));assert.equal(SLOT.dragon,undefined);});
+test('dr: played on one of exactly two knights, with a bishop',()=>{const s=knights();
+ assert.deepEqual(legal(s,sq('g1'),'dragon').sort((a,b)=>a-b),[sq('e2'),sq('f3'),sq('h3')].sort((a,b)=>a-b));
+ assert.deepEqual(legal(s,sq('c1'),'dragon'),[],'not on a bishop');
+ assert.deepEqual(legal(knights({[sq('b1')]:''}),sq('g1'),'dragon'),[],'one knight');
+ assert.deepEqual(legal(knights({[sq('c1')]:''}),sq('g1'),'dragon'),[],'no bishop');
+ assert.deepEqual(legal(knights({[sq('a3')]:'N'}),sq('g1'),'dragon'),[],'three knights');});
+test('dr: the knight moves and becomes a Dragon; the other knight and the only bishop go',()=>{const s=knights();
+ assert.deepEqual(picks(s,sq('g1'),sq('f3'),undefined,'dragon'),[],'one bishop: no pick');
+ const n=move(s,sq('g1'),sq('f3'),'dragon');assert.equal(n.b[sq('f3')],'D');assert.equal(n.b[sq('b1')],'');assert.equal(n.b[sq('c1')],'');
+ assert.equal(n.lastMove.captured,'');assert.deepEqual(n.lastMove.effects.find(e=>e.kind==='fuse'),{kind:'fuse',at:sq('f3'),lost:[sq('b1'),sq('c1')]});
+ const t=board({[sq('b8')]:'n',[sq('g8')]:'n',[sq('f8')]:'b'});t.turn='Black';assert.equal(move(t,sq('b8'),sq('c6'),'dragon').b[sq('c6')],'d');});
+test('dr: with two bishops you pick one; only bishops that keep your king safe are offered',()=>{const s=knights({[sq('f1')]:'B'});
+ assert.deepEqual(picks(s,sq('g1'),sq('f3'),undefined,'dragon').sort((a,b)=>a-b),[sq('c1'),sq('f1')]);
+ const n=resolveMove(s,sq('g1'),sq('f3'),undefined,'dragon',undefined,sq('f1'));assert.equal(n.b[sq('f1')],'');assert.equal(n.b[sq('c1')],'B');
+ assert.deepEqual(picks(s,sq('g1'),sq('f3'),undefined,'dragon','defended'),[],'a repelled knight fuses nothing');
+ const pin=board({63:'',[sq('e1')]:'K',[sq('e8')]:'r',[sq('e2')]:'B',[sq('c1')]:'B',[sq('b1')]:'N',[sq('g1')]:'N'});
+ assert.deepEqual(picks(pin,sq('g1'),sq('f3'),undefined,'dragon'),[sq('c1')]);
+ assert.deepEqual(legal(board({63:'',[sq('e1')]:'K',[sq('e8')]:'r',[sq('e2')]:'B',[sq('b1')]:'N',[sq('g1')]:'N'}),sq('g1'),'dragon'),[],'the only bishop shields the king');
+ assert.deepEqual(legal(board({63:'',[sq('e1')]:'K',[sq('e8')]:'r',[sq('e2')]:'N',[sq('c1')]:'B',[sq('g1')]:'N'}),sq('g1'),'dragon'),[],'the other knight shields the king');});
+test('dr: the Dragon jumps like a knight; knight cards do not apply to it',()=>{const s=board({[sq('d4')]:'D'});
+ const jumps=['c6','e6','b5','f5','b3','f3','c2','e2'].map(sq).sort((a,b)=>a-b);assert.deepEqual(legal(s,sq('d4')).sort((a,b)=>a-b),jumps);
+ for(const c of ['feint','relay','echo','ferryman'])assert.deepEqual(legal(s,sq('d4'),c).sort((a,b)=>a-b),jumps,c);
+ assert.ok(legal(s,sq('d4'),'tin').length,'Tin Soldier may move a Dragon');});
+test('dr: the Dragon burns an enemy pawn and stays; no duel; it scores the pawn',()=>{const s=board({[sq('d4')]:'D',[sq('e6')]:'p'});
+ const n=move(s,sq('d4'),sq('e6'));assert.equal(n.b[sq('d4')],'D');assert.equal(n.b[sq('e6')],'');assert.equal(n.turn,'Black');
+ assert.equal(n.lastMove.captured,'p');assert.equal(n.lastMove.credit,'White');assert.deepEqual(n.lastMove.effects.find(e=>e.kind==='burn'),{kind:'burn',at:sq('e6'),piece:'p'});
+ s.mode='duel';assert.equal(duelOpens(s,sq('d4'),sq('e6')),false);
+ const chk=board({63:'',[sq('e1')]:'K',[sq('d2')]:'p',[sq('c4')]:'D'});assert.ok(legal(chk,sq('c4')).includes(sq('d2')),'a burn answers a pawn check');
+ assert.ok(!legal(board({[sq('d4')]:'D',[sq('e6')]:'p'}),sq('d4'),'tin').includes(sq('e6')),'a status card moves the Dragon: no burn');});
+test('dr: until it has two scorch marks only a knight or a Dragon captures a Dragon',()=>{const at=sq('d5');
+ const can=(p,from,marks)=>{const s=board({[at]:'d',[from]:p});if(marks)s.status=[{kind:'scorch',at,owner:'White',n:marks}];return legal(s,from).includes(at);};
+ assert.equal(can('Q',sq('d1')),false);assert.equal(can('B',sq('a2')),false);assert.equal(can('P',sq('e4')),false);assert.equal(can('K',sq('e4')),false);
+ assert.equal(can('N',sq('c3')),true);assert.equal(can('D',sq('c3')),true);
+ assert.equal(can('Q',sq('d1'),1),false);assert.equal(can('Q',sq('d1'),2),true);assert.equal(can('K',sq('e4'),2),true);});
+test('dr: a Dragon check is answered only by a knight capture or a king move',()=>{
+ const pos=p=>{const s=board({0:'',[sq('h8')]:'k',[sq('g8')]:'r',[sq('g7')]:'p',[sq('h7')]:'p',[sq('a6')]:'r',[sq('g6')]:p});s.turn='Black';return s;};
+ assert.equal(ending(pos('N')),'');assert.equal(ending(pos('D')),'White wins \u00b7 checkmate');
+ const t=pos('D');t.status=[{kind:'scorch',at:sq('g6'),owner:'Black',n:2}];assert.equal(ending(t),'');});
+test('dr: a rook fireball scorches an enemy Dragon through pieces; the rook stays',()=>{const a4=sq('a4'),e4=sq('e4');
+ const s=board({0:'',[sq('h8')]:'k',[a4]:'R',[sq('b4')]:'p',[e4]:'d'});assert.ok(legal(s,a4).includes(e4));assert.ok(!legal(s,a4,'tiptoe').includes(e4),'never a card move');
+ s.mode='duel';assert.equal(duelOpens(s,a4,e4),false);delete s.mode;
+ const n=move(s,a4,e4);assert.equal(n.b[a4],'R');assert.equal(n.b[e4],'d');assert.equal(n.lastMove.captured,'');assert.equal(n.turn,'Black');
+ assert.deepEqual(stat(n,'scorch'),{kind:'scorch',at:e4,owner:'White',n:1});assert.deepEqual(n.lastMove.effects.find(e=>e.kind==='scorch'),{kind:'scorch',at:e4,n:1});
+ const n2=move({...n,turn:'White'},a4,e4);assert.equal(stat(n2,'scorch').n,2);
+ const w2={...n2,turn:'White'};assert.ok(!legal(w2,a4).includes(e4),'two marks: no fireball, and the line is blocked');
+ const clear={...w2,b:w2.b.slice()};clear.b[sq('b4')]='';const c=move(clear,a4,e4);assert.equal(c.b[e4],'R');assert.equal(c.lastMove.captured,'d');assert.equal(stat(c,'scorch'),undefined);
+ const m=move(n,e4,sq('c3'));assert.deepEqual(stat(m,'scorch'),{kind:'scorch',at:sq('c3'),owner:'White',n:1},'the marks travel');
+ assert.ok(!legal(board({[a4]:'R',[e4]:'D'}),a4).includes(e4),'never at your own Dragon');});
+test('dr: a fireball is not a capture for Red Cloak',()=>{const s=board({[sq('a4')]:'R',[sq('e4')]:'d'});s.status=[{kind:'taunt',at:sq('e4'),owner:'Black',plies:1}];
+ assert.ok(legal(s,sq('a4')).includes(sq('a5')));});
+test('dr: while your Dragon lives, enemy pawns have Cold Feet, home-rank promotion included',()=>{
+ const s=board({[sq('d4')]:'D',[sq('e5')]:'p'});s.turn='Black';assert.ok(legal(s,sq('e5')).includes(sq('e6')));
+ const t=board({[sq('e5')]:'p'});t.turn='Black';assert.ok(!legal(t,sq('e5')).includes(sq('e6')));
+ assert.ok(!legal(board({[sq('d4')]:'D',[sq('e3')]:'P'}),sq('e3')).includes(sq('e2')),'not your own pawns');
+ const h=board({[sq('d4')]:'D',[sq('e7')]:'p'});h.turn='Black';assert.equal(move(h,sq('e7'),sq('e8')).b[sq('e8')],'q');});
+test('dr: a repelled knight fuses nothing',()=>{const s=knights({[sq('h3')]:'p'});s.mode='duel';assert.equal(duelOpens(s,sq('g1'),sq('h3'),'dragon'),true);
+ const n=resolveMove(s,sq('g1'),sq('h3'),undefined,'dragon','defended');assert.equal(n.b[sq('g1')],'');assert.equal(n.b[sq('b1')],'N');assert.equal(n.b[sq('c1')],'B');assert.ok(!n.b.includes('D'));
+ assert.equal(n.lastMove.effects.some(e=>e.kind==='fuse'),false);});
+test('dr: a Dragon fights with 15 health',()=>assert.deepEqual(duelStart(board({[sq('d4')]:'D',[sq('e6')]:'n'}),sq('d4'),sq('e6')),{h:[15,9],max:[15,9]}));
+test('dr: a fused sick knight is cured, and the plague never spreads to a Dragon',()=>{const s=knights();s.status=[{kind:'sick',at:sq('g1'),owner:'White',plies:4}];
+ assert.equal(stat(move(s,sq('g1'),sq('f3'),'dragon'),'sick'),undefined);
+ const t=board({[sq('d4')]:'D',[sq('d5')]:'P'});t.status=[{kind:'sick',at:sq('d5'),owner:'White',plies:6}];
+ assert.ok(!move(t,63,62).status.some(x=>x.kind==='sick'&&x.at===sq('d4')));});
+test('dr: ordinary chess has no Dragon, no curse and no fireball',()=>{const s=start();assert.ok(!s.b.some(p=>p&&p.toLowerCase()==='d'));
+ assert.deepEqual(legal(s,sq('e2')).sort((a,b)=>a-b),[sq('e4'),sq('e3')].sort((a,b)=>a-b));assert.equal(s.status,undefined);
+ const n=move(s,sq('g1'),sq('f3'));assert.equal(n.status,undefined);assert.equal(n.b[sq('f3')],'N');});
+test('dr: randomMove picks a bishop when the card needs one',()=>{const s=knights({[sq('f1')]:'B'});
+ for(let k=0;k<20;k++){const r=randomMove(s,Math.random,['dragon']);if(r.card==='dragon')assert.ok([sq('c1'),sq('f1')].includes(r.place));}});
+test('dr review: the card makes a plain knight jump; no law move, no Understudy swap with a bishop',()=>{
+ const s=board({[sq('b7')]:'B',[sq('d2')]:'N',[sq('e3')]:'B',[sq('g4')]:'N'});s.mode='chaos';s.laws=['understudy','relay','echo','ferryman'];
+ const jumps=['b1','b3','c4','e4','f1','f3'].map(sq).filter(j=>!s.b[j]).sort((a,b)=>a-b);assert.deepEqual(legal(s,sq('d2'),'dragon').sort((a,b)=>a-b),jumps);
+ assert.ok(legal(s,sq('d2')).includes(sq('e3')),'the swap is still a plain move under the law');});

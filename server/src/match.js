@@ -116,7 +116,7 @@ export const LAW_CHUNK = 1;
 const chunkOf = c => c === Infinity ? c : Math.max(1, Math.floor(c)) || CHUNK;
 const chunkIn = (s, chunk) => s && s.mode === 'chaos' ? Math.min(chunk, LAW_CHUNK) : chunk;
 const MATE = /\u00b7 (checkmate|stalemate)$/;
-const MATERIAL = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0};
+const MATERIAL = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0, d: 6}; // d: the Dragon (Here Be Dragons)
 const MESSAGES = {
   bad_request: 'That is not possible right now.',
   not_your_turn: 'It is not your turn.',

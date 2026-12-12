@@ -71,7 +71,7 @@ const debugField = {
   clocks: optional(x => [isObj(x) && SEATS.every(k => int(x[k], 0, MAX_CLOCK_MS)), isObj(x) ? {White: x.White, Black: x.Black} : x]),
   shift: optional(x => [int(x, 0, MAX_SHIFT_MS), x]),
   // A board plus Pandemonium laws for the CPU worst case (M3 stage 2).
-  board: optional(x => [isObj(x) && Array.isArray(x.b) && x.b.length === 64 && x.b.every(p => typeof p === 'string' && /^[pnbrqkPNBRQK]?$/.test(p)) &&
+  board: optional(x => [isObj(x) && Array.isArray(x.b) && x.b.length === 64 && x.b.every(p => typeof p === 'string' && /^[pnbrqkdPNBRQKD]?$/.test(p)) &&
     SEATS.includes(x.turn) && Array.isArray(x.laws) && x.laws.length <= 64 && x.laws.every(isCard), isObj(x) ? {b: x.b, turn: x.turn, laws: x.laws} : x])
 };
 

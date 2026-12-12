@@ -23,7 +23,7 @@
 // Motion: curtain rise/fall are CSS transform transitions (moments.css); everything else is WAAPI on
 // transform/opacity and is skipped (or opacity-only) under CM.motion.reduced().
 (function () {
-  const PIECE = {p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King'};
+  const PIECE = {p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King', d: 'Dragon'};
   // Duel picks (docs/design/chaos-engine.md section 6.3): Strike beats Guard, Guard beats Special, Special beats Strike.
   const GESTURES = [
     {name: 'Strike', rule: 'beats Guard', icon: '<path d="M44 6h14v14L28 50l-6-6Z"/><path d="m14 40 10 10M10 54l8-8M17 37l10 10"/>'},
@@ -86,6 +86,14 @@
     if (e.kind === 'convert' && Number.isInteger(e.at)) return `Love Potion: the ${pn(e.piece)} on ${square(e.at)} joins ${e.piece === e.piece.toUpperCase() ? 'White' : 'Black'}`;
     if (e.kind === 'defect' && Array.isArray(e.at)) { const n = Math.max(0, e.at.length - 1); return `Love Potion: the queen defects${n ? ` with ${plural(n, 'follower')}` : ''}`; }
     if (e.kind === 'grow' && Number.isInteger(e.at)) return `Ugly Duckling: the pawn on ${square(e.at)} grew into a ${pn(e.piece)}`;
+    // Cards v2 stage 4 (Here Be Dragons): public effects, so both seats read them.
+    if (e.kind === 'fuse' && Number.isInteger(e.at)) {
+      const [kn, bi] = Array.isArray(e.lost) ? e.lost : [];
+      const gone = (Number.isInteger(kn) && kn >= 0 ? `the knight on ${square(kn)}` : '') + (Number.isInteger(kn) && kn >= 0 && Number.isInteger(bi) && bi >= 0 ? ' and ' : '') + (Number.isInteger(bi) && bi >= 0 ? `the bishop on ${square(bi)}` : '');
+      return `Here Be Dragons: the knight on ${square(e.at)} becomes a Dragon${gone ? `; ${gone} leave` : ''}`;
+    }
+    if (e.kind === 'burn' && Number.isInteger(e.at)) return `The Dragon burns the ${pn(e.piece)} on ${square(e.at)}`;
+    if (e.kind === 'scorch' && Number.isInteger(e.at)) return `Fireball: the Dragon on ${square(e.at)} is scorched (${e.n >= 2 ? 2 : 1} of 2)${e.n >= 2 ? ': any piece can capture it now' : ''}`;
     if (e.kind === 'trade') return Number.isInteger(e.a) && Number.isInteger(e.b) ? `Changeling: ${square(e.a)} and ${square(e.b)} traded places` : 'Changeling: no safe trade';
     return '';
   }

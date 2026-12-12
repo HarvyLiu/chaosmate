@@ -284,3 +284,56 @@ test('Status cards: seeded games redact every snare and keep every intent legal'
   assert.ok(snares >= 5 && ownSeen > 0);
   for (const k of ['shield', 'taunt', 'cygnet', 'gun', 'charm', 'sick', 'trap']) assert.ok(statuses.has(k), k + ' never seen');
 });
+
+// Cards v2 stage 4: Here Be Dragons. Fusion, burns and fireballs are public; the bishop pick rides in place like any pick.
+test('redact: a fusion, a burn and a fireball are public, the same for both seats', () => {
+  const events = [{name: 'effect', detail: {kind: 'fuse', seat: 'White', at: 45, lost: [57, 58]}}, {name: 'effect', detail: {kind: 'burn', seat: 'White', at: 20, piece: 'p'}},
+    {name: 'effect', detail: {kind: 'scorch', seat: 'Black', at: 45, n: 1}}];
+  for (const seat of ['White', 'Black']) assert.deepStrictEqual(redact(events, seat).map(e => e.detail), events.map(e => e.detail), seat);
+});
+
+test('Here Be Dragons: seeded games fuse, burn and scorch through the server and redact every message', () => {
+  const settings = {format: 'Rapid', preset: 'Standard'};
+  const deck = ['dragon', 'post', 'post', 'boots', 'boots', 'watch', 'tiptoe', 'found', 'found', 'understudy', 'understudy', 'bridge',
+    'drummer', 'drummer', 'pickpocket', 'pickpocket', 'holiday', 'holiday'];
+  const seen = {fuse: 0, picked: 0, burn: 0, scorch: 0, curse: 0};
+  for (let seed = 1; seed <= 12; seed++) {
+    const random = mulberry32(seed + 900), choose = mulberry32(seed + 9000);
+    let {room, outs} = startedRoom({settings, decks: {White: deck, Black: deck.slice().reverse()}, random});
+    auditOut(outs, room);
+    let now = T0 + 1000;
+    for (let ply = 0; room.state === 'playing' && ply < 140; ply++) {
+      const m = room.m;
+      let msg, seat;
+      if (m.phase === 'duel') { seat = m.fight.chooser; msg = {t: 'duel', v: room.v, pick: Math.floor(choose() * 3)}; }
+      else {
+        seat = controller(m.s, m.s.turn);
+        const b = m.s.b, moves = moveList(m.s, m.hands[seat], id => cardReady(m.s, id, m.used[seat]));
+        const kind = a => a.card === 'dragon' ? 0 : !a.card && b[a.from].toLowerCase() === 'r' && b[a.to] && b[a.to].toLowerCase() === 'd' ? 1 :
+          !a.card && b[a.from].toLowerCase() === 'd' && b[a.to] && b[a.to].toLowerCase() === 'p' ? 2 : 3;
+        const best = Math.min(...moves.map(kind)), pool = moves.filter(a => kind(a) === best), a = pool[Math.floor(choose() * pool.length)];
+        if (best === 3 && b.some(p => p && p.toLowerCase() === 'd') && b[a.from].toLowerCase() === 'p' && Math.abs(a.from - a.to) === 8 &&
+          (b[a.from] === 'P') === (a.to > a.from)) seen.curse++;
+        const promo = promoting(m.s, a.from, a.to) ? 'q' : null, pl = picks(m.s, a.from, a.to, promo || undefined, a.card || undefined);
+        if (a.card === 'dragon' && pl.length) seen.picked++;
+        msg = {t: 'move', v: room.v, from: a.from, to: a.to, card: a.card, promo, place: pl.length ? pl[pl.length - 1] : null};
+      }
+      const army = room.m.s.turn;
+      const r = R.intent(room, {seat, msg, now: now += 50, random});
+      assert.deepStrictEqual(r.out.filter(o => o.msg && o.msg.t === 'error').map(o => o.msg.code), [], 'every intent accepted');
+      room = r.room; auditOut(r.out, room);
+      if (msg.t !== 'move' || room.m.phase === 'duel') continue;
+      const b = room.m.s.b, fx = room.m.lastMove.effects;
+      for (const e of fx) if (e.kind in seen) seen[e.kind]++;
+      const fuse = fx.find(e => e.kind === 'fuse');
+      if (fuse) {
+        assert.equal(b[fuse.at], army === 'White' ? 'D' : 'd');
+        for (const q of fuse.lost) assert.equal(b[q], '', 'the other knight and the bishop are gone');
+        assert.ok(!threat(room.m.s, b.indexOf(army === 'White' ? 'K' : 'k'), army), 'the mover\'s king is safe after the fusion');
+      }
+      for (const o of r.out) if (o.msg && o.msg.view) assert.deepStrictEqual(o.msg.view.s.b, b, 'both seats see the same board');
+    }
+  }
+  console.log('dragon audit: ' + JSON.stringify(seen));
+  assert.ok(seen.fuse >= 6 && seen.burn >= 3 && seen.scorch >= 2, JSON.stringify(seen));
+});

@@ -121,6 +121,7 @@
 .mb [data-st="follower"] { --c: var(--st-follow); --t: var(--ink-0); }
 .mb [data-st="plague"] { --c: var(--st-plague); --t: var(--ink-0); }
 .mb [data-st="snare"] { --c: var(--st-snare); --t: var(--st-snare); }
+.mb [data-st="scorch"] { --c: var(--st-scorch); --t: #1b1208; }
 .mbs-ico { display: block; width: calc(var(--u) * .22); height: calc(var(--u) * .22); flex: none; }
 .mbs-ico * { fill: var(--t); }
 .mbs-ico .st { fill: none; stroke: var(--t); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -129,12 +130,15 @@
 .mbs-ring.r2 { left: 5%; right: 5%; bottom: 3%; height: 33%; }
 .mbs-ring.is-dying { border-color: var(--st-plague); box-shadow: 0 0 0 calc(var(--u) * .04) var(--ink-0), inset 0 0 0 calc(var(--u) * .04) var(--ink-0); }
 .mbs-ring.is-follow { border-style: dashed; }
+.mbs-ring.is-hot { border-color: var(--st-scorch-hot); }
 .mbs-chip { position: absolute; bottom: -1%; left: 50%; transform: translateX(-50%); height: calc(var(--u) * .3); min-width: calc(var(--u) * .3); padding: 0 calc(var(--u) * .07);
   border-radius: calc(var(--u) * .1); background: var(--c); color: var(--t); display: inline-flex; align-items: center; justify-content: center; gap: calc(var(--u) * .03);
   font: 800 calc(var(--u) * .24)/1 var(--font-ui); box-shadow: 0 0 0 calc(var(--u) * .03) var(--felt-0); }
 .mbs-chip.l { left: 6%; transform: none; } .mbs-chip.r { left: auto; right: 6%; transform: none; }
 .mbs-chip.is-dying { background: var(--ink-0); color: var(--st-plague); }
 .mbs-chip.is-dying .mbs-ico * { fill: var(--st-plague); }
+.mbs-chip.is-hot { background: var(--st-scorch-hot); color: var(--cream-0); }
+.mbs-chip.is-hot .mbs-ico * { fill: var(--cream-0); }
 .mbs-snare { position: absolute; inset: 12%; border-radius: 4px; border: calc(var(--u) * .045) dashed var(--st-snare); background: rgba(79, 179, 169, .22); }
 .mbs-pill { position: absolute; right: -9%; top: -9%; width: calc(var(--u) * .3); height: calc(var(--u) * .3); border-radius: 999px; background: var(--ink-0);
   display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 0 0 calc(var(--u) * .03) var(--felt-0); }

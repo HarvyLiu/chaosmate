@@ -20,7 +20,7 @@
 // Events of a match stop as soon as start() or quit() replaces it, even mid-dispatch.
 (function () {
   const SEATS = ['White', 'Black'];
-  const MATERIAL = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0};
+  const MATERIAL = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0, d: 6}; // d: the Dragon (Here Be Dragons)
   const emit = (name, detail) => CM.bus.emit(name, detail);
   const newGame = start; // engine start(); local names below avoid the engine's globals.
   const blank = () => ({
@@ -197,11 +197,11 @@
   }
 
   // A pick phase follows when engine picks() offers squares: kind 'place' (Drummer Boy's pawn), 'snare' (Snare's hidden
-  // square) or 'convert' (a charmed queen's neighbour); every other move goes on.
+  // square), 'convert' (a charmed queen's neighbour) or 'fuse' (Here Be Dragons: the bishop to lose); every other move goes on.
   function proceed(from, to, promo) {
     const card = armed(), squares = picks(M.s, from, to, promo || undefined, card || undefined);
     if (!squares.length) return attempt(from, to, promo);
-    const kind = card === 'drummer' ? 'place' : card === 'snare' ? 'snare' : 'convert';
+    const kind = card === 'drummer' ? 'place' : card === 'snare' ? 'snare' : card === 'dragon' ? 'fuse' : 'convert';
     M.phase = 'place';
     M.placing = {from, to, promo: promo || null, squares, kind};
     emit('place', {from, to, squares: squares.slice(), kind});

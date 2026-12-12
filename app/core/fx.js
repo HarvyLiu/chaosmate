@@ -323,6 +323,20 @@
     } else if (e.kind === 'grow' && Number.isInteger(e.at)) {
       note('grow');
       later(() => { ring(e.at, rootVar('--gold', '#f4c14f'), {scale: 1.5, dur: 560}); sound('place'); }, land);
+    } else if (e.kind === 'fuse' && Number.isInteger(e.at)) {
+      // Cards v2 stage 4: an ember ring where the Dragon is born, a paler one on each square that was lost.
+      note('fuse');
+      later(() => {
+        ring(e.at, rootVar('--st-scorch', '#e0702e'), {scale: 1.6, dur: 640});
+        for (const q of e.lost || []) if (Number.isInteger(q) && q >= 0) ring(q, rootVar('--st-scorch', '#e0702e'), {scale: 1.2, dur: 420});
+        sound('place');
+      }, land);
+    } else if (e.kind === 'burn' && Number.isInteger(e.at)) {
+      note('burn');
+      later(() => { ring(e.at, rootVar('--st-scorch', '#e0702e'), {scale: 1.5, dur: 520}); sound('discard'); }, land);
+    } else if (e.kind === 'scorch' && Number.isInteger(e.at)) {
+      note('scorch');
+      later(() => { ring(e.at, rootVar(e.n >= 2 ? '--st-scorch-hot' : '--st-scorch', '#e0702e'), {scale: 1.5, dur: 560}); sound('discard'); }, land);
     }
   }
   function onOver() {

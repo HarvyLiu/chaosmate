@@ -433,7 +433,47 @@ async function pickKinds() {
     ok(/hide the snare here/.test(sn.label), 'snare: the square label says where it goes: ' + sn.label);
     const lp = await run('convert', [11, 12], 'Love Potion', 'Pick a piece to win', 'none');
     ok(lp.occupied.every(Boolean) && /win this piece/.test(lp.label), 'convert: the diamonds sit on the enemy pieces: ' + lp.label);
+    const fu = await run('fuse', [58, 61], 'Here Be Dragons', 'Pick the bishop to lose', 'none');
+    ok(fu.occupied.every(Boolean) && /lose this bishop/.test(fu.label), 'fuse: the diamonds sit on the bishops to lose: ' + fu.label);
     clean(page, 'pick kinds');
+  });
+}
+
+// Cards v2 stage 4: a Dragon with one and two scorch marks (ember, then crimson) on the real table, both armies, phone width.
+async function dragonRun(w, h, mobile) {
+  const tag = `dragon ${w}x${h}`;
+  await cdp.run(url, {width: w, height: h, mobile, touch: mobile}, async page => {
+    await toTable(page);
+    await page.send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: 'dark'}]});
+    await page.eval(() => {
+      const s = CM.match.s, b = s.b.slice();
+      b[52] = 'D'; b[11] = 'd'; // e2 (White Dragon, 1 mark), d7 (Black Dragon, 2 marks)
+      CM.match.s = {...s, b, status: [{kind: 'scorch', at: 52, owner: 'Black', n: 1}, {kind: 'scorch', at: 11, owner: 'White', n: 2}]};
+      CM.bus.emit('reveal', {seat: 'White', newest: null});
+      return true;
+    });
+    await page.wait(200);
+    const m = await page.eval(() => {
+      const at = i => [...document.querySelectorAll('.pc:not(.is-ghost)')].find(n => n.style.gridArea === `${(i >> 3) + 1} / ${(i % 8) + 1}`);
+      const o = {};
+      for (const i of [52, 11]) {
+        const n = at(i), chip = n && n.querySelector('.st-chip'), ring = n && n.querySelector('.st-ring');
+        o[i] = n && {man: !!n.querySelector('.chessman'), chip: chip && chip.textContent.trim(), kind: chip && chip.dataset.st, hot: !!chip && chip.classList.contains('is-hot'), ringHot: !!ring && ring.classList.contains('is-hot'),
+          bg: chip && getComputedStyle(chip).backgroundColor, ring: ring && getComputedStyle(ring).borderTopColor, flame: !!(chip && chip.querySelector('svg'))};
+      }
+      return {o, l52: document.querySelector('[data-sq="52"]').getAttribute('aria-label'), l11: document.querySelector('[data-sq="11"]').getAttribute('aria-label')};
+    });
+    ok(m.o[52].man && m.o[52].chip === '1' && m.o[52].kind === 'scorch' && !m.o[52].hot && !m.o[52].ringHot && m.o[52].flame, `${tag}: a Dragon with one mark has an ember ring and a chip showing 1: ${JSON.stringify(m.o[52])}`);
+    ok(m.o[11].man && m.o[11].chip === '2' && m.o[11].hot && m.o[11].ringHot && m.o[11].bg !== m.o[52].bg && m.o[11].ring !== m.o[52].ring, `${tag}: with two marks the ring and chip turn crimson: ${JSON.stringify(m.o[11])}`);
+    ok(/white dragon.*scorched, 1 of 2 marks/i.test(m.l52) && /black dragon.*scorched, 2 of 2 marks, any piece can capture it/i.test(m.l11), `${tag}: the squares name the Dragons and their marks: ${m.l52} | ${m.l11}`);
+    ok(await page.eval('document.documentElement.scrollWidth <= innerWidth'), `${tag}: no overflow`);
+    const shotFile = path.join(shots, `table-dragon-${w}x${h}.png`);
+    if (mobile) {
+      const {data} = await page.send('Page.captureScreenshot', {format: 'png', clip: {x: 0, y: 0, width: w, height: h, scale: .5}});
+      require('node:fs').mkdirSync(shots, {recursive: true}); require('node:fs').writeFileSync(shotFile, Buffer.from(data, 'base64'));
+    } else await page.screenshot(shotFile);
+    clean(page, tag);
+    console.log(`ok ${tag}`);
   });
 }
 
@@ -441,6 +481,8 @@ async function pickKinds() {
   await statusRun(1280, 800, false);
   await statusRun(390, 844, true);
   await pickKinds();
+  await dragonRun(390, 844, true);
+  await dragonRun(1280, 800, false);
   await layout(1440, 900, false, true);
   await layout(1280, 720, false, false);
   await layout(1366, 768, false, true);
