@@ -186,7 +186,7 @@
 .cl-deck__head { display: flex; align-items: center; gap: var(--space-3); }
 .cl-deck__box { --card-w: 40px; flex: none; transform: rotate(-6deg); }
 .cl-deck__titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.cl-deck__name { font-size: 1.4rem; color: var(--cream-0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-deck__name { font-size: 1.4rem; line-height: 1.3; color: var(--cream-0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cl-deck__fmt { font-size: .8rem; font-weight: 600; color: #c4cdc6; }
 .cl-deck__count { flex: none; display: flex; align-items: baseline; gap: 4px; color: var(--cream-2); font-size: 1rem; }
 .cl-deck__count b { font: 900 2rem/1 var(--font-display); color: var(--cream-0); }

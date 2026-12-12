@@ -413,6 +413,7 @@
         B.pts.textContent = pts ? `+${pts}` : '';
         B.pts.setAttribute('aria-label', CM.t('table.pts.aria', {n: pts}));
         B.bar.classList.toggle('is-winner', winner === seat);
+        if (winner === seat) B.name.dataset.winner = CM.t('table.winner');
         clock(pos);
       }
     }
@@ -462,6 +463,7 @@
     function movesList() {
       const rows = st.history.slice(-6);
       el.moves.toggleAttribute('data-empty', rows.length === 0);
+      if (!rows.length) el.moves.dataset.empty = CM.t('table.moves.empty');
       moveRows.forEach((r, i) => {
         const h = rows[i];
         r.li.hidden = !h;

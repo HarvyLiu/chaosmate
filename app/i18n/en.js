@@ -636,6 +636,8 @@ CM.i18n.add('en', {
   'table.menu.aria': 'Menu: resume, resign or quit',
   'table.moves.aria': 'Last moves',
   'table.moves': 'Moves',
+  'table.moves.empty': 'No moves yet.',
+  'table.winner': 'Winner',
   'table.board.aria': 'Chessboard',
   'table.obj.aria': 'Objective',
   'table.played.aria': 'Last played card',

@@ -724,6 +724,8 @@
 "table.menu.aria","Screen text: table","Menu: resume, resign or quit","選單：繼續、認輸或離開","","","","",""
 "table.moves.aria","Screen text: table","Last moves","最近的棋步","","","","",""
 "table.moves","Screen text: table","Moves","棋步","","","","",""
+"table.moves.empty","Screen text: table","No moves yet.","尚未走棋。","","","","",""
+"table.winner","Screen text: table","Winner","勝方","","","","",""
 "table.board.aria","Screen text: table","Chessboard","棋盤","","","","",""
 "table.obj.aria","Screen text: table","Objective","目標","","","","",""
 "table.played.aria","Screen text: table","Last played card","最後打出的牌","","","","",""

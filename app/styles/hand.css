@@ -229,7 +229,7 @@
 .cm-inspect .cm-dialog__body { display: block; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 2px var(--space-5);
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
 .cm-inspect .cm-dialog__actions { flex: none; flex-direction: row; justify-content: flex-end; margin-top: var(--space-4); }
-.inspect__name { font: var(--display-weight) 1.75rem/1.1 var(--font-display); letter-spacing: var(--display-tracking); color: var(--cream-0); }
+.inspect__name { font: var(--display-weight) 1.75rem/1.3 var(--font-display); letter-spacing: var(--display-tracking); color: var(--cream-0); }
 .inspect__rarity {
   display: flex; align-items: center; gap: var(--space-2);
   color: var(--cream-2);

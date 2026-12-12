@@ -714,6 +714,8 @@ CM.i18n.add('zh-TW', {
   "table.menu.aria": "選單：繼續、認輸或離開",
   "table.moves.aria": "最近的棋步",
   "table.moves": "棋步",
+  "table.moves.empty": "尚未走棋。",
+  "table.winner": "勝方",
   "table.board.aria": "棋盤",
   "table.obj.aria": "目標",
   "table.played.aria": "最後打出的牌",

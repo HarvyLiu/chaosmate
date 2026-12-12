@@ -8,7 +8,7 @@
 .ch__card .cm-card { box-shadow: inset 0 0 0 max(1px, calc(var(--u) * 1.5)) var(--rarity), 0 4px 0 rgba(0, 0, 0, .35), 0 16px 32px rgba(0, 0, 0, .45); }
 .ch__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; align-content: start; }
 .ch__head { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-items: center; }
-.ch__thumb { display: none; --card-w: 64px; }
+.ch__thumb { display: none; --card-w: 76px; }
 .ch__thumb .cm-card__rank, .ch__thumb .cm-card__no { visibility: hidden; }
 .ch__titles { display: grid; gap: var(--space-2); min-width: 0; }
 .ch .inspect__name { overflow-wrap: anywhere; }
@@ -93,6 +93,7 @@
 .mb-hand__cards { display: flex; gap: 4px; min-height: 56px; min-width: 40px; align-items: end; }
 .mb-hand__card { display: block; }
 .mb-hand__card .cm-card__name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root:lang(zh-Hant-TW) .mb-hand { --card-w: 52px; }
 .mb-hand__card .cm-card { box-shadow: inset 0 0 0 1px var(--rarity, var(--cream-2)), 0 2px 0 rgba(0, 0, 0, .28); }
 .mb-hand__label { font: 700 .62rem/1 var(--font-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--cream-2); }
 /* Pocket Watch: the clock and its banked-time pill. */

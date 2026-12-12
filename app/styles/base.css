@@ -156,7 +156,7 @@ button.chip { min-height: 32px; }
 .cm-dialog.is-in { opacity: 1; transform: none; transition-timing-function: var(--ease-enter); }
 .cm-dialog::backdrop { background: rgba(11, 32, 25, .7); opacity: 0; transition: opacity var(--dur-curtain) linear; }
 .cm-dialog.is-in::backdrop { opacity: 1; }
-.cm-dialog__title { font-size: 1.6rem; margin-bottom: var(--space-3); }
+.cm-dialog__title { font-size: 1.6rem; line-height: 1.3; margin-bottom: var(--space-3); }
 .cm-dialog__body { display: grid; gap: var(--space-3); }
 .cm-dialog__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-end; margin-top: var(--space-6); }
 .cm-dialog__actions:empty { display: none; }
@@ -211,3 +211,6 @@ button.chip { min-height: 32px; }
 :lang(zh-Hant-TW) body *:not(.title__logo, .title__logo *) { letter-spacing: 0 !important; text-transform: none !important; }
 :lang(zh-Hant-TW) .cm-card__name, :lang(zh-Hant-TW) .cm-card__rule { line-height: 1.35 !important; }
 :lang(zh-Hant-TW) .cm-card__rule, :lang(zh-Hant-TW) .inspect__rule { text-wrap: pretty; }
+:root:lang(zh-Hant-TW) :is(.bar__name, .cl-deck__name, .cl-row__name, .inspect__name, .cm-dialog__title) {
+  line-height: 1.35;
+}

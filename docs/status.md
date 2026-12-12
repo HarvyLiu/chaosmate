@@ -394,3 +394,11 @@ Main session only (user's choice). Every en.js key now has Chinese: 474 new keys
 - **Checks (shared tree, VFX session idle):** engine 152, fighter 13, smoke and reduced 18 each (flow 346, online-flow 133), title 183, table 209, hand 306, collection 102, fx 61, help 354, i18n 62 strict (one new check: strict parity), online e2e 4469. moments failed once in the shared tree because the VFX session committed 2c5b93b mid-run; at 2c5b93b plus only my files, moments passes 377 and fx 61. game.js, decks.js, session.js and server/ unchanged (engine `33836a2a`).
 - **Not checked:** how the Chinese looks on screen (stage 4: layout at 390x844 and 1440x900, overflow audit, `i18n-dom.cjs`); the wording has not been reviewed by a native reader yet (the friends' sheet).
 - **Next:** stage 4 layout; the friends' sheet comes back through `node tools/i18n-sheet.mjs import <file>`.
+
+## Language toggle stage 4: layout (2026-12-12)
+
+- Adjusted tight line boxes in player bars, deck lists, inspect and match dialogs, and online room headings and codes. Chinese keeps the existing system font stack. Wider card previews leave room for the longer names. The table's empty move list and winner label now use the string table. The review sheet has 983 translated entries.
+- Added `node tests/audit/i18n-dom.cjs`: 256 screen and card checks at 390x844 and 1440x900 in English and Traditional Chinese, plus the spread at 844x390. It checks visible text and accessibility labels, measures overflow, runs all 44 demos through a full loop, and verifies the Menu language switch preserves the board and clocks. The online screens use controlled local responses for create, share code, lobby, join, and error.
+- Verified: strict i18n 62, engine 152, fighter 13, both smoke runs 18, title 183, table 209, hand 306, moments 377, collection 102, FX 61, help 354, server unit 108, room integration 20, and two-browser online 4469. Engine hash still `33836a2a`.
+- Reviewed the phone screenshots in Windows Chrome. A separate Sonnet visual review and testing on physical phones or other browsers were not completed.
+- Next: import the Taiwanese friends' wording review with `node tools/i18n-sheet.mjs import <file>`, rerun the audits, and play a local two-player match in Chinese. The translation and layout stay local until the user approves a push to Vercel's production branch.
