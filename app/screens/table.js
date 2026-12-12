@@ -23,18 +23,8 @@
     const v = Math.ceil(ms / 1000);
     return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
   };
-  // Result wording comes from CM.moments.describe (shared with the game-over dialog); the fallback
-  // mirrors its shape so the table never shows raw "seat wins (\u2026 army)" strings.
-  function describe(result) {
-    if (CM.moments && typeof CM.moments.describe === 'function') {
-      const r = CM.moments.describe(result);
-      if (r && r.headline) return r;
-    }
-    const s = String(result || ''), w = s.match(/^(White|Black) seat wins/), army = (s.match(/\((White|Black) army\)/) || [])[1] || null;
-    const how = (s.match(/ \u00b7 (.+)$/) || [])[1] || '';
-    const detail = {time: 'on time', resignation: 'by resignation', checkmate: 'by checkmate', stalemate: 'by stalemate'}[how] || (how ? `by ${how}` : '');
-    return {headline: w ? `${w[1]} wins` : s.startsWith('Draw') ? 'Draw' : s, detail, army};
-  }
+  // Result wording comes from CM.moments.describe (shared with the game-over dialog; moments is always loaded).
+  const describe = result => CM.moments.describe(result);
   const reduced = () => CM.motion.reduced();
   // Online (CM.match.seat set) only the seat on move gets highlights and drags.
   const myTurn = () => !CM.match.seat || CM.session.activeSeat() === CM.match.seat;
@@ -400,7 +390,7 @@
       B.bar.classList.toggle('is-low', !!M.s && (M.clock === 'move' ? run && ms < 10000 : ms < 20000));
     }
     function bars() {
-      const winner = M.phase === 'over' ? (describe(M.result).headline.match(/^(White|Black) wins/) || [])[1] : null;
+      const winner = M.phase === 'over' ? describe(M.result).winner : null;
       for (const pos of ['top', 'bottom']) {
         const B = st.bars[pos], seat = seatAt(pos);
         if (B.seat !== seat) {
@@ -441,9 +431,9 @@
       let kicker = 'Objective', title = 'Checkmate', text = 'Checkmate the enemy king.';
       if (M.phase === 'over' && M.result) {
         const r = describe(M.result);
-        kicker = 'Game over'; title = r.headline; text = r.detail ? r.detail.charAt(0).toUpperCase() + r.detail.slice(1) : '';
+        kicker = 'Game over'; title = r.headline; text = r.lead;
       }
-      else if (M.s && M.s.mode && cards[M.s.mode]) { kicker = 'World in play'; title = cards[M.s.mode][1]; text = cards[M.s.mode][2]; }
+      else if (M.s && M.s.mode && cards[M.s.mode]) { kicker = 'World in play'; title = CM.cardName(M.s.mode); text = CM.cardText(M.s.mode); }
       const key = [kicker, title, text].join('|');
       if (key === st.objKey) return;
       const first = !st.objKey;
@@ -683,9 +673,9 @@
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'tbl__law-btn';
         const by = st.lawBy[id];
-        b.innerHTML = `<i class="tbl__law-gem" data-rank="${cards[id][0]}" aria-hidden="true"></i><span class="tbl__law-name">${CM.esc(cards[id][1])}</span>` +
+        b.innerHTML = `<i class="tbl__law-gem" data-rank="${cards[id][0]}" aria-hidden="true"></i><span class="tbl__law-name">${CM.esc(CM.cardName(id))}</span>` +
           (by ? `<i class="tbl__law-dot" data-army="${by}" aria-hidden="true"></i>` : '');
-        b.setAttribute('aria-label', `${cards[id][1]}, law${by ? ', from the ' + by + ' army' : ''}. Show the card.`);
+        b.setAttribute('aria-label', `${CM.cardName(id)}, law${by ? ', from the ' + by + ' army' : ''}. Show the card.`);
         b.addEventListener('click', () => { if (typeof CM.inspect === 'function') CM.inspect(id); });
         li.append(b);
         return li;
@@ -716,7 +706,7 @@
       const ul = document.createElement('ul');
       for (const id of L) {
         const li = document.createElement('li');
-        li.innerHTML = `<i class="tbl__law-gem" data-rank="${cards[id][0]}" aria-hidden="true"></i><span><b>${CM.esc(cards[id][1])}</b><span>${CM.esc(cards[id][2])}</span></span>`;
+        li.innerHTML = `<i class="tbl__law-gem" data-rank="${cards[id][0]}" aria-hidden="true"></i><span><b>${CM.esc(CM.cardName(id))}</b><span>${CM.esc(CM.cardText(id))}</span></span>`;
         ul.append(li);
       }
       body.append(p, ul);
@@ -749,6 +739,9 @@
     }
     const on = (name, fn) => st.offs.push(CM.bus.on(name, fn));
     on('start', reset);
+    // Language switch (i18n.md section 2): the persistent DOM stays; only the text pass runs again. Board and clocks
+    // are untouched.
+    on('lang', () => { st.lawKey = null; format(); objective(false); laws(false); movesList(); bars(); counts(); status(); paint(); });
     on('select', () => { if (M.phase !== 'place') { endPreview(true); ask(false); } paint(); });
     on('place', d => { startPreview(d); ask(true, d.kind); paint(); });
     on('arm', () => { paint(); });
@@ -778,14 +771,14 @@
     on('effect', e => {
       if (!M.seat || !e || !CM.moments || typeof CM.moments.effectText !== 'function') return;
       const mover = M.lastMove && M.lastMove.seat;
-      if (e.kind === 'discard' && e.seat === M.seat && e.id) CM.shell.toast(`Pickpocket: you lost ${cards[e.id][1]}.`);
+      if (e.kind === 'discard' && e.seat === M.seat && e.id) CM.shell.toast(`Pickpocket: you lost ${CM.cardName(e.id)}.`);
       else if (NEW_FX.has(e.kind)) { const t = CM.moments.effectText(e); if (t) CM.shell.toast(`${t}.`); }
       else if (mover && mover !== M.seat) { const t = CM.moments.effectText(e); if (t) CM.shell.toast(`${mover}: ${t}.`); }
     });
     // Online there is no curtain: every world die roll is a toast for both seats (docs/design/chaos-activation.md).
     on('draw', d => {
       counts();
-      if (M.seat && d && d.roll) CM.shell.toast(`${d.seat} rolled ${d.roll.die}: ${d.roll.woke && cards[d.roll.woke] ? cards[d.roll.woke][1] + ' wakes for both players' : 'no world card wakes'}.`);
+      if (M.seat && d && d.roll) CM.shell.toast(`${d.seat} rolled ${d.roll.die}: ${d.roll.woke && cards[d.roll.woke] ? CM.cardName(d.roll.woke) + ' wakes for both players' : 'no world card wakes'}.`);
     });
     on('duel', () => { endPreview(true); ask(false); paint(); bars(); });
     on('handoff', () => {
@@ -817,7 +810,7 @@
       graceTick();
       if (d && d.error && M.seat && d.state !== 'closed') { // a closed room gets moments' own dialog
         const copy = CM.screens && CM.screens.online && CM.screens.online.copy;
-        CM.shell.toast((copy && copy(d.error.code)) || d.error.message || 'Connection problem');
+        CM.shell.toast((copy && copy(d.error.code)) || CM.t('net.problem')); // never the server's English message
       }
     });
     st.graceTimer = setInterval(() => { if (st.grace) graceTick(); }, 1000);

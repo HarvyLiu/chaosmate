@@ -149,7 +149,7 @@
     const v = CM.settings.values();
     const out = v.clock === 'move' ? [`Standard \u00b7 ${v.moveSec} s a move`, `${v.deckSize} cards`, CM.settings.presetName(v.preset)]
       : [`${v.format} ${clockLabel(v.format)}`, CM.settings.presetName(v.preset)];
-    if (v.preset === 'Chaos') out.push(cards[v.world] ? cards[v.world][1] : 'Random world');
+    if (v.preset === 'Chaos') out.push(cards[v.world] ? CM.cardName(v.world) : 'Random world');
     return out;
   }
 

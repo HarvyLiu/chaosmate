@@ -43,6 +43,7 @@
   // Provided by the hand component (CM.inspect) and the moments layer (CM.moments.howToPlay).
   const inspect = id => CM.inspect(id);
   const howToPlay = () => CM.moments.howToPlay();
+  const OTHER = () => CM.i18n.lang() === 'en' ? 'zh-TW' : 'en';
   function build() {
     const el = document.createElement('div');
     el.className = 'title';
@@ -64,13 +65,15 @@
         '</nav>' +
         '<div class="title__fan" role="group" aria-label="Sample cards">' +
           SAMPLES.map((id, i) =>
-            `<button type="button" class="title-card" data-sample="${id}" style="--i:${i}" aria-label="Inspect ${CM.esc(cards[id][1])}">` +
+            `<button type="button" class="title-card" data-sample="${id}" style="--i:${i}" aria-label="Inspect ${CM.esc(CM.cardName(id))}">` +
             `<span class="title-card__deal"><span class="title-card__bob"><span class="title-card__lift">${CM.card(id, {variant: 'full'})}</span></span></span></button>`
           ).join('') +
         '</div>' +
       '</div>' +
       `<button type="button" class="btn btn--quiet btn--icon title__fs" data-fullscreen aria-label="Fullscreen" aria-pressed="false">${FS_ICON}</button>` +
       (CM.sound ? `<button type="button" class="btn btn--quiet btn--icon title__snd" data-sound-toggle aria-label="Sound" aria-pressed="${CM.sound.on()}">${SND_ICON(CM.sound.on())}</button>` : '') +
+      // Language toggle (docs/design/i18n.md section 2): shows the language a tap switches to.
+      `<button type="button" class="btn btn--quiet btn--icon title__lang" data-lang-toggle aria-label="${CM.esc(CM.t('lang.toggle'))}" lang="${CM.i18n.htmlLang(OTHER())}">${CM.esc(CM.t('lang.short.' + OTHER()))}</button>` +
       '<p class="title__version">Local playtest \u00b7 Solo coming</p>';
     return el;
   }
@@ -92,7 +95,7 @@
     el.querySelectorAll('.title-card__deal').forEach((d, i) => d.animate(
       [{opacity: 0, transform: 'translate(-60px, 70px) rotate(-14deg) scale(.9)'}, {opacity: 1, transform: 'none'}],
       {duration: 420, delay: 180 + i * 70, easing: ease, fill: 'backwards'}));
-    el.querySelectorAll('.title__fs, .title__snd, .title__version').forEach(n => n.animate(
+    el.querySelectorAll('.title__fs, .title__snd, .title__lang, .title__version').forEach(n => n.animate(
       [{opacity: 0}], {duration: 300, delay: 300, fill: 'backwards'}));
   }
 
@@ -165,6 +168,13 @@
       });
       on(nav, 'pointerleave', rest);
       on(window, 'resize', () => { markerShown = false; rest(); });
+
+      // One tap switches; the shell rebuilds this screen in the new language, so focus moves to the new button.
+      on(el.querySelector('[data-lang-toggle]'), 'click', () => {
+        CM.i18n.set(OTHER());
+        const b = document.querySelector('#screen [data-lang-toggle]');
+        if (b) b.focus({preventScroll: true});
+      });
 
       const snd = el.querySelector('[data-sound-toggle]');
       if (snd) {

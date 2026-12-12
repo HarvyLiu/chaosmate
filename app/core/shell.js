@@ -105,7 +105,7 @@ CM.layers = CM.layers || {};
       if (current) { try { current.screen.unmount(); } catch (e) { CM.report(e); } }
       el.replaceChildren();
       el.dataset.screen = name; html.dataset.screen = name;
-      current = {name, screen: next};
+      current = {name, screen: next, params: params || {}};
       next.mount(el, params || {});
       syncFullscreen();
       emit('screen', {name, params: params || {}});
@@ -133,6 +133,21 @@ CM.layers = CM.layers || {};
     try { swap(); } catch (e) { return Promise.reject(e); }
     return Promise.resolve();
   }
+
+  // ---------- language ----------
+  // A language switch (bus 'lang', docs/design/i18n.md section 2) rebuilds the current screen in place, without a
+  // view transition. The table keeps its persistent DOM and re-runs its own text pass; the online screen holds a live
+  // room, so it changes language on its next render. Never a page reload.
+  const KEEPS_DOM = ['table', 'online'];
+  CM.bus.on('lang', () => {
+    if (!current || KEEPS_DOM.includes(current.name) || transition) return;
+    const el = root(), {name, screen, params} = current;
+    try { screen.unmount(); } catch (e) { CM.report(e); }
+    el.replaceChildren();
+    screen.mount(el, params);
+    syncFullscreen();
+    emit('screen', {name, params});
+  });
 
   // ---------- dialog ----------
   let active = null, opener = null;

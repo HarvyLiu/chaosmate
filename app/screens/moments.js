@@ -2,8 +2,10 @@
 // Moments layer (writer D). CM.layers.moments = {mount(overlayRoot), unmount()} is mounted once by
 // CM.shell.boot(); CM.moments = {pause(), howToPlay(options), describe(result)} is public.
 // describe(result) → {headline:'White wins'|'Draw'|'Game over', detail:'by checkmate'|'on time'|
-// 'by resignation'|'<world card name>'|'by stalemate', army:'Black'|null}; army is set only when the
-// winning seat commanded the other army (Borrow/Treaty).
+// 'by resignation'|'<world card name>'|'by stalemate', lead: detail as a line start ('By checkmate'),
+// army:'Black'|null, winner:'White'|'Black'|null, draw, how}; army is set only when the winning seat
+// commanded the other army (Borrow/Treaty). The result is parsed by CM.i18n.parseResult (the engine and
+// server stay English) and the words come from CM.t in the reader's language.
 // Owns: handoff curtain (CM.shell.dialog, class mo-curtain), world banner (#overlay), duel
 // (dialog, class mo-duel), promotion strip (#overlay, anchored to CM.table.squareRect(to) or centred),
 // game over, pause menu and how-to-play dialogs.
@@ -61,7 +63,7 @@
     return t;
   }
   const svg = (inner, cls) => `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true" focusable="false">${inner}</svg>`;
-  const cardName = id => (cards[id] ? cards[id][1] : '');
+  const cardName = id => (cards[id] ? CM.cardName(id) : '');
   const army = seat => CM.session.armyOf(seat) || seat;
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   // Copy for one effect result (engine applyEffects; M3 stage 2). An extra draw never names the card:
@@ -195,7 +197,7 @@
     if (more) slip.append(h('p', 'mo-slip__more', more));
     if (m.world) {
       const w = h('p', 'mo-slip__world');
-      w.append(h('strong', null, `${cardName(m.world)}: `), document.createTextNode(cards[m.world][2]));
+      w.append(h('strong', null, `${cardName(m.world)}: `), document.createTextNode(CM.cardText(m.world)));
       slip.append(w);
     }
     const stage = h('div', 'mo-stage');
@@ -326,8 +328,8 @@
     el.setAttribute('role', 'status');
     const band = h('div', 'mo-banner__band');
     const text = h('div', 'mo-banner__text');
-    text.append(h('p', 'mo-kicker mo-kicker--chaos', opening ? 'This game\'s world' : 'The world changes'), h('p', 'mo-banner__name', card[1]), h('p', 'mo-banner__rule', card[2]));
-    if (cards[replaced]) text.append(h('p', 'mo-banner__replaces', `Replaces ${cards[replaced][1]}`));
+    text.append(h('p', 'mo-kicker mo-kicker--chaos', opening ? 'This game\'s world' : 'The world changes'), h('p', 'mo-banner__name', CM.cardName(id)), h('p', 'mo-banner__rule', CM.cardText(id)));
+    if (cards[replaced]) text.append(h('p', 'mo-banner__replaces', `Replaces ${CM.cardName(replaced)}`));
     band.append(text);
     el.append(band);
     const rect = CM.table && CM.table.boardRect && CM.table.boardRect();
@@ -910,24 +912,20 @@
   }
 
   // ---------------------------------------------------------------- game over
-  const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
   // Result wording shared with the table (common.md "Result wording").
+  const HOWS = ['checkmate', 'time', 'resignation', 'abandoned', 'stalemate'];
   function describe(result) {
-    const r = String(result || '');
-    const m = r.match(/^(White|Black) seat wins(?: \((White|Black) army\))?\s*\u00b7?\s*(.*)$/);
-    if (m) {
-      const how = m[3].trim();
-      const world = Object.keys(cards).find(id => cards[id][0] === 5 && cards[id][1] === how);
-      const detail = how === 'time' ? 'on time' : how === 'abandoned' ? 'by abandonment' : world ? cards[world][1] : how ? `by ${how}` : '';
-      return {headline: `${m[1]} wins`, detail, army: m[2] && m[2] !== m[1] ? m[2] : null};
-    }
-    if (/^Draw/.test(r)) { const how = (r.split('\u00b7')[1] || '').trim(); return {headline: 'Draw', detail: how ? `by ${how}` : '', army: null}; }
-    return {headline: r ? 'Game over' : '', detail: '', army: null};
+    const p = CM.i18n.parseResult(result), how = p.how;
+    const words = form => !how ? '' : HOWS.includes(how) ? CM.t(`result.${form}.${how}`)
+      : cards[how] ? CM.cardName(how) : CM.t(`result.${form}.other`, {how});
+    const out = {detail: words('how'), lead: words('lead'), army: p.army, winner: p.winner, draw: p.draw, how};
+    out.headline = p.winner ? CM.t('result.wins', {winnerSeat: p.winner}) : p.draw ? CM.t('result.draw') : p.raw ? CM.t('result.over') : '';
+    return out;
   }
   function showOver(d, g) {
     if (g !== gen || CM.match.phase !== 'over') return;
     const v = describe(d.result);
-    const winner = (v.headline.match(/^(White|Black) wins$/) || [])[1] || null;
+    const winner = v.winner;
     const M = CM.match;
     const body = h('div', 'mo-over');
     if (winner) {
@@ -935,7 +933,7 @@
       crown.innerHTML = chessman(army(winner) === 'White' ? 'K' : 'k');
       body.append(crown);
     }
-    body.append(h('p', 'mo-over__how', cap(v.detail) + (v.army ? ` \u00b7 commanding the ${v.army} army` : '')));
+    body.append(h('p', 'mo-over__how', v.lead + (v.army ? ' \u00b7 ' + CM.t('result.commanding', {commandArmy: v.army}) : '')));
     const scores = h('div', 'mo-over__scores');
     for (const seat of ['White', 'Black']) {
       const tile = h('div', 'mo-score' + (seat === winner ? ' is-winner' : ''));
@@ -1063,6 +1061,38 @@
     });
     return row;
   }
+  // Language row for both match menus (docs/design/i18n.md section 2): English / \u4e2d\u6587 in a gliding group.
+  // The language names are written in their own language. Switching reopens the menu in the new language.
+  function langRow() {
+    const row = h('div', 'mo-menu__sound mo-menu__lang');
+    const label = h('span', 'mo-menu__sound-label', CM.t('menu.language'));
+    label.id = 'mo-lang-label';
+    const group = h('div', 'segmented mo-menu__seg');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-labelledby', 'mo-lang-label');
+    for (const lang of CM.i18n.langs) {
+      const b = button('', CM.t('lang.name.' + lang), () => { CM.i18n.set(lang); });
+      b.dataset.lang = lang;
+      b.lang = CM.i18n.htmlLang(lang);
+      b.setAttribute('aria-pressed', String(lang === CM.i18n.lang()));
+      group.append(b);
+    }
+    row.append(label, group);
+    requestAnimationFrame(() => {
+      if (!row.isConnected) return;
+      const off = CM.motion.glide(group);
+      if (dlg) dlg.closed.then(off);
+    });
+    return row;
+  }
+  // A language switch while the menu is open: reopen it in the new language, focus on the chosen language.
+  function relang() {
+    const el = document.getElementById('dialog');
+    if (!el || !el.open || !el.classList.contains('mo-menu-dialog')) return;
+    pause();
+    const b = el.querySelector(`.mo-menu__lang [data-lang="${CM.i18n.lang()}"]`);
+    if (b) b.focus({preventScroll: true});
+  }
   function pause() {
     const M = CM.match;
     const body = h('div', 'mo-menu');
@@ -1086,7 +1116,7 @@
     const quit = button('btn btn--quiet mo-menu__btn', 'Quit to title', () => {
       confirm('Quit to title?', 'This match ends without a result.', 'Quit', () => { CM.session.quit(); CM.shell.go('title'); });
     });
-    body.append(resign, quit, soundRow());
+    body.append(resign, quit, soundRow(), langRow());
     return openDialog({title: 'Menu', body, actions: [], dismissible: true, className: 'mo-menu-dialog'});
   }
   function onlineMenu() {
@@ -1110,7 +1140,7 @@
       if (!live) { leaveRoom(); return; }
       confirm('Leave this match?', 'Leaving counts as resignation, and you leave the room.', 'Leave match', leaveRoom);
     });
-    body.append(resign, leave, soundRow());
+    body.append(resign, leave, soundRow(), langRow());
     const rtt = CM.online.state().rtt;
     if (Number.isFinite(rtt)) body.append(h('p', 'mo-menu__rtt', `Connection ${Math.round(rtt)} ms`));
     return openDialog({title: 'Menu', body, actions: [], dismissible: true, className: 'mo-menu-dialog'});
@@ -1155,6 +1185,7 @@
     if (dlg && /mo-over-dialog|mo-curtain|mo-duel/.test(dlg.element.className)) dlg.close();
   }
   const handlers = {
+    lang: relang,
     handoff(d) {
       if (online()) return;
       const g = gen;

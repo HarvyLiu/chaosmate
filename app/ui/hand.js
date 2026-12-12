@@ -33,7 +33,7 @@
     if (why === 'loan') return 'A loan is already running.';
     if (why === 'twice') return 'You also made the last move, so this card must wait a turn.';
     // docs/design/chaos-activation.md: a woken world card waits only while its own world is in force.
-    if (cards[id][0] === 5 && s && (s.woken || []).includes(id)) return `${cards[id][1]} is already in force.`;
+    if (cards[id][0] === 5 && s && (s.woken || []).includes(id)) return `${CM.cardName(id)} is already in force.`;
     return `Dormant. Wakes for both players when its number, ${worldNo(id)}, is rolled. You roll after each move while you hold a dormant world card.`;
   }
 
@@ -41,9 +41,9 @@
   function lawNote(id) {
     const f = CM.match.s ? lawFate(CM.match.s, id) : null;
     if (!f) return '';
-    if (!f.law) return `Plays once: ${cards[f.held][1]} outranks it as this piece's law.`;
+    if (!f.law) return `Plays once: ${CM.cardName(f.held)} outranks it as this piece's law.`;
     if (f.held === id) return 'Already a law.';
-    return f.replaces ? `Becomes a law (replaces ${cards[f.replaces][1]}).` : 'Becomes a law.';
+    return f.replaces ? `Becomes a law (replaces ${CM.cardName(f.replaces)}).` : 'Becomes a law.';
   }
 
   // ---------- inspect ----------
@@ -57,20 +57,20 @@
       const help = CM.cardHelp.panel(id, {extra: o.extra});
       const actions = o.actions && o.actions.length ? o.actions : [{label: 'Close', kind: 'primary'}];
       inspectBody = help.el;
-      return CM.shell.dialog({title: cards[id][1], body: help.el, actions, className: 'cm-inspect', dismissible: true,
+      return CM.shell.dialog({title: CM.cardName(id), body: help.el, actions, className: 'cm-inspect', dismissible: true,
         onClose: () => { help.destroy(); if (inspectBody === help.el) inspectBody = null; if (o.onClose) o.onClose(); }});
     }
     const body = document.createElement('div');
     body.className = 'inspect';
     body.innerHTML = `<div class="inspect__card">${CM.card(id, {variant: 'full'})}</div>` +
-      `<div class="inspect__info"><p class="inspect__name">${CM.esc(cards[id][1])}</p>` +
-      `<p class="inspect__rarity rarity-${CM.rarity(cards[id][0])}"><span class="inspect__gem" aria-hidden="true"></span>${CM.esc(ranks[cards[id][0]])}</p>` +
-      `<p class="inspect__rule">${CM.esc(cards[id][2])}</p>` +
+      `<div class="inspect__info"><p class="inspect__name">${CM.esc(CM.cardName(id))}</p>` +
+      `<p class="inspect__rarity rarity-${CM.rarity(cards[id][0])}"><span class="inspect__gem" aria-hidden="true"></span>${CM.esc(CM.rankName(cards[id][0]))}</p>` +
+      `<p class="inspect__rule">${CM.esc(CM.cardText(id))}</p>` +
       (o.extra ? `<p class="inspect__extra">${CM.esc(o.extra)}</p>` : '') + '</div>';
     const actions = o.actions && o.actions.length ? o.actions : [{label: 'Close', kind: 'primary'}];
     inspectBody = body;
     // The title names the dialog for assistive tech; it is visually hidden (the card shows the name).
-    return CM.shell.dialog({title: cards[id][1], body, actions, className: 'cm-inspect', dismissible: true,
+    return CM.shell.dialog({title: CM.cardName(id), body, actions, className: 'cm-inspect', dismissible: true,
       onClose: () => { if (inspectBody === body) inspectBody = null; if (o.onClose) o.onClose(); }});
   }
 
@@ -304,7 +304,7 @@
       root.classList.toggle('is-idle', !live);
       items.forEach((it, i) => {
         if (hidden) return;
-        const [rank, name] = cards[it.id];
+        const rank = cards[it.id][0], name = CM.cardName(it.id);
         const locked = !!lockReason(it.id), armed = live && i === M.held;
         // Chaos cards sleep until the die wakes them; Banners, Treaty and Lost and Found only wait.
         // A dormant world card's seal shows its number as a die face; a woken one waiting on its own world reads Waiting.
@@ -315,7 +315,7 @@
         it.slot.classList.toggle('is-locked', locked);
         it.slot.classList.toggle('is-armed', armed);
         it.slot.setAttribute('aria-pressed', String(armed));
-        it.slot.setAttribute('aria-label', `${name}, ${ranks[rank]}${locked ? ', ' + seal : armed ? ', armed' : ''}`);
+        it.slot.setAttribute('aria-label', `${name}, ${CM.rankName(rank)}${locked ? ', ' + seal : armed ? ', armed' : ''}`);
       });
       if (!live) setHover(-1);
       root.setAttribute('aria-label', items.length ? `Your hand, ${items.length} card${items.length === 1 ? '' : 's'}` : 'Your hand');
@@ -559,7 +559,9 @@
       }),
       on('over', () => { setSpread(false, true); paint(); }),
       on('quit', () => { removeFly(); setSpread(false, true); rebuild(null); }),
-      on('viewport', () => { setSpread(false, true); relayout(); })
+      on('viewport', () => { setSpread(false, true); relayout(); }),
+      // Language switch (i18n.md section 2): redraw the faces of the hand on show; a hidden hand stays hidden.
+      on('lang', () => { if (seat && !hidden) { setSpread(false, true); rebuild(seat); } })
     ];
 
     if (M.phase === 'play' || (M.seat && M.s && M.phase !== 'over')) rebuild(mine(), {animate: true});

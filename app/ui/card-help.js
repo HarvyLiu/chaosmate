@@ -729,10 +729,10 @@
   // ---------- the panel ----------
   const PLAY = '<path d="M4 2l10 6-10 6z"/>', PAUSE = '<path d="M4 2h3v12H4zM9 2h3v12H9z"/>';
   function panel(id, opts = {}) {
-    const d = data[id], [rank, name, rule] = cards[id], reduced = opts.reduced != null ? opts.reduced : !!(CM.motion && CM.motion.reduced());
+    const d = data[id], rank = cards[id][0], name = CM.cardName(id), rule = CM.cardText(id), reduced = opts.reduced != null ? opts.reduced : !!(CM.motion && CM.motion.reduced());
     const el = document.createElement('div');
     el.className = 'inspect ch';
-    const meta = `<span class="inspect__rarity rarity-${CM.rarity(rank)}"><span class="inspect__gem" aria-hidden="true"></span>${esc(ranks[rank])}</span>` +
+    const meta = `<span class="inspect__rarity rarity-${CM.rarity(rank)}"><span class="inspect__gem" aria-hidden="true"></span>${esc(CM.rankName(rank))}</span>` +
       (d ? `<span class="ch__kind">${KICON[d.kind]}${esc(d.kind)}</span>` : '');
     el.innerHTML = `<div class="inspect__card ch__card">${CM.card(id, {variant: 'full'})}</div>` +
       `<div class="inspect__info ch__body">` +

@@ -12,10 +12,10 @@
   // Random world: a small die face (five pips, like the Chaos die), outlined in the Chaos colour like the world gems.
   const DIE = '<svg class="setup__world-die" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
     [[5, 5], [11, 5], [8, 8], [5, 11], [11, 11]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.35" fill="currentColor"/>`).join('') + '</svg>';
-  const worldName = id => id === 'random' ? 'Random' : cards[id][1];
+  const worldName = id => id === 'random' ? 'Random' : CM.cardName(id);
   function worldNote(id) {
     if (!cards[id]) return 'A world is drawn at random and announced when the game starts. World cards leave the decks.';
-    return `<strong>${CM.esc(cards[id][1])}:</strong> ${CM.esc(cards[id][2])}`;
+    return `<strong>${CM.esc(CM.cardName(id))}:</strong> ${CM.esc(CM.cardText(id))}`;
   }
   const ARROW = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
   const LOCK = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0z"/></svg>';

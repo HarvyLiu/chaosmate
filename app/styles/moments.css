@@ -434,6 +434,9 @@
   .cm-dialog.mo-menu-dialog { width: min(520px, calc(100vw - 32px)); padding: var(--space-4) var(--space-6); }
   .mo-menu { grid-template-columns: 1fr 1fr; gap: var(--space-2) var(--space-3); }
   .mo-menu__note, .mo-menu > .btn--primary { grid-column: 1 / -1; }
+  /* Sound and Language share a line here so the menu fits a phone in landscape (label above its group). */
+  .mo-menu > .mo-menu__sound { grid-column: auto; gap: var(--space-1); align-content: start; }
+  .mo-menu__seg > button { padding: 0 var(--space-2); }
 }
 .mo-menu-dialog { width: min(380px, calc(100vw - 32px)); }
 .mo-menu { display: grid; gap: var(--space-3); }

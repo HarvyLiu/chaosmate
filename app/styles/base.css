@@ -197,3 +197,17 @@ button.chip { min-height: 32px; }
   .btn:hover:not(:disabled)::before, .btn:active:not(:disabled)::before { transform: translateY(var(--btn-edge)); }
   .btn:hover:not(:disabled) { outline: 2px solid rgba(244, 193, 79, .6); outline-offset: 2px; }
 }
+
+/* ---------- Traditional Chinese (docs/design/i18n.md section 3) ----------
+ System CJK sans, nothing downloaded; Latin fonts stay first so e4, numbers and the wordmark look the same.
+ CJK text takes no tracking or case change, needs taller lines, never starts a line with a closing mark. */
+:root:lang(zh-Hant-TW) {
+  --font-cjk: "PingFang TC", "Heiti TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Noto Sans TC", sans-serif;
+  --font-display: "Iowan Old Style", "Palatino Linotype", Georgia, var(--font-cjk);
+  --font-ui: system-ui, "Segoe UI", Roboto, var(--font-cjk);
+  --display-tracking: 0;
+  line-break: strict;
+}
+:lang(zh-Hant-TW) body *:not(.title__logo, .title__logo *) { letter-spacing: 0 !important; text-transform: none !important; }
+:lang(zh-Hant-TW) .cm-card__name, :lang(zh-Hant-TW) .cm-card__rule { line-height: 1.35 !important; }
+:lang(zh-Hant-TW) .cm-card__rule, :lang(zh-Hant-TW) .inspect__rule { text-wrap: pretty; }

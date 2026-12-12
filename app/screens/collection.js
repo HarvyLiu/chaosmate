@@ -11,7 +11,7 @@
   let st = null;
 
   const esc = s => CM.esc(s);
-  const nameOf = id => cards[id][1];
+  const nameOf = id => CM.cardName(id);
   const rarity = r => CM.rarity(r);
   const count = (list, id) => list.reduce((n, k) => n + (k === id), 0);
   const ICON = {
@@ -161,7 +161,7 @@
       row.fill.style.transform = `scaleX(${max ? Math.min(1, used / max) : 0})`;
       row.li.classList.toggle('is-full', max > 0 && used >= max);
       row.li.classList.toggle('is-off', max === 0);
-      row.li.setAttribute('aria-label', max ? `${ranks[r]}: ${used} of ${max}` : `${ranks[r]}: not in this table`);
+      row.li.setAttribute('aria-label', max ? `${CM.rankName(r)}: ${used} of ${max}` : `${CM.rankName(r)}: not in this table`);
     });
     // Grid tiles: counters, classes and order (CSS order keeps nodes in place when groups change).
     let outCount = 0;
@@ -182,7 +182,7 @@
       t.cap.textContent = t.told && why ? t.told : captionFor(list, id);
       if (!why) t.told = '';
       t.hit.setAttribute('aria-disabled', String(!!why));
-      t.hit.setAttribute('aria-label', `Add ${nameOf(id)}, ${ranks[cards[id][0]]}, ${c} of ${cap} in deck`);
+      t.hit.setAttribute('aria-label', `Add ${nameOf(id)}, ${CM.rankName(cards[id][0])}, ${c} of ${cap} in deck`);
     });
     E.groupOut.style.order = '999';
     st.outCount = outCount;
@@ -204,7 +204,7 @@
     const E = st.el, words = st.query.trim().toLowerCase();
     let shown = 0, shownOut = 0;
     for (const [id, t] of st.tiles) {
-      const [r, name, rule] = cards[id];
+      const r = cards[id][0], name = CM.cardName(id), rule = CM.cardText(id);
       const ok = (st.filter < 0 || r === st.filter) && (!st.kind || kindOf(id) === st.kind) && (!st.piece || st.kind !== 'Movement' || SLOT[id] === st.piece) &&
         (!words || name.toLowerCase().includes(words) || rule.toLowerCase().includes(words));
       t.tile.hidden = !ok;
@@ -215,7 +215,7 @@
     E.empty.style.order = '2000';
     // Empty text names both filters: "No Epic Hand cards."; a piece narrows Movement: "No Rare pawn Movement cards."
     const piece = st.kind === 'Movement' && st.piece ? (PIECES.find(p => p[0] === st.piece) || [])[2] : '';
-    const named = [st.filter >= 0 ? ranks[st.filter] : '', piece && piece !== 'Any piece' ? piece.toLowerCase() : piece ? 'any-piece' : '', st.kind].filter(Boolean).join(' ');
+    const named = [st.filter >= 0 ? CM.rankName(st.filter) : '', piece && piece !== 'Any piece' ? piece.toLowerCase() : piece ? 'any-piece' : '', st.kind].filter(Boolean).join(' ');
     E.empty.textContent = words ? `No ${named ? named + ' ' : ''}cards match "${st.query.trim()}".` : `No ${named ? named + ' ' : ''}cards.`;
     for (const c of E.chips) c.setAttribute('aria-pressed', String(Number(c.dataset.filter) === st.filter));
     for (const c of E.kinds) c.setAttribute('aria-pressed', String(c.dataset.kind === st.kind));

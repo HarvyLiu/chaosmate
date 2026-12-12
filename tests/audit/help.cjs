@@ -14,7 +14,7 @@ function ok(cond, msg) { if (!cond) throw new Error(msg); passed++; last = msg; 
 
 function rules() {
   const ctx = vm.createContext({console});
-  for (const f of ['game.js', 'app/ui/card-help.js']) vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, {filename: f});
+  for (const f of ['game.js', 'app/i18n/i18n.js', 'app/i18n/en.js', 'app/ui/card-help.js']) vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, {filename: f});
   const r = vm.runInContext(`(() => {
     const H = CM.cardHelp, ids = Object.keys(cards), out = {ids, kinds: H.KINDS, missing: [], badKind: [], errors: [], count: {}, empty: [], icons: []};
     for (const id of ids) {

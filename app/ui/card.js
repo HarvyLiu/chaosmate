@@ -22,11 +22,11 @@
   function card(id, options) {
     if (!Object.prototype.hasOwnProperty.call(cards, id)) return '';
     const variant = VARIANTS.includes(options && options.variant) ? options.variant : 'full';
-    const [rank, name, rule] = cards[id];
+    const rank = cards[id][0], name = CM.cardName(id), rule = CM.cardText(id);
     const {svg, no} = plate(id), world = worldNo(id);
     const die = world ? `<span class="cm-card__die" role="img" aria-label="World number ${world}">${worldDie(world)}</span>` : '';
     return `<span class="cm-card cm-card--${variant} rarity-${RARITY[rank]}" data-card="${esc(id)}" data-rank="${rank}">` +
-      `<span class="cm-card__band"><span class="cm-card__gem" aria-hidden="true"></span><span class="cm-card__rank">${esc(ranks[rank])}</span>${die}<span class="cm-card__no" aria-hidden="true">№ ${no}</span></span>` +
+      `<span class="cm-card__band"><span class="cm-card__gem" aria-hidden="true"></span><span class="cm-card__rank">${esc(CM.rankName(rank))}</span>${die}<span class="cm-card__no" aria-hidden="true">№ ${no}</span></span>` +
       `<span class="cm-card__art">${svg}</span>` +
       `<span class="cm-card__name">${esc(name)}</span>` +
       `<span class="cm-card__rule">${esc(rule)}</span></span>`;

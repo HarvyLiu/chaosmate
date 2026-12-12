@@ -1,6 +1,8 @@
 'use strict';
 // Tiny Chrome DevTools Protocol harness. No npm deps (Node ≥ 22: global WebSocket and fetch).
-// const cdp = require('./cdp.cjs'); const page = await cdp.open(url, {width, height, mobile, touch, reducedMotion});
+// const cdp = require('./cdp.cjs'); const page = await cdp.open(url, {width, height, mobile, touch, reducedMotion, lang});
+// lang (default 'en'): every new document starts with localStorage['cm.lang'] set to it unless one is saved, so
+// the audits pass on a Chinese-language machine (docs/design/i18n.md section 2). lang: null leaves it unset.
 // page.eval(exprOrFn, ...args) · page.mouse(x, y, 'move'|'down'|'up'|'click') · page.tap(x, y) · page.key('Tab')
 // page.screenshot(path) · page.frames(ms) → rAF deltas · page.mutations.start(selectors) / .stop() → counts
 // page.jank(fnOrMs) → {worstWork, entries, rafMax, frames}: main-thread work per long animation frame (assert on worstWork)
@@ -27,7 +29,7 @@ const KEYS = {
 };
 
 async function open(url, options) {
-  const o = {width: 1280, height: 800, mobile: false, touch: false, reducedMotion: false, deviceScaleFactor: 1, ...(options || {})};
+  const o = {width: 1280, height: 800, mobile: false, touch: false, reducedMotion: false, deviceScaleFactor: 1, lang: 'en', ...(options || {})};
   const base = path.join(process.env.TEMP || os.tmpdir(), 'opencode');
   fs.mkdirSync(base, {recursive: true});
   const profile = fs.mkdtempSync(path.join(base, 'cdp-'));
@@ -97,6 +99,7 @@ async function open(url, options) {
     await send('Emulation.setDeviceMetricsOverride', {width: o.width, height: o.height, deviceScaleFactor: o.deviceScaleFactor, mobile: !!o.mobile});
     if (o.touch) await send('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 5});
     if (o.reducedMotion) await send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
+    if (o.lang) await send('Page.addScriptToEvaluateOnNewDocument', {source: `try { if (!localStorage.getItem('cm.lang')) localStorage.setItem('cm.lang', ${JSON.stringify(o.lang)}); } catch (e) {}`});
     const loaded = once('Page.loadEventFired');
     const nav = await send('Page.navigate', {url});
     if (nav.errorText) throw new Error(`Navigation failed: ${nav.errorText}`);
