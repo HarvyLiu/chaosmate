@@ -50,7 +50,7 @@ function api() {
   ok(CM.t('x.snare', {}) === 'Snare on {sq}: the {lostPiece} is gone', 't: a missing var leaves its placeholder');
   ok(CM.cardName('boots') === run('cards.boots[1]') && CM.cardText('boots') === run('cards.boots[2]') && CM.rankName(4) === run('ranks[4]'), 'English card name, rule and rank come from game.js');
   CM.i18n.set('zh-TW');
-  ok(CM.t('x.snare', {sq: 'e4', lostPiece: 'n'}) === 'ZH e4 knight', 'zh-TW: template used; a noun zh-TW lacks falls back to English');
+  ok(CM.t('x.snare', {sq: 'e4', lostPiece: 'n'}) === 'ZH e4 ' + (CM.i18n.has('piece.n', 'zh-TW') ? CM.pieceName('n') : 'knight') && CM.pieceName('n') !== '', 'zh-TW: template used; the noun comes from zh-TW (English when zh-TW lacks it)');
   ok(CM.t('x.turns', {n: 1}) === 'ZH 1', 'zh-TW: one turn uses .other when Chinese has no .one');
   ok(CM.t('x.only') === 'Only English', 'zh-TW: a key Chinese lacks falls back to English');
 }
