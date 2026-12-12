@@ -511,14 +511,14 @@ async function dragonRun(w, h, mobile) {
       const at = i => [...document.querySelectorAll('.pc:not(.is-ghost)')].find(n => n.style.gridArea === `${(i >> 3) + 1} / ${(i % 8) + 1}`);
       const o = {};
       for (const i of [52, 11]) {
-        const n = at(i), chip = n && n.querySelector('.st-chip'), ring = n && n.querySelector('.st-ring');
-        o[i] = n && {man: !!n.querySelector('.chessman'), chip: chip && chip.textContent.trim(), kind: chip && chip.dataset.st, hot: !!chip && chip.classList.contains('is-hot'), ringHot: !!ring && ring.classList.contains('is-hot'),
-          bg: chip && getComputedStyle(chip).backgroundColor, ring: ring && getComputedStyle(ring).borderTopColor, flame: !!(chip && chip.querySelector('svg'))};
+        const n = at(i), chip = n && n.querySelector('.st-chip'), embers = n && n.querySelector('.st-embers');
+        o[i] = n && {man: !!n.querySelector('.chessman'), chip: chip && chip.textContent.trim(), kind: chip && chip.dataset.st, hot: !!chip && chip.classList.contains('is-hot'), coals: embers?.querySelectorAll('g > g').length,
+          bg: chip && getComputedStyle(chip).backgroundColor, flame: !!(chip && chip.querySelector('svg'))};
       }
       return {o, l52: document.querySelector('[data-sq="52"]').getAttribute('aria-label'), l11: document.querySelector('[data-sq="11"]').getAttribute('aria-label')};
     });
-    ok(m.o[52].man && m.o[52].chip === '1' && m.o[52].kind === 'scorch' && !m.o[52].hot && !m.o[52].ringHot && m.o[52].flame, `${tag}: a Dragon with one mark has an ember ring and a chip showing 1: ${JSON.stringify(m.o[52])}`);
-    ok(m.o[11].man && m.o[11].chip === '2' && m.o[11].hot && m.o[11].ringHot && m.o[11].bg !== m.o[52].bg && m.o[11].ring !== m.o[52].ring, `${tag}: with two marks the ring and chip turn crimson: ${JSON.stringify(m.o[11])}`);
+    ok(m.o[52].man && m.o[52].chip === '1/2' && m.o[52].kind === 'scorch' && !m.o[52].hot && m.o[52].coals === 1 && m.o[52].flame, `${tag}: a Dragon with one mark has one ember and a 1/2 chip: ${JSON.stringify(m.o[52])}`);
+    ok(m.o[11].man && m.o[11].chip === '2/2' && m.o[11].hot && m.o[11].coals === 2 && m.o[11].bg !== m.o[52].bg, `${tag}: with two marks two embers and a crimson chip appear: ${JSON.stringify(m.o[11])}`);
     ok(/white dragon.*scorched, 1 of 2 marks/i.test(m.l52) && /black dragon.*scorched, 2 of 2 marks, any piece can capture it/i.test(m.l11), `${tag}: the squares name the Dragons and their marks: ${m.l52} | ${m.l11}`);
     ok(await page.eval('document.documentElement.scrollWidth <= innerWidth'), `${tag}: no overflow`);
     const shotFile = path.join(shots, `table-dragon-${w}x${h}.png`);

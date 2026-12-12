@@ -718,6 +718,17 @@ async function splitCrown() {
   const p1 = await openPlayer('White'), p2 = await openPlayer('Black');
   try {
     await startMatch(p1, p2, 'split', SEEDS.split);
+    const watchScenes = p => p.eval(() => {
+      CM.fx.enable(true);
+      window.__scenes = [];
+      new MutationObserver(records => {
+        for (const r of records) for (const node of r.addedNodes) {
+          if (node.classList?.contains('fx-board')) window.__scenes.push(node.classList[0]);
+        }
+      }).observe(document.body, {childList: true, subtree: true});
+      return true;
+    });
+    for (const p of [p1, p2]) await watchScenes(p);
     await play(p1, 'e2', 'e4');
     await play(p2, 'e7', 'e5');
     await synced(p1, p2, 'before Split Crown');
@@ -733,15 +744,18 @@ async function splitCrown() {
       return marks.length === 2 && marks.every(n => n.textContent === String(id)) &&
         document.querySelector('[data-effects]').textContent.includes(CM.t('effects.split.title', {n: id}));
     }, cast.split.id);
+    for (const p of [p1, p2]) ok(await p.eval('window.__scenes.filter(x => x === "fx-split").length === 1'), p.name + ' plays one split');
     for (const p of [p1, p2]) ok(await checkPair(p), `${p.name} sees both matching marks and the public effect`);
 
     await p2.eval('window.__old = 1');
     await p2.send('Page.reload');
     await p2.waitFor('!window.__old && window.CM && CM.shell.current() === "title"', 10000);
     await installHooks(p2);
+    await watchScenes(p2);
     await press(p2, '.title [data-return]');
     await p2.waitFor('CM.shell.current() === "table" && CM.match.phase === "play"', 10000);
     await idle(p2);
+    ok(await p2.eval('!window.__scenes.length'), 'rejoining restores marks without replaying the cast');
     ok(await checkPair(p2), 'reconnect restores matching board marks and the Active effects row');
     ok(JSON.stringify(await p2.eval(() => CM.match.history.at(-1))) === JSON.stringify(cast), 'reconnect restores the resolved cast history');
 
@@ -752,6 +766,7 @@ async function splitCrown() {
     await press(p1, `[data-sq="${cast.from}"].is-merge-target`);
     await p2.waitFor('CM.match.history.at(-1)?.action === "merge"', 6000);
     await synced(p1, p2, 'after merge');
+    for (const p of [p1, p2]) ok(await p.eval('window.__scenes.filter(x => x === "fx-merge").length === 1'), p.name + ' plays one merge');
     for (const p of [p1, p2]) ok(await p.eval(({from, to}) => {
       const m = CM.match.history.at(-1);
       return m.from === to && m.to === from && CM.match.s.b[from] === 'Q' && !CM.match.s.b[to] &&

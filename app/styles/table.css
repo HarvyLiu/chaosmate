@@ -547,6 +547,15 @@ html.is-portrait[data-screen="table"] #toast { bottom: max(12px, env(safe-area-i
 .st-chip .ico { width: calc(var(--u) * .22); height: calc(var(--u) * .22); flex: none; }
 .st-chip.l { left: 6%; transform: none; }
 .st-chip.r { left: auto; right: 6%; transform: none; }
+.st-embers { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.st-chip.st-fire {
+  left: auto; right: 0; top: 2%; bottom: auto; transform: none;
+  background: #ffab40; border-radius: 999px; font-size: calc(var(--u) * .18); height: calc(var(--u) * .27);
+  padding: 0 calc(var(--u) * .045); gap: calc(var(--u) * .01);
+}
+.st-chip.st-fire .ico { width: calc(var(--u) * .16); height: calc(var(--u) * .2); }
+.st-chip.st-fire.is-hot { background: #a42a1d; }
+.pc__st:has(.st-fire) .st-split { left: 0; transform: none; }
 .st-chip.st-split { top: -1%; bottom: auto; }
 .st-split .ico path { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; }
 .st-chip.is-dying { background: var(--ink-0); color: var(--st-plague); }

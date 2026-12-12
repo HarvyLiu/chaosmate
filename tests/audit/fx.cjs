@@ -73,7 +73,7 @@ async function main() {
     await passTurn(page);
     ok(await page.eval('CM.fx.count() === 0 && !document.querySelector(".fx > *, .fx-table > *")'), 'cover leaves the layer empty');
 
-    // Black: a plain move (no visual), then White's Legendary capture.
+    // Black: a plain move, then White's Legendary capture.
     await page.eval(() => { CM.session.select(12); CM.session.select(28); return true; });
     await passTurn(page);
     await knightCapture(page);
@@ -85,7 +85,7 @@ async function main() {
     console.log(`  Legendary capture: worst main-thread work ${jank.worstWork} ms, rAF max ${jank.rafMax} ms (info) over ${jank.frames} frames`);
     ok(jank.worstWork < 50, `Legendary capture: main-thread work per frame < 50 ms (worst ${jank.worstWork}; ${JSON.stringify(jank.entries)})`);
     k = await kinds(page);
-    for (const c of ['fx-ring', 'fx-trail', 'fx-comet', 'fx-glow', 'fx-wave', 'fx-shard', 'fx-puff']) ok(k.includes(c), `Legendary capture shows ${c} (${k})`);
+    for (const c of ['fx-ring', 'fx-trail', 'fx-comet', 'fx-glow', 'fx-wave', 'fx-capture', 'fx-ash']) ok(k.includes(c), `Legendary capture shows ${c} (${k})`);
     ok(await page.eval('CM.fx.played().includes("ash") && CM.fx.played().includes("capture")'), 'Ashen Foal: capture and ash logged');
     ok(await page.eval('CM.sound.started() === true'), 'sound Medium: an AudioContext after a gesture');
     await passTurn(page);
@@ -176,7 +176,7 @@ async function main() {
   });
 }
 
-// Cards v2 stage 3: spring, die, convert, defect and grow ring their squares; a snare being hidden and a held snare
+// Public board events draw their respective scenes. A snare being hidden and a held snare
 // stay silent (in Pass & Play they would show the mover a hidden snare).
 async function statusRun() {
   await cdp.run(url, {width: 1366, height: 768}, async page => {
@@ -191,20 +191,20 @@ async function statusRun() {
     let d = await drawn({kind: 'spring', seat: 'White', at: 40, piece: 'n', result: 'sprung', by: 'Black'});
     ok(d['fx-snare'] === 1 && d['fx-loop'] === 1 && d['fx-ghost'] === 1 && await page.eval('CM.fx.played().includes("spring")'), `a sprung snare: snare square, closing loop, the knight's ghost (${JSON.stringify(d)})`);
     d = await drawn({kind: 'die', seat: 'White', at: 27, piece: 'p'});
-    ok(d['fx-spirit'] === 1 && d['fx-ghost'] === 1 && d['fx-smoke'] === 1 && await page.eval('CM.fx.played().includes("die")'), `a plague death: ghost, smoke, rising spirit (${JSON.stringify(d)})`);
+    ok(d['fx-die'] === 1 && await page.eval('CM.fx.played().includes("die")'), `die draws its board scene (${JSON.stringify(d)})`);
     d = await drawn({kind: 'convert', seat: 'White', at: 28, piece: 'N'});
-    ok(d['fx-seal'] === 1 && d['fx-spark'] === 5 && await page.eval('CM.fx.played().includes("convert")'), `Love Potion: a heart seals the won piece (${JSON.stringify(d)})`);
+    ok(d['fx-convert'] === 1 && await page.eval('CM.fx.played().includes("convert")'), `convert draws its board scene (${JSON.stringify(d)})`);
     d = await drawn({kind: 'defect', seat: 'White', at: [3, 11, 19]});
-    ok(d['fx-seal'] === 3 && d['fx-line'] === 2 && await page.eval('CM.fx.played().includes("defect")'), `a defecting queen leads two followers, a heart on each (${JSON.stringify(d)})`);
+    ok(d['fx-defect'] === 1 && await page.eval('CM.fx.played().includes("defect")'), `defect draws its board scene (${JSON.stringify(d)})`);
     d = await drawn({kind: 'grow', seat: 'White', at: 18, piece: 'R'});
-    ok(d['fx-line'] === 1 && d['fx-spark'] === 8 && d['fx-halo'] === 1 && await page.eval('CM.fx.played().includes("grow")'), `Ugly Duckling grows: bar, rising sparks, halo (${JSON.stringify(d)})`);
+    ok(d['fx-grow'] === 1 && await page.eval('CM.fx.played().includes("grow")'), `grow draws its board scene (${JSON.stringify(d)})`);
     d = await drawn({kind: 'fuse', seat: 'White', at: 42, lost: [57, 58]});
-    ok(d['fx-ghost'] === 2 && d['fx-line'] === 2 && d['fx-halo'] === 3 && d['fx-spark'] === 14 && await page.eval('CM.fx.played().includes("fuse")'), `Here Be Dragons: the knight and bishop fly into the Dragon (${JSON.stringify(d)})`);
+    ok(d['fx-fuse'] === 1 && await page.eval('CM.fx.played().includes("fuse")'), `fuse draws its board scene (${JSON.stringify(d)})`);
     // Without a move first, a ranged effect has no from square: only the impact.
     d = await drawn({kind: 'shot', seat: 'White', at: 36, piece: 'n'});
     ok(d['fx-sight'] === 1 && d['fx-halo'] === 1 && !d['fx-pellet'] && await page.eval('CM.fx.played().includes("shot")'), `a Blunderbuss shot without a move: sight and impact only (${JSON.stringify(d)})`);
     d = await drawn({kind: 'scorch', seat: 'Black', at: 28, n: 2});
-    ok(d['fx-halo'] === 1 && !d['fx-orb'] && await page.eval('CM.fx.played().includes("scorch")'), `a scorch without a move: impact only (${JSON.stringify(d)})`);
+    ok(d['fx-scorch'] === 1 && await page.eval('CM.fx.played().includes("scorch")'), `scorch draws its board scene (${JSON.stringify(d)})`);
     // Real ranged moves: the mover stays; a projectile flies from it.
     const setBoard = b => page.eval(sqs => { const s = CM.match.s, b = s.b.slice(); for (const [i, p] of Object.entries(sqs)) b[i] = p; CM.match.s = {...s, b}; CM.bus.emit('reveal', {seat: 'White', newest: null}); return true; }, b);
     await setBoard({36: 'D', 19: 'p'});
@@ -213,7 +213,7 @@ async function statusRun() {
     await page.eval(() => { CM.session.select(36); CM.session.select(19); return true; });
     await page.wait(300);
     d = await page.eval('window.__fxOnly().reduce((o, f) => { const c = f.cls.split(" ")[0]; o[c] = (o[c] || 0) + 1; return o; }, {})');
-    ok(d['fx-orb'] === 5 && d['fx-ghost'] === 1 && !d['fx-shard'] && await page.eval('CM.match.s.b[36] === "D" && CM.match.s.b[19] === ""'), `burn: five embers fly from the Dragon, which stays; the pawn's ghost; no capture shards (${JSON.stringify(d)})`);
+    ok(d['fx-orb'] === 5 && d['fx-ghost'] === 1 && !d['fx-capture'] && await page.eval('CM.match.s.b[36] === "D" && CM.match.s.b[19] === ""'), `burn: five embers fly from the Dragon, which stays; the pawn's ghost; no capture shards (${JSON.stringify(d)})`);
     await passTurn(page);
     await page.eval(() => { const s = CM.match.s, b = s.b.slice(); b[24] = 'r'; b[25] = 'p'; b[29] = 'D'; CM.match.s = {...s, b}; CM.bus.emit('reveal', {seat: 'Black', newest: null}); return true; });
     await page.wait(300);
@@ -221,7 +221,7 @@ async function statusRun() {
     await page.eval(() => { CM.session.select(24); CM.session.select(29); return true; });
     await page.wait(300);
     d = await page.eval('window.__fxOnly().reduce((o, f) => { const c = f.cls.split(" ")[0]; o[c] = (o[c] || 0) + 1; return o; }, {})');
-    ok(d['fx-orb'] === 1 && d['fx-line'] === 1 && await page.eval('CM.match.s.b[24] === "r" && CM.match.s.b[29] === "D" && CM.fx.played().includes("scorch")'), `fireball: one orb along the rank through the pawn, rook and Dragon stay (${JSON.stringify(d)})`);
+    ok(d['fx-scorch'] === 1 && !d['fx-orb'] && !d['fx-line'] && await page.eval('CM.match.s.b[24] === "r" && CM.match.s.b[29] === "D" && CM.fx.played().includes("scorch")'), `fireball: flame along the rank through the pawn, rook and Dragon stay (${JSON.stringify(d)})`);
     await passTurn(page);
     // A status card lands: Tin Soldier on the moved knight.
     await page.eval(() => { CM.match.hands.White = ['tin']; CM.bus.emit('reveal', {seat: 'White', newest: null}); return true; });
@@ -230,7 +230,7 @@ async function statusRun() {
     await page.eval(() => { CM.session.arm(0); CM.session.select(62); CM.session.select(45); return true; });
     await page.wait(700);
     d = await page.eval('window.__fxOnly().reduce((o, f) => { const c = f.cls.split(" ")[0]; o[c] = (o[c] || 0) + 1; return o; }, {})');
-    ok(d['fx-seal'] === 1 && await page.eval('CM.fx.played().includes("status:shield")'), `Tin Soldier: a shield seal lands on the knight (${JSON.stringify(d)})`);
+    ok(d['fx-shield'] === 1 && await page.eval('CM.fx.played().includes("status:shield")'), `status:shield draws its board scene (${JSON.stringify(d)})`);
     const rings = async (e, wait) => {
       await reset(page);
       await page.eval(ev => { CM.bus.emit('effect', ev); return true; }, e);
@@ -300,10 +300,10 @@ async function reducedRun() {
     await page.eval(() => { CM.session.select(42); CM.session.select(27); return true; });
     await page.wait(400);
     const k = await kinds(page);
-    ok(/fx-ring/.test(k) && /fx-veil/.test(k) && !/fx-wave|fx-glow|fx-shard|fx-comet/.test(k), `reduced motion: fades only, no wave, glow, shards or comet (${k})`);
+    ok(/fx-ring/.test(k) && /fx-ash/.test(k) && /fx-capture/.test(k) && !/fx-wave|fx-glow|fx-shard|fx-comet/.test(k), `reduced motion: fades only, no wave, glow, shards or comet (${k})`);
     await page.eval(() => { CM.bus.emit('effect', {kind: 'die', seat: 'White', at: 27, piece: 'p'}); CM.bus.emit('world', {id: 'chaos'}); return true; });
     await page.waitFor('document.querySelector("#overlay .mo-banner.is-static .fx-cardback")', 2000);
-    ok(await page.eval('!!document.querySelector(".fx-spirit") && !!document.querySelector(".mo-banner__close")'), 'reduced motion: the plague spirit and the Pandemonium art still show; the plate is still with Dismiss');
+    ok(await page.eval('window.__fxOnly().some(f => f.cls.startsWith("fx-die ")) && !!document.querySelector(".mo-banner__close")'), 'reduced motion: the plague fade and the Pandemonium art still show; the plate is still with Dismiss');
     await page.click('.mo-banner__close');
     const moving = await page.eval('window.__transformAnims');
     ok(moving.length === 0, `reduced motion: no transform keyframes on fx or the board: ${JSON.stringify(moving)}`);

@@ -1,8 +1,8 @@
 'use strict';
 // CM.fx (M3 stage 3, docs/review/fx-plan.md, mockup docs/review/fx-mockup.html): visuals and sound for
 // moves, card casts by rarity, card effects, worlds, laws, duels and the end of a game. It listens on the
-// bus, never changes game state and never delays settle(). Visuals are WAAPI transform/opacity on two
-// overlays: .fx inside the board (square effects) and .fx-table over the table (worlds, bars, cards in flight).
+// bus, never changes game state and never delays settle(). board-fx.js choreographs the chessmen and
+// square art inside .fx. The separate .fx-table layer hosts table cues and cards in flight.
 // Reduced motion: fades only, no transform keyframes, no board-wide wave, rim glow, sweep or jolt.
 // Look: Wild (user, 2026-12-11): the board jolts on Mythic/Legendary casts, worlds, duel wins and mate.
 // Privacy: an extra draw always flies as a card back; duel picks are silent; every effect hangs on a public event.
@@ -110,19 +110,10 @@
     const s = r.w * 8.4, e = el('fx-wave', {left: r.cx - s / 2 + 'px', top: r.cy - s / 2 + 'px', width: s + 'px', height: s + 'px', '--c': c}, L);
     run(e, [{opacity: .8, transform: 'scale(.05)'}, {opacity: 0, transform: 'scale(1)'}], {duration: dur || ms('--fx-pulse', 700)});
   }
-  function shards(i, white, n) {
-    const r = sq(i), L = boardLayer();
-    if (!r || !L) return;
-    const c = white ? '#fff5d9' : '#1b2420', edge = white ? '#4c4636' : '#0b2019';
-    if (reduced()) { run(el('fx-veil', Object.assign(box(r, 0), {'--c': c}), L), ...fade(.5, 360)); return; }
-    for (let k = 0; k < n; k++) {
-      const ang = (k / n) * Math.PI * 2 + Math.random() * .5, dist = (.6 + Math.random() * .6) * r.w;
-      const e = el('fx-shard', {left: r.cx + 'px', top: r.cy + 'px', '--c': c, '--e': edge}, L);
-      run(e, [{opacity: 1, transform: 'translate(0, 0) rotate(45deg) scale(1.1)'},
-        {opacity: 0, transform: `translate(${Math.cos(ang) * dist}px, ${Math.sin(ang) * dist + 8}px) rotate(${200 + Math.random() * 160}deg) scale(.5)`}],
-      {duration: ms('--fx-burst', 460) + Math.random() * 120, easing: 'cubic-bezier(0.1, 0.6, 0.3, 1)'});
-    }
-  }
+  const boardFx = CM.boardFx(
+    kind => el('fx-' + kind + ' fx-board', {}, boardLayer()),
+    node => { live.delete(node); node.remove(); }
+  );
   function jolt(strength) {
     const b = board();
     if (reduced() || !b) return;
@@ -137,23 +128,6 @@
     const e = el('fx-beam', {left: r.x + r.w * .16 + 'px', width: r.w * .68 + 'px', top: top + 'px', height: r.y + r.h - top + 'px'}, L);
     if (reduced()) return run(e, ...fade(.7, 600));
     run(e, [{opacity: .9, transform: 'scaleY(0)'}, {opacity: .8, transform: 'scaleY(1)', offset: .5}, {opacity: 0, transform: 'scaleY(1)'}], {duration: 650});
-  }
-  function puff(i) {
-    const r = sq(i), L = boardLayer();
-    if (!r || !L) return;
-    if (reduced()) { run(el('fx-veil', Object.assign(box(r, 0), {'--c': '#9aa39a'}), L), ...fade(.6, 500)); return; }
-    for (let k = 0; k < 6; k++) {
-      const e = el('fx-puff', {left: r.cx + (k - 2.5) * r.w * .13 + 'px', top: r.cy + r.h * .25 + 'px'}, L);
-      run(e, [{opacity: .75, transform: 'translate(0, 0) scale(.5)'}, {opacity: 0, transform: `translate(${(k - 2.5) * 6}px, ${-40 - k * 6}px) scale(1.6)`}], {duration: 600 + k * 40, delay: k * 25});
-    }
-  }
-  function hatch(i, open) {
-    const r = sq(i), L = boardLayer();
-    if (!r || !L) return;
-    const e = el('fx-hatch', box(r, .1), L);
-    if (reduced()) return run(e, ...fade(.8, 380));
-    run(e, open ? [{opacity: .95, transform: 'scale(1)'}, {opacity: 0, transform: 'scale(.1)'}]
-      : [{opacity: 0, transform: 'scale(.1)'}, {opacity: .95, transform: 'scale(1)', offset: .6}, {opacity: 0, transform: 'scale(1)'}], {duration: 380});
   }
   function dim() {
     const e = el('fx-veil fx-veil--dim', {}, boardLayer());
@@ -314,14 +288,17 @@
   }
 
   // Ranged moves: the mover stays; a projectile flies from it to the target. from may be null (then only the impact).
-  // A fireball (scorch) is inked like the worlds and passes over the pieces between; burn and shot are soft.
   function rangedFx(kind, from, at, e) {
     const L = boardLayer();
     if (!L) return;
-    const fire = kind === 'scorch', shot = kind === 'shot', second = fire && e.n >= 2;
-    const total = fire ? 900 : shot ? 680 : 820, t = from == null ? 0 : fire ? 530 : shot ? 280 : 420;
-    const c = fire ? (second ? 'st-scorch-hot' : 'st-scorch') : shot ? 'st-blunder' : 'st-duck';
-    const S = scene(L, {soft: !fire}), {sprite, pulse, sparks, line, arrive} = S;
+    if (kind === 'scorch') {
+      boardFx.fire(from, at, e.n);
+      sound(e.n >= 2 ? 'special' : 'ash', 0, from == null ? 0 : 530);
+      return;
+    }
+    const shot = kind === 'shot', total = shot ? 680 : 820, t = from == null ? 0 : shot ? 280 : 420;
+    const c = shot ? 'st-blunder' : 'st-duck';
+    const S = scene(L, {soft: true}), {sprite, pulse, sparks, line, arrive} = S;
     const A = from == null ? null : S.pt(from), B = S.pt(at);
     if (!B) return;
     if (shot) arrive('sight', at, 13, 13, 'gold', 0, 360, 'scale(1.5) rotate(-20deg)');
@@ -329,45 +306,28 @@
       const rot = turn(Math.atan2(B[1] - A[1], B[0] - A[0]) * 180 / Math.PI);
       pulse(from, shot ? 'gold' : c, 0, 310, 9);
       line(from, at, shot ? 'gold' : c, 60, t + 90, shot ? .85 : 1.5);
-      for (let i = 0; i < (fire ? 1 : shot ? 3 : 5); i++) {
-        const size = fire ? 6 : shot ? 2.35 : 5 - i * .64, off = shot ? (i - 1) * 2 : 0;
+      for (let i = 0; i < (shot ? 3 : 5); i++) {
+        const size = shot ? 2.35 : 5 - i * .64, off = shot ? (i - 1) * 2 : 0;
         const p = sprite(shot ? 'pellet' : 'orb', [A[0], A[1] + off], size, size, i % 2 ? 'gold' : c, 70 + i * 23, t + i * 15, rot, shift(B[0] - A[0], B[1] - A[1]) + rot, .98);
         if (p && S.red) Object.assign(p.style, {left: B[0] + '%', top: B[1] + off + '%', transform: rot});
       }
     }
-    if (!fire) S.ghost(at, e.piece, t);
+    S.ghost(at, e.piece, t);
     pulse(at, c, t, total);
     sparks(at, shot ? 'ink-0' : c, t, total);
-    if (!fire) for (let i = -2; i <= 2; i++) sprite('smoke', shot && A ? from : at, 9, 9, shot ? 'cream-2' : 'st-scorch', shot ? 80 : t, total, 'scale(.2)', shift(i * 3, -9 + Math.abs(i) * 2) + ' scale(1.6)', .35, .78);
-    sound(fire ? (second ? 'special' : 'ash') : shot ? 'clank' : 'ash', 0, t);
+    for (let i = -2; i <= 2; i++) sprite('smoke', shot && A ? from : at, 9, 9, shot ? 'cream-2' : 'st-scorch', shot ? 80 : t, total, 'scale(.2)', shift(i * 3, -9 + Math.abs(i) * 2) + ' scale(1.6)', .35, .78);
+    sound(shot ? 'clank' : 'ash', 0, t);
   }
 
-  // Status moments (soft look). at: a square; the board already shows the result, so lost pieces are ghosts.
-  const HEART = '50% 100%,0 43%,0 20%,18% 0,34% 0,50% 17%,66% 0,82% 0,100% 20%,100% 43%';
-  const SHIELD = '50% 0,95% 12%,87% 68%,50% 100%,13% 68%,5% 12%';
-  const flipCase = p => p && (p === p.toUpperCase() ? p.toLowerCase() : p.toUpperCase());
-  const near = (a, b) => a !== b && Math.abs(a % 8 - b % 8) <= 1 && Math.abs((a >> 3) - (b >> 3)) <= 1;
+  // The sprung Snare and Plague Rat application keep their original soft treatment.
   function statusFx(kind, at, e) {
     const L = boardLayer();
     if (!L) return;
-    const S = scene(L, {soft: true}), {sprite, pulse, sparks, line, arrive, animate, ghost} = S, s = CM.match && CM.match.s;
-    const seal = (i, c, path, t, end) => { const x = arrive('seal', i, 10, 10, c, t, end, 'translateY(-10cqw) scale(1.6)'); if (x) x.style.clipPath = `polygon(${path})`; };
-    const P = S.pt(Array.isArray(at) ? at[0] : at);
+    const S = scene(L, {soft: true}), {sprite, sparks, animate, ghost} = S;
+    const P = S.pt(at);
     if (!P) return;
     const rel = (dx, dy) => [P[0] + dx, P[1] + dy];
-    if (kind === 'fuse') {
-      const total = 900, c = 'st-scorch', white = !!(s && s.b[at]) && s.b[at] === s.b[at].toUpperCase();
-      (e.lost || []).forEach((q, k) => {
-        if (!Number.isInteger(q) || q < 0) return;
-        ghost(q, white ? 'NB'[k] : 'nb'[k], 135);
-        pulse(q, 'gold', 0, 410);
-        line(q, at, c, 130, 510, 2);
-      });
-      shake([[0, 0], [-3, 7], [5, -5], [-4, 3], [3, -2], [-2, 1], [1, -1], [0, 0]], 490, 240);
-      pulse(at, c, 360, total, 18);
-      sparks(at, 'gold', 410, total, 14, 19);
-      sound('special');
-    } else if (kind === 'spring') {
+    if (kind === 'spring') {
       const total = 610, c = 'st-snare';
       sprite('snare', at, 12, 12, c, 0, 480, 'scale(1)', 'scale(.88)');
       const loop = sprite('loop', at, 10, 5, 'gold', 0, 480, null, null, null);
@@ -381,64 +341,10 @@
       ghost(at, e.piece, 235);
       sparks(at, c, 260, total, 8, 10);
       sound('hatch');
-    } else if (kind === 'die') {
-      const total = 900, c = 'st-plague';
-      ghost(at, e.piece, 160);
-      sprite('smoke', at, 14, 14, c, 0, 560, 'scale(.35)', 'scale(1.1)', .4, .54);
-      // The spirit: overlapping tapered links follow the head with growing delay; the group fades as one.
-      const spirit = sprite('spirit', at, 5.5, 5.5, c, 60, total, null, null, null), links = 20;
-      if (spirit) {
-        animate(spirit, [{opacity: 0}, {opacity: .8, offset: .22}, {opacity: .74, offset: .7}, {opacity: 0}], 60, total);
-        for (let i = links; i >= 0; i--) {
-          const part = document.createElement(i ? 'i' : 'b'), u = i / links;
-          spirit.append(part);
-          const pose = t => {
-            const phase = t * 3.4 * Math.PI - u * 4.6, lift = 17 * t * (.55 + .45 * t), len = Math.min(9.4, lift + 2);
-            const dx = (1.65 - .65 * u) * Math.sin(phase), wd = (1 - .94 * Math.pow(u, .72)) * (.62 + .38 * Math.sin(Math.PI * t));
-            const ht = i ? Math.max(.2, wd) : wd * (1.05 + .13 * Math.sin(phase));
-            return shift(dx, len * u - lift) + turn(i ? 0 : 15 * Math.cos(phase)) + ` scale(${wd}, ${ht})`;
-          };
-          if (S.red) part.style.transform = pose(.46);
-          else animate(part, Array.from({length: 41}, (_, j) => ({transform: pose(j / 40)})), 60, total, spirit);
-        }
-      }
-      sound('discard');
-    } else if (kind === 'convert' || kind === 'defect') {
-      const total = kind === 'convert' ? 640 : 740, c = 'st-charm', list = [].concat(at).filter(Number.isInteger);
-      // Convert: the charmed queen beside the won piece. Defect: the queen leads, her followers go with her.
-      let queen = kind === 'defect' ? list[0] : null;
-      if (kind === 'convert' && s) { const q = (s.status || []).find(x => x.kind === 'charm' && near(x.at, list[0])); if (q) queen = q.at; }
-      for (const q of list) {
-        if (queen != null && q !== queen) line(queen, q, c, 0, 350, 1);
-        if (s && s.b[q]) ghost(q, flipCase(s.b[q]), 230);
-        seal(q, c, HEART, 110, 510);
-        sparks(q, c, 300, total, 5, 9);
-      }
-      sound(kind === 'convert' ? 'place' : 'swap');
-    } else if (kind === 'grow') {
-      const total = 830, c = 'st-duck', p = s && s.b[at];
-      sprite('line', at, 13, 3, 'gold', 0, 670, 'scaleX(.1)', 'scaleX(1)');
-      for (const i of [-1, 1]) for (let j = 0; j < 4; j++) sprite('spark', at, 2, 8, j % 2 ? 'gold' : 'cream-0', j * 37, total, turn(0), shift(i * (7 + j * 2), -15 + j * 4) + turn(i * (23 + j * 12)), .64);
-      if (p) ghost(at, p === p.toUpperCase() ? 'P' : 'p', 320);
-      pulse(at, c, 330, total);
-      sound('promote');
     } else {
-      // A status card lands on its piece: shield, taunt, gun, charm, sick.
-      const total = {shield: 500, taunt: 540, gun: 620, charm: 500, sick: 520}[kind] || 500;
-      const c = {shield: 'st-shield', taunt: 'chaos', gun: 'st-blunder', charm: 'st-charm', sick: 'st-plague'}[kind] || 'gold';
-      if (kind === 'sick') {
-        for (let i = -3; i <= 3; i++) sprite('halo', rel(i * 1.8, -.25), 3, 3, c, Math.abs(i) * 35, total, 'scale(.25)', shift(i, -10 - i % 3 * 2) + ' scale(1.3)');
-        sound('buzz');
-        return;
-      }
-      if (kind === 'gun') arrive('sight', at, 14, 14, 'gold', 0, total, 'scale(1.85) rotate(-40deg)');
-      else {
-        if (kind === 'taunt') arrive('mantle', at, 10, 10, c, 0, total - 60, shift(0, -7) + ' scale(1.15)');
-        else seal(at, c, kind === 'shield' ? SHIELD : HEART, 0, total - 60);
-        pulse(at, c, 110, total);
-      }
-      sparks(at, c, kind === 'taunt' ? 310 : 160, total, kind === 'gun' ? 10 : 5, 10);
-      if (kind !== 'taunt') sound(kind === 'charm' ? 'place' : 'clank'); // Red Cloak's cast sound already played
+      const c = 'st-plague', total = 520;
+      for (let i = -3; i <= 3; i++) sprite('halo', rel(i * 1.8, -.25), 3, 3, c, Math.abs(i) * 35, total, 'scale(.25)', shift(i, -10 - i % 3 * 2) + ' scale(1.3)');
+      sound('buzz');
     }
   }
 
@@ -522,31 +428,36 @@
   const lawsKey = () => { const s = CM.match && CM.match.s; return s && s.laws ? s.laws.join(',') : ''; };
   function onMove(d) {
     const M = CM.match, s = M.s, rank = d.card && cards[d.card] ? cards[d.card][0] : -1;
-    const land = reduced() ? 0 : LAND, white = p => !!p && p === p.toUpperCase();
+    const land = reduced() ? 0 : LAND;
+    boardFx.move(d);
     note(d.card ? `cast:${rank}` : 'move');
     const lm = M.lastMove, rangedHit = !!(lm && lm.from === d.from && lm.to === d.to && (lm.effects || []).some(x => RANGED.has(x.kind) && x.at === d.to));
     const landed = CARD_STATUS[d.card] && d.outcome !== 'defended' && s && (s.status || []).some(x => x.kind === CARD_STATUS[d.card] && x.at === d.to);
     if (rank >= 0 && rank < 5) sound('cast', rank); else sound('move');
     if (rank >= 1 && rank < 5 && d.card !== 'tunnel') trail(d.from, d.to, colour(rank));
     if (d.card === 'understudy') { trail(d.to, d.from, colour(rank)); sound('swap'); note('swap'); }
-    if (d.card === 'tunnel') { hatch(d.from, false); sound('hatch'); note('hatch'); }
-    // A status card's status lands once the played card has begun to fade from its flight over the board centre (it is gone at 400 ms; the curtain rises at about 660 ms).
-    if (landed) { note('status:' + CARD_STATUS[d.card]); later(() => statusFx(CARD_STATUS[d.card], d.to, {}), reduced() ? 0 : 320); }
+    if (d.card === 'tunnel') { sound('hatch'); note('hatch'); }
+    if (landed) {
+      const kind = CARD_STATUS[d.card];
+      note('status:' + kind);
+      if (kind !== 'sick') boardFx.apply(kind, d.to);
+      later(() => {
+        if (kind === 'sick') statusFx(kind, d.to);
+        else if (kind !== 'taunt') sound(kind === 'charm' ? 'place' : 'clank');
+      }, reduced() ? 0 : 320);
+    }
     later(() => {
       if (rank >= 0 && rank < 5) {
         ring(d.to, colour(rank)); diamond(d.to, colour(rank));
         if (d.card === 'understudy') ring(d.from, colour(rank));
-        if (d.card === 'tunnel') hatch(d.to, true);
         if (rank >= 3) { glow(colour(rank)); wave(d.to, colour(rank)); jolt(rank === 4 ? 6 : 4); }
       }
       if (d.captured && !rangedHit) {
         sound('capture'); note('capture');
-        if (d.outcome === 'defended') { shards(d.from, white(d.piece), 10); ring(d.to, rootVar('--gold', '#f4c14f'), {scale: 1.2}); }
-        else shards(d.to, white(d.captured), 10);
       }
       // Ashen Foal: a pawn appeared on the square the knight left.
       const left = s && s.b[d.from];
-      if (left && left.toLowerCase() === 'p' && d.piece && d.piece.toLowerCase() === 'n' && d.captured && d.outcome !== 'defended') { puff(d.from); sound('ash'); note('ash'); }
+      if (left && left.toLowerCase() === 'p' && d.piece && d.piece.toLowerCase() === 'n' && d.captured && d.outcome !== 'defended') { sound('ash'); note('ash'); }
       if (d.promo) { beam(d.to); ring(d.to, rootVar('--gold', '#f4c14f')); sound('promote'); note('promote'); }
       if (d.card === 'swap') { for (const b of document.querySelectorAll('[data-bar]')) sweep(b, 'rgba(244, 193, 79, .6)'); sound('treaty'); note('treaty'); }
       if (d.card === 'borrow') { for (const b of document.querySelectorAll('[data-bar]')) veil(b, rootVar('--gold', '#f4c14f'), 700); sound('banners'); note('banners'); }
@@ -596,12 +507,12 @@
       // Only a sprung snare (public: it kills the piece) gets the VFX v2 spring; a cleared one keeps the quiet ring.
       note('spring');
       later(() => { if (e.result === 'sprung') statusFx('spring', e.at, e); else ring(e.at, rootVar('--st-snare', '#4fb3a9'), {scale: 1.5, dur: 520}); }, land);
-    } else if (['die', 'convert', 'grow', 'fuse'].includes(e.kind) && Number.isInteger(e.at)) {
+    } else if (e.kind === 'defect' ? Array.isArray(e.at) :
+      ['die', 'convert', 'grow', 'fuse', 'linked-loss'].includes(e.kind) && Number.isInteger(e.at)) {
       note(e.kind);
-      later(() => statusFx(e.kind, e.at, e), land);
-    } else if (e.kind === 'defect' && Array.isArray(e.at)) {
-      note('defect');
-      later(() => statusFx('defect', e.at, e), land);
+      boardFx.transform(e);
+      const cue = {die: 'discard', convert: 'place', grow: 'promote', fuse: 'special', defect: 'swap'}[e.kind];
+      if (cue) later(() => sound(cue), land);
     } else if (RANGED.has(e.kind) && Number.isInteger(e.at)) {
       // The mover stays on its square, so nothing glides: the shot leaves at once from the move's own from square.
       note(e.kind);
@@ -620,7 +531,11 @@
       jolt(8);
     }, reduced() ? 0 : LAND);
   }
+  let generation = 0;
   function clear() {
+    generation++;
+    boardFx.clear();
+    recent = null;
     for (const t of timers) clearTimeout(t);
     timers.clear();
     for (const e of live) { for (const a of e.getAnimations()) a.cancel(); e.remove(); }
@@ -640,7 +555,12 @@
   // A duel commits its move under the fight layer: hold that move's effects and play them on the board once the
   // layer has gone (moments.js shows the board for a beat before the curtain), so both players see what happened.
   let underDuel = false, held = [];
-  const play = (fn, arg) => { if (underDuel) held.push([fn, arg]); else queueMicrotask(() => safe(fn, arg)); };
+  // A quit, restart or cover in the same task must also discard pending work.
+  function play(fn, arg) {
+    if (underDuel) { held.push([fn, arg]); return; }
+    const g = generation;
+    queueMicrotask(() => { if (generation === g) safe(fn, arg); });
+  }
   // The latest move's squares: a ranged effect (burn, shot, fireball) flies from its from square.
   let recent = null;
   on('move', d => { if (d && d.from != null) { recent = {from: d.from, to: d.to}; play(onMove, d); } });
@@ -657,7 +577,7 @@
   CM.bus.on('cover', d => {
     if (d && d.kind === 'duel') {
       underDuel = !!d.covered;
-      if (!underDuel) { const list = held; held = []; for (const [fn, arg] of list) queueMicrotask(() => safe(fn, arg)); }
+      if (!underDuel) { const list = held; held = []; for (const [fn, arg] of list) play(fn, arg); }
     }
     if (d && d.covered) clear();
   });
@@ -673,6 +593,8 @@
     else if (name === 'wake') { sound('roll'); sound('wake', 0, 740); later(() => objGlow(.7), reduced() ? 0 : 740); }
   }
   CM.fx = {
+    prepare: boardFx.prepare,
+    embers: boardFx.embers,
     enabled,
     enable(v) { forced = v == null ? null : !!v; if (!enabled()) clear(); },
     clear,

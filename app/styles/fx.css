@@ -1,6 +1,6 @@
 /* M3 stage 3 FX (app/core/fx.js; mockup docs/review/fx-mockup.html). Two overlays, never hit-testable:
    .fx inside the board (square effects) and .fx-table over the table (worlds, bars, cards in flight).
-   fx.js animates transform and opacity only; colours come from the rarity tokens through --c. */
+   Board scenes use local SVGs and a small transparent canvas for the fine ash. */
 .fx { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; border-radius: inherit; }
 .fx-table { position: fixed; inset: 0; z-index: 35; pointer-events: none; overflow: hidden; }
 .fx > *, .fx-table > * { position: absolute; pointer-events: none; opacity: 0; will-change: transform, opacity; }
@@ -11,12 +11,9 @@
 .fx-comet { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--cream-0); box-shadow: 0 0 0 3px var(--c); }
 .fx-glow { inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 5px var(--c), inset 0 0 44px 8px var(--c); }
 .fx-wave { border-radius: 50%; box-shadow: inset 0 0 0 6px var(--c), 0 0 24px 4px var(--c); }
-.fx-shard { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: var(--c); box-shadow: 0 0 0 1.5px var(--e); }
 .fx-veil { background: var(--c); }
 .fx-veil--dim { inset: 0; background: rgba(11, 32, 25, .5); }
 .fx-beam { transform-origin: 50% 100%; background: linear-gradient(0deg, var(--gold), rgba(244, 193, 79, 0)); }
-.fx-puff { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #9aa39a; }
-.fx-hatch { border-radius: 50%; background: radial-gradient(var(--felt-0) 55%, var(--ink-1)); }
 .fx-float { font: 800 1rem/1 var(--font-ui); color: var(--gold); text-shadow: 0 2px 0 var(--felt-0); white-space: nowrap; }
 .fx-table > .fx-sweep { opacity: 1; overflow: hidden; }
 .fx-sweep > i { position: absolute; top: -50%; bottom: -50%; left: 0; width: 40%; opacity: 0;
@@ -29,6 +26,9 @@
    board layer and the world banner stage are size containers. .is-soft is the glowing look of the status moments,
    the burn and the shot; the inked look (worlds, fireball) matches the printed card art. */
 .fx { container-type: size; }
+.fx-board { inset: 0; }
+.fx-board > svg { display: block; width: 100%; height: 100%; }
+.fx-board > canvas { position: absolute; width: 30%; height: 30%; }
 .fx-v2 { position: absolute; translate: -50% -50%; color: var(--c); opacity: 0; pointer-events: none; }
 .fx-halo { border: .55cqw solid; border-radius: 50%; box-shadow: 0 0 0 .23cqw var(--ink-0), inset 0 0 0 .2cqw var(--ink-0); }
 .fx-spark { background: currentColor; border: .24cqw solid var(--felt-0); border-radius: 14%; }
@@ -60,21 +60,11 @@
   clip-path: polygon(0 15%, 52% 27%, 32% 0, 100% 10%, 100% 90%, 15% 100%, 44% 68%, 0 58%, 40% 48%); }
 .fx-pellet { background: var(--ink-0); border: .4cqw solid var(--cream-1); border-radius: 50%; box-shadow: 0 0 1cqw var(--gold); }
 .fx-smoke { background: radial-gradient(currentColor, transparent 70%); border-radius: 50%; }
-.fx-seal { background: currentColor; }
 .fx-snare { border: .52cqw dashed currentColor; border-radius: 1cqw; box-shadow: inset 0 0 3cqw currentColor; }
 .fx-loop { border: .62cqw solid var(--gold); border-radius: 50%; box-shadow: 0 0 0 .32cqw var(--felt-0), inset 0 0 0 .32cqw var(--felt-0); }
 .fx-loop::before { content: ""; position: absolute; right: 6%; bottom: 75%; width: .65cqw; height: 7cqw; background: var(--gold);
   box-shadow: 0 0 0 .28cqw var(--felt-0); transform-origin: bottom; transform: rotate(32deg); border-radius: 1cqw; }
 .fx-loop::after { content: ""; position: absolute; right: 0; top: -16%; width: 2cqw; height: 1.65cqw; border-radius: 40%;
   background: var(--gold-dark); border: .3cqw solid var(--felt-0); transform: rotate(28deg); }
-/* The plague spirit: the head leads, the taper stretches from the square before it lifts clear. */
-.fx-spirit { z-index: 3; filter: drop-shadow(0 0 .55cqw currentColor) drop-shadow(0 0 1cqw currentColor); }
-.fx-spirit i, .fx-spirit b { position: absolute; inset: 0; border-radius: 50%; background: currentColor; }
-.fx-spirit b { background: linear-gradient(color-mix(in srgb, var(--cream-0) 65%, currentColor), currentColor 88%); }
-.fx-spirit b::after { content: ""; position: absolute; inset: 26% 18% 32%; transform: skewX(-9deg);
-  background: radial-gradient(ellipse 13% 45% at 24% 50%, var(--cream-0) 80%, transparent 100%), radial-gradient(ellipse 13% 45% at 76% 50%, var(--cream-0) 80%, transparent 100%); }
-.fx-mantle { background: linear-gradient(102deg, var(--chaos-dark) 0 26%, var(--chaos) 27% 68%, var(--chaos-dark) 69%);
-  clip-path: polygon(25% 0, 50% 9%, 75% 0, 100% 100%, 50% 77%, 0 100%); }
-.fx-mantle::before { content: ""; position: absolute; top: 12%; left: 41%; width: 18%; aspect-ratio: 1; background: var(--gold); border-radius: 50%; box-shadow: 0 .25cqw var(--chaos-dark); }
 /* A piece the board has already removed or changed, kept on its square until the effect reaches it. */
 .fx-ghost { padding: .4cqw; z-index: 1; }

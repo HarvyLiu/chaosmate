@@ -296,10 +296,13 @@
     const SNARE_MARK = `<span class="st-snare" data-st="snare"><span class="st-pill" data-st="snare">${ICON.snare}</span></span>`;
     function badgeHTML(list) {
       const split = list.find(x => x.st === 'split');
-      const vis = list.filter(x => x.st !== 'split').slice(0, 2);
+      const fire = list.find(x => x.st === 'scorch');
+      const vis = list.filter(x => x !== split && x !== fire).slice(0, 2);
+      const brand = fire ? `<svg class="st-embers" data-st="scorch" viewBox="-50 -50 100 100">${CM.fx.embers(+fire.n)}</svg>` +
+        `<span class="st-chip st-fire${fire.hot ? ' is-hot' : ''}" data-st="scorch">${ICON.scorch}${fire.n}/2</span>` : '';
       const rings = vis.map((x, i) => `<span class="st-ring${i ? ' r2' : ''}${x.dying ? ' is-dying' : ''}${x.hot ? ' is-hot' : ''}${x.st === 'follower' ? ' is-follow' : ''}" data-st="${x.st}"></span>`).join('');
       const chips = vis.filter(x => x.st !== 'follower');
-      return rings + chips.map((x, i) => `<span class="st-chip${chips.length > 1 ? (i ? ' r' : ' l') : ''}${x.dying ? ' is-dying' : ''}${x.hot ? ' is-hot' : ''}" data-st="${x.st}">${ICON[x.st]}${x.n}</span>`).join('') +
+      return brand + rings + chips.map((x, i) => `<span class="st-chip${chips.length > 1 ? (i ? ' r' : ' l') : ''}${x.dying ? ' is-dying' : ''}${x.hot ? ' is-hot' : ''}" data-st="${x.st}">${ICON[x.st]}${x.n}</span>`).join('') +
         (split ? `<span class="st-chip st-split" data-st="split">${CM.cardHelp.splitIcon}${CM.esc(split.n)}</span>` : '');
     }
     // Pass & Play: a snare shows only while the hand of the seat that hid it is up. Online: whatever the server sent.
@@ -816,10 +819,12 @@
     });
     on('move', d => {
       closeMergeChoice();
+      const view = CM.fx?.enabled() && CM.fx.prepare(d, st.pieces, !!st.preview, cell);
       endPreview(false); ask(false);
       if (d.card && M.s && M.s.mode === 'chaos' && (M.s.laws || []).includes(d.card) && !st.lawBy[d.card]) st.lawBy[d.card] = d.army;
       if (d.card && M.s && M.s.table === 'unhinged' && M.s.lastMove && M.s.lastMove.law) st.lawBy[d.card] = d.army;
-      reconcile(d, true);
+      reconcile(d, !view || view.glide || view.ranged);
+      if (view) view.nodes = st.pieces;
       laws(true);
       objective(true);
       paint(); bars(); counts(); status();
