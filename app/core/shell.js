@@ -97,7 +97,7 @@ CM.layers = CM.layers || {};
   const root = () => document.getElementById('screen');
   function go(name, params) {
     const next = CM.screens[name];
-    if (!next) return Promise.reject(new Error('Unknown screen ' + name));
+    if (!next) return Promise.reject(new Error('Unknown screen ' + name)); // i18n-ok: developer error, never shown
     const seq = ++goSeq; // only the newest go() may swap; an older pending swap becomes a no-op
     const swap = () => {
       if (seq !== goSeq) return;
@@ -267,11 +267,11 @@ CM.layers = CM.layers || {};
         if (!fullscreen.supported()) return false;
         await html.requestFullscreen();
         if (matchMedia('(pointer: coarse)').matches && screen.orientation && screen.orientation.lock) {
-          try { await screen.orientation.lock('landscape'); } catch (e) { console.info('Orientation lock declined:', e.message); }
+          try { await screen.orientation.lock('landscape'); } catch (e) { console.info('Orientation lock declined:', e.message); } // i18n-ok: console message
         }
         return true;
       } catch (e) {
-        console.info('Fullscreen request declined:', e.message);
+        console.info('Fullscreen request declined:', e.message); // i18n-ok: console message
         return false;
       }
     }

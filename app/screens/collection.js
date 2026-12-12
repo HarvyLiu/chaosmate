@@ -6,7 +6,21 @@
 (function () {
   const SEATS = ['White', 'Black'];
   const LONG_PRESS = 450;
-  const PIECES = [['p', 'P', 'Pawn'], ['n', 'N', 'Knight'], ['b', 'B', 'Bishop'], ['r', 'R', 'Rook'], ['q', 'Q', 'Queen'], ['k', 'K', 'King'], ['*', null, 'Any piece']];
+  const PIECES = [['p', 'P'], ['n', 'N'], ['b', 'B'], ['r', 'R'], ['q', 'Q'], ['k', 'K'], ['*', null]]; // [slot letter, chessman letter]; labels via CM.pieceLabel
+  const MOVEMENT = 'Movement'; // i18n-ok: kind id (data); shown through CM.t('kind.' + id)
+  const ESCAPE = 'Escape'; // i18n-ok: KeyboardEvent.key value
+  const DECK_FULL = 'Deck full'; // i18n-ok: reason string from app/core/decks.js (data, compared; shown through whyText)
+  const tx = (key, vars) => esc(CM.t(key, vars)); // text placed in innerHTML or an attribute
+  const seatDot = s => 'cl-seat-dot cl-seat-dot--' + s.toLowerCase();
+  // Reasons come from app/core/decks.js in English: map the known shapes to keys (a rarity limit names the card's rarity).
+  function whyText(why, id) {
+    if (!why) return '';
+    if (why === DECK_FULL) return CM.t('collection.why.full');
+    if (why === 'Outside preset') return CM.t('collection.why.outside'); // i18n-ok: decks.js reason id
+    if (why === 'Copy limit') return CM.t('collection.why.copies'); // i18n-ok: decks.js reason id
+    if (cards[id] && why === ranks[cards[id][0]] + ' limit') return CM.t('collection.why.rank', {rank: CM.rankName(cards[id][0])});
+    return why; // i18n-ok: unknown reason, shown as is
+  }
   const kindOf = id => CM.cardHelp ? CM.cardHelp.kindOf(id) : null;
   let st = null;
 
@@ -27,58 +41,58 @@
     return Object.keys(cards).sort((a, b) => cards[a][0] - cards[b][0] || nameOf(a).localeCompare(nameOf(b)));
   }
   function tileHTML(id) {
-    const n = esc(nameOf(id)), r = cards[id][0];
+    const r = cards[id][0];
     return `<div class="cl-tile" data-id="${esc(id)}" data-rank="${r}" role="listitem">` +
-      `<button type="button" class="cl-tile__hit" data-add="${esc(id)}" aria-label="Add ${n}" aria-describedby="cl-cap-${esc(id)}">` +
+      `<button type="button" class="cl-tile__hit" data-add="${esc(id)}" aria-label="${tx('collection.add', {addCard: id})}" aria-describedby="cl-cap-${esc(id)}">` +
       `<span class="cl-tile__visual">${CM.card(id, {variant: 'full'})}` +
       `<span class="cl-tile__cap" id="cl-cap-${esc(id)}"></span>` +
       `<span class="cl-tile__count" aria-hidden="true"><span class="cl-tile__pips"></span><span class="cl-tile__num">0/2</span></span></span></button>` +
-      `<button type="button" class="cl-tile__info" data-info="${esc(id)}" aria-label="Inspect ${n}"><span class="cl-tile__i">${ICON.info}</span></button></div>`;
+      `<button type="button" class="cl-tile__info" data-info="${esc(id)}" aria-label="${tx('collection.inspect', {inspectCard: id})}"><span class="cl-tile__i">${ICON.info}</span></button></div>`;
   }
   function build(root) {
-    const chips = ['<button type="button" class="chip cl-chip" data-filter="-1" aria-pressed="true">All</button>']
-      .concat(ranks.map((label, r) => `<button type="button" class="chip cl-chip rarity-${rarity(r)}" data-filter="${r}" aria-pressed="false"><span class="cl-chip__dot" aria-hidden="true"></span>${esc(label)}</button>`));
+    const chips = [`<button type="button" class="chip cl-chip" data-filter="-1" aria-pressed="true">${tx('collection.all')}</button>`]
+      .concat(ranks.map((_, r) => `<button type="button" class="chip cl-chip rarity-${rarity(r)}" data-filter="${r}" aria-pressed="false"><span class="cl-chip__dot" aria-hidden="true"></span>${esc(CM.rankName(r))}</button>`));
     // Kind chips (docs/design/cards-v2.md section 3): All plus the six kinds, each with its count; Movement opens a piece
     // row built from SLOT (the piece each move card moves). Compact landscape folds both rows into a "Kind" popover.
     const help = CM.cardHelp, kinds = help ? help.KINDS : [];
-    const kindChips = ['<button type="button" class="chip cl-chip" data-kind="" aria-pressed="true">All</button>']
-      .concat(kinds.map(k => `<button type="button" class="chip cl-chip" data-kind="${k}" aria-pressed="false">${help.icon(k)}${k} <span class="cl-chip__n">${Object.keys(cards).filter(id => help.kindOf(id) === k).length}</span></button>`));
-    const pieceChips = ['<button type="button" class="chip cl-chip" data-piece="" aria-pressed="true">All</button>']
-      .concat(PIECES.map(([k, p, label]) => `<button type="button" class="chip cl-chip cl-piece" data-piece="${k}" aria-pressed="false" aria-label="${label}" title="${label}">${p ? chessman(p) : '<span class="cl-piece__any">Any</span>'}</button>`));
-    const quotas = ranks.map((label, r) => `<li class="cl-quota__item rarity-${rarity(r)}" data-quota="${r}">` +
-      `<span class="cl-quota__name">${esc(label)}</span><span class="cl-quota__num tabular">0/0</span>` +
+    const kindChips = [`<button type="button" class="chip cl-chip" data-kind="" aria-pressed="true">${tx('collection.all')}</button>`]
+      .concat(kinds.map(k => `<button type="button" class="chip cl-chip" data-kind="${k}" aria-pressed="false">${help.icon(k)}${tx('kind.' + k)} <span class="cl-chip__n">${Object.keys(cards).filter(id => help.kindOf(id) === k).length}</span></button>`));
+    const pieceChips = [`<button type="button" class="chip cl-chip" data-piece="" aria-pressed="true">${tx('collection.all')}</button>`]
+      .concat(PIECES.map(([k, p]) => `<button type="button" class="chip cl-chip cl-piece" data-piece="${k}" aria-pressed="false" aria-label="${esc(CM.pieceLabel(k))}" title="${esc(CM.pieceLabel(k))}">${p ? chessman(p) : `<span class="cl-piece__any">${tx('collection.piece.any')}</span>`}</button>`));
+    const quotas = ranks.map((_, r) => `<li class="cl-quota__item rarity-${rarity(r)}" data-quota="${r}">` +
+      `<span class="cl-quota__name">${esc(CM.rankName(r))}</span><span class="cl-quota__num tabular">0/0</span>` +
       `<span class="cl-quota__bar" aria-hidden="true"><span class="cl-quota__fill"></span></span></li>`).join('');
     root.innerHTML = `<div class="cl">
       <header class="cl-top">
         <button type="button" class="btn btn--quiet cl-back" data-back>${ICON.back}<span class="cl-back__label"></span></button>
-        <h1 class="cl-title">Collection</h1>
-        <div class="segmented cl-seats" role="group" aria-label="Deck owner">${SEATS.map(s =>
-          `<button type="button" data-seat="${s}" aria-pressed="false"><span class="cl-seat-dot cl-seat-dot--${s.toLowerCase()}" aria-hidden="true"></span>${s}</button>`).join('')}</div>
-        <div class="cl-summary"><span class="cl-summary__text"></span><button type="button" class="btn btn--quiet cl-change" data-setup aria-label="Change table rules in setup" hidden>Change</button></div>
+        <h1 class="cl-title">${tx('collection.title')}</h1>
+        <div class="segmented cl-seats" role="group" aria-label="${tx('collection.owner')}">${SEATS.map(s =>
+          `<button type="button" data-seat="${s}" aria-pressed="false"><span class="${seatDot(s)}" aria-hidden="true"></span>${esc(CM.seatName(s))}</button>`).join('')}</div>
+        <div class="cl-summary"><span class="cl-summary__text"></span><button type="button" class="btn btn--quiet cl-change" data-setup aria-label="${tx('collection.change.aria')}" hidden>${tx('collection.change')}</button></div>
       </header>
-      <section class="cl-main" aria-label="Cards">
+      <section class="cl-main" aria-label="${tx('collection.cards')}">
         <div class="cl-tools">
-          <div class="cl-chips" role="group" aria-label="Filter by rarity">${chips.join('')}</div>
-          <button type="button" class="btn btn--quiet cl-kind-toggle" data-kind-toggle aria-expanded="false" aria-controls="cl-kindbar"${help ? '' : ' hidden'}>Kind<span class="cl-kind-toggle__now" data-kind-now></span></button>
-          <button type="button" class="btn btn--quiet btn--icon cl-search-toggle" data-search-toggle aria-label="Search cards" aria-expanded="false" aria-controls="cl-search">${ICON.search}</button>
-          <label class="cl-search" id="cl-search">${ICON.search}<span class="visually-hidden">Search cards</span>
-            <input type="search" placeholder="Search cards" autocomplete="off" spellcheck="false" data-search></label>
+          <div class="cl-chips" role="group" aria-label="${tx('collection.filter.rarity')}">${chips.join('')}</div>
+          <button type="button" class="btn btn--quiet cl-kind-toggle" data-kind-toggle aria-expanded="false" aria-controls="cl-kindbar"${help ? '' : ' hidden'}>${tx('collection.kind')}<span class="cl-kind-toggle__now" data-kind-now></span></button>
+          <button type="button" class="btn btn--quiet btn--icon cl-search-toggle" data-search-toggle aria-label="${tx('collection.search')}" aria-expanded="false" aria-controls="cl-search">${ICON.search}</button>
+          <label class="cl-search" id="cl-search">${ICON.search}<span class="visually-hidden">${tx('collection.search')}</span>
+            <input type="search" placeholder="${tx('collection.search')}" autocomplete="off" spellcheck="false" data-search></label>
         </div>
         <div class="cl-kindbar" id="cl-kindbar" data-kindbar${help ? '' : ' hidden'}>
-          <div class="cl-chips cl-kinds" role="group" aria-label="Filter by kind">${kindChips.join('')}</div>
-          <div class="cl-chips cl-pieces" role="group" aria-label="Movement cards by piece" data-pieces hidden>${pieceChips.join('')}</div>
+          <div class="cl-chips cl-kinds" role="group" aria-label="${tx('collection.filter.kind')}">${kindChips.join('')}</div>
+          <div class="cl-chips cl-pieces" role="group" aria-label="${tx('collection.filter.piece')}" data-pieces hidden>${pieceChips.join('')}</div>
         </div>
-        <div class="cl-grid" role="list" aria-label="Card collection">
-          <h2 class="cl-group" data-group="out" role="presentation">Not allowed in this table <span class="cl-group__note">Change the table rules in setup to use these</span></h2>
+        <div class="cl-grid" role="list" aria-label="${tx('collection.grid')}">
+          <h2 class="cl-group" data-group="out" role="presentation">${tx('collection.out')} <span class="cl-group__note">${tx('collection.out.note')}</span></h2>
           ${sortedIds().map(tileHTML).join('')}
           <p class="cl-empty" hidden></p>
         </div>
       </section>
       <div class="cl-scrim" data-scrim aria-hidden="true"></div>
-      <aside class="cl-deck" aria-label="Deck">
+      <aside class="cl-deck" aria-label="${tx('collection.deck')}">
         <button type="button" class="cl-deck__handle" aria-expanded="false" aria-controls="cl-deck-body" data-handle>
           <span class="cl-deck__grip" aria-hidden="true"></span>
-          <span class="cl-deck__handle-label">Deck <b class="tabular" data-handle-count>0/0</b></span>
+          <span class="cl-deck__handle-label">${tx('collection.deck')} <b class="tabular" data-handle-count>0/0</b></span>
           <span class="cl-deck__handle-bar" aria-hidden="true"><span class="cl-deck__handle-fill"></span></span>
           <span class="cl-deck__handle-status" data-handle-status></span>
           <span class="cl-deck__chev" aria-hidden="true">${ICON.chevron}</span>
@@ -89,13 +103,13 @@
             <span class="cl-deck__titles"><h2 class="cl-deck__name"></h2><span class="cl-deck__fmt"></span></span>
             <span class="cl-deck__count tabular"><b data-n>0</b><span data-size>/ 0</span></span>
           </header>
-          <div class="cl-deck__bar" role="progressbar" aria-label="Cards in deck" aria-valuemin="0"><span class="cl-deck__fill"></span></div>
-          <ul class="cl-quota" aria-label="Rarity limits">${quotas}</ul>
-          <ol class="cl-rows" aria-label="Cards in deck"></ol>
-          <p class="cl-rows__empty" hidden>Your deck is empty. Pick cards from the collection to add them.</p>
+          <div class="cl-deck__bar" role="progressbar" aria-label="${tx('collection.deck.cards')}" aria-valuemin="0"><span class="cl-deck__fill"></span></div>
+          <ul class="cl-quota" aria-label="${tx('collection.limits')}">${quotas}</ul>
+          <ol class="cl-rows" aria-label="${tx('collection.deck.cards')}"></ol>
+          <p class="cl-rows__empty" hidden>${tx('collection.deck.empty')}</p>
           <footer class="cl-deck__foot">
             <p class="cl-status" role="status" aria-live="polite"></p>
-            <button type="button" class="btn btn--quiet cl-reset" data-reset>Reset to starter</button>
+            <button type="button" class="btn btn--quiet cl-reset" data-reset>${tx('collection.reset')}</button>
           </footer>
         </div>
       </aside>
@@ -120,26 +134,26 @@
         info: tile.querySelector('.cl-tile__info'), order: 0, told: ''
       });
     }
-    st.el.backLabel.textContent = st.back === 'online' ? 'Room' : st.back === 'setup' ? 'Setup' : 'Title';
-    st.el.back.setAttribute('aria-label', st.back === 'online' ? 'Back to room' : st.back === 'setup' ? 'Back to setup' : 'Back to title');
+    st.el.backLabel.textContent = CM.t('collection.back.' + (st.back === 'online' ? 'room' : st.back === 'setup' ? 'setup' : 'title'));
+    st.el.back.setAttribute('aria-label', CM.t('collection.back.' + (st.back === 'online' ? 'room' : st.back === 'setup' ? 'setup' : 'title') + '.aria'));
     st.el.setupLink.hidden = st.back !== 'setup';
   }
 
   // ---------- update (classes, attributes, text only) ----------
   function captionFor(list, id) {
     const why = CM.decks.reason(list, id);
-    if (why) return why;
-    return `Add \u00b7 ${count(list, id) + 1}/${CM.decks.cap(id)} copies`;
+    if (why) return whyText(why, id);
+    return CM.t('collection.cap.add', {have: count(list, id) + 1, cap: CM.decks.cap(id)});
   }
   function update() {
     if (!st) return;
     const E = st.el, seat = st.seat, list = CM.decks.get(seat), size = CM.decks.size(), pool = CM.decks.pool();
     const S = CM.settings, quotas = CM.decks.quotas();
     for (const b of E.seats) b.setAttribute('aria-pressed', String(b.dataset.seat === seat));
-    const kind = S.clock === 'move' ? 'Standard' : S.format, rules = S.presetName(S.preset);
-    E.summary.textContent = `${kind} \u00b7 ${rules} \u00b7 ${size}-card decks`;
-    E.name.textContent = `${seat}'s deck`;
-    E.fmt.textContent = `${S.clock === 'move' ? `${size}-card` : S.format} \u00b7 ${rules}`;
+    const rules = S.presetName(S.preset);
+    E.summary.textContent = CM.t('collection.summary', {kind: S.kindName(), rules, size});
+    E.name.textContent = CM.t('collection.deck.name', {ownerSeat: seat});
+    E.fmt.textContent = S.clock === 'move' ? CM.t('collection.fmt.standard', {size, rules}) : CM.t('collection.fmt.classic', {format: S.kindName(), rules});
     E.n.textContent = String(list.length);
     E.size.textContent = `/ ${size}`;
     E.bar.setAttribute('aria-valuemax', String(size));
@@ -150,18 +164,18 @@
     E.handleCount.textContent = `${list.length}/${size}`;
     E.shell.classList.toggle('is-ready', list.length === size);
     const missing = size - list.length;
-    const status = missing === 0 ? 'Ready' : `Add ${missing} more card${missing === 1 ? '' : 's'}`;
+    const status = missing === 0 ? CM.t('collection.ready') : CM.t('collection.status.add', {n: missing});
     E.status.textContent = status;
     E.status.classList.toggle('is-ready', missing === 0);
-    E.handleStatus.textContent = missing === 0 ? 'Ready' : `${missing} to go`;
-    E.handle.setAttribute('aria-label', `${seat}'s deck, ${list.length} of ${size} cards. ${status}`);
+    E.handleStatus.textContent = missing === 0 ? CM.t('collection.ready') : CM.t('collection.togo', {n: missing});
+    E.handle.setAttribute('aria-label', CM.t('collection.handle.aria', {ownerSeat: seat, have: list.length, size, status}));
     quotas.forEach((max, r) => {
       const used = list.filter(id => cards[id][0] === r).length, row = E.quotas[r];
       row.num.textContent = max ? `${used}/${max}` : '\u2014';
       row.fill.style.transform = `scaleX(${max ? Math.min(1, used / max) : 0})`;
       row.li.classList.toggle('is-full', max > 0 && used >= max);
       row.li.classList.toggle('is-off', max === 0);
-      row.li.setAttribute('aria-label', max ? `${CM.rankName(r)}: ${used} of ${max}` : `${CM.rankName(r)}: not in this table`);
+      row.li.setAttribute('aria-label', max ? CM.t('collection.quota', {rank: CM.rankName(r), used, max}) : CM.t('collection.quota.off', {rank: CM.rankName(r)}));
     });
     // Grid tiles: counters, classes and order (CSS order keeps nodes in place when groups change).
     let outCount = 0;
@@ -172,8 +186,8 @@
       t.tile.style.order = String(allowed ? i : 1000 + i);
       t.tile.classList.toggle('is-out', !allowed);
       // "Deck full" is about the deck, not the card: the card is not dimmed, the reason shows on hover/focus.
-      t.tile.classList.toggle('is-blocked', !!why && why !== 'Deck full');
-      t.tile.classList.toggle('is-deck-full', why === 'Deck full');
+      t.tile.classList.toggle('is-blocked', !!why && why !== DECK_FULL);
+      t.tile.classList.toggle('is-deck-full', why === DECK_FULL);
       t.tile.classList.toggle('is-in', c > 0);
       t.tile.classList.toggle('is-max', c >= cap);
       t.num.textContent = `${c}/${cap}`;
@@ -182,7 +196,7 @@
       t.cap.textContent = t.told && why ? t.told : captionFor(list, id);
       if (!why) t.told = '';
       t.hit.setAttribute('aria-disabled', String(!!why));
-      t.hit.setAttribute('aria-label', `Add ${nameOf(id)}, ${CM.rankName(cards[id][0])}, ${c} of ${cap} in deck`);
+      t.hit.setAttribute('aria-label', CM.t('collection.add.full', {addCard: id, rank: CM.rankName(cards[id][0]), have: c, cap}));
     });
     E.groupOut.style.order = '999';
     st.outCount = outCount;
@@ -205,7 +219,7 @@
     let shown = 0, shownOut = 0;
     for (const [id, t] of st.tiles) {
       const r = cards[id][0], name = CM.cardName(id), rule = CM.cardText(id);
-      const ok = (st.filter < 0 || r === st.filter) && (!st.kind || kindOf(id) === st.kind) && (!st.piece || st.kind !== 'Movement' || SLOT[id] === st.piece) &&
+      const ok = (st.filter < 0 || r === st.filter) && (!st.kind || kindOf(id) === st.kind) && (!st.piece || st.kind !== MOVEMENT || SLOT[id] === st.piece) &&
         (!words || name.toLowerCase().includes(words) || rule.toLowerCase().includes(words));
       t.tile.hidden = !ok;
       if (ok) { shown++; if (t.tile.classList.contains('is-out')) shownOut++; }
@@ -214,14 +228,17 @@
     E.empty.hidden = shown > 0;
     E.empty.style.order = '2000';
     // Empty text names both filters: "No Epic Hand cards."; a piece narrows Movement: "No Rare pawn Movement cards."
-    const piece = st.kind === 'Movement' && st.piece ? (PIECES.find(p => p[0] === st.piece) || [])[2] : '';
-    const named = [st.filter >= 0 ? CM.rankName(st.filter) : '', piece && piece !== 'Any piece' ? piece.toLowerCase() : piece ? 'any-piece' : '', st.kind].filter(Boolean).join(' ');
-    E.empty.textContent = words ? `No ${named ? named + ' ' : ''}cards match "${st.query.trim()}".` : `No ${named ? named + ' ' : ''}cards.`;
+    // One whole template per set of filters (key suffix r, p, k in that order), so a translator can reorder the words.
+    const piece = st.kind === MOVEMENT && st.piece ? (st.piece === '*' ? CM.t('collection.empty.piece') : CM.pieceName(st.piece)) : '';
+    const rank = st.filter >= 0 ? CM.rankName(st.filter) : '', kind = st.kind ? CM.t('kind.' + st.kind) : '';
+    const named = (rank ? 'r' : '') + (piece ? 'p' : '') + (kind ? 'k' : '');
+    const query = st.query.trim();
+    E.empty.textContent = CM.t('collection.empty.' + (words ? 'match' : 'none') + (named ? '.' + named : ''), {rank, piece, kind, query});
     for (const c of E.chips) c.setAttribute('aria-pressed', String(Number(c.dataset.filter) === st.filter));
     for (const c of E.kinds) c.setAttribute('aria-pressed', String(c.dataset.kind === st.kind));
     for (const c of E.pieceChips) c.setAttribute('aria-pressed', String(c.dataset.piece === st.piece));
-    E.pieces.hidden = st.kind !== 'Movement';
-    E.kindNow.textContent = st.kind ? `: ${st.kind}` : '';
+    E.pieces.hidden = st.kind !== MOVEMENT;
+    E.kindNow.textContent = st.kind ? CM.t('collection.kind.now', {kind: CM.t('kind.' + st.kind)}) : '';
   }
 
   // ---------- deck rows (keyed, FLIP) ----------
@@ -272,7 +289,7 @@
       row.n = n;
       row.count.textContent = n > 1 ? `\u00d7${n}` : '';
       row.li.classList.toggle('is-pair', n > 1);
-      row.btn.setAttribute('aria-label', `Remove one ${nameOf(id)}, ${n} in deck`);
+      row.btn.setAttribute('aria-label', CM.t('collection.remove', {removeCard: id, n}));
       if (row.fresh) {
         row.fresh = false;
         if (!CM.motion.reduced()) row.li.animate([{opacity: 0, transform: 'translateX(-12px)'}, {opacity: 1, transform: 'none'}],
@@ -293,7 +310,7 @@
     const t = st.tiles.get(id);
     const list = CM.decks.get(st.seat);
     const why = CM.decks.reason(list, id);
-    if (why || !CM.decks.add(st.seat, id)) { refuse(t, why || 'Cannot add this card'); return false; }
+    if (why || !CM.decks.add(st.seat, id)) { refuse(t, why ? whyText(why, id) : CM.t('collection.cannot')); return false; }
     t.told = '';
     dip(t);
     fly(t, id);
@@ -343,7 +360,7 @@
     const ghost = document.createElement('div');
     ghost.className = 'cl-ghost';
     ghost.setAttribute('aria-hidden', 'true');
-    ghost.style.cssText = `left:${from.left}px;top:${from.top}px;--card-w:${from.width}px`;
+    ghost.style.cssText = `left:${from.left}px;top:${from.top}px;--card-w:${from.width}px`; // i18n-ok: CSS, no text
     ghost.innerHTML = CM.card(id, {variant: 'full'});
     st.el.shell.append(ghost);
     const s = Math.max(.12, Math.min(.4, (to.height * 1.6) / from.height));
@@ -362,23 +379,24 @@
   function inspect(id, opener) {
     const actions = [];
     const why = CM.decks.reason(CM.decks.get(st.seat), id);
-    if (!why) actions.push({label: `Add to ${st.seat}'s deck`, kind: 'primary', onClick: () => { if (st) add(id); }});
+    if (!why) actions.push({label: CM.t('collection.add.to', {ownerSeat: st.seat}), kind: 'primary', onClick: () => { if (st) add(id); }});
     if (opener && typeof opener.focus === 'function' && document.activeElement !== opener) opener.focus({preventScroll: true});
-    const note = why ? why : `${count(CM.decks.get(st.seat), id)} of ${CM.decks.cap(id)} copies in ${st.seat}'s deck`;
+    const note = why ? whyText(why, id) : CM.t('collection.copies', {have: count(CM.decks.get(st.seat), id), cap: CM.decks.cap(id), ownerSeat: st.seat});
     if (typeof CM.inspect === 'function') return CM.inspect(id, {actions, extra: CM.cardHelp ? note : ''});
     const body = document.createElement('div');
     body.className = 'cl-inspect';
     body.innerHTML = `<div class="cl-inspect__card">${CM.card(id, {variant: 'full'})}</div>` +
-      `<p class="cl-inspect__note">${esc(why ? why : `${count(CM.decks.get(st.seat), id)} of ${CM.decks.cap(id)} copies in ${st.seat}'s deck`)}</p>`;
-    return CM.shell.dialog({title: nameOf(id), body, className: 'cl-inspect-dialog', actions: actions.concat([{label: 'Close', kind: 'quiet'}])});
+      `<p class="cl-inspect__note">${esc(note)}</p>`;
+    return CM.shell.dialog({title: nameOf(id), body, className: 'cl-inspect-dialog', actions: actions.concat([{label: CM.t('collection.close'), kind: 'quiet'}])});
   }
 
   function confirmReset() {
-    const seat = st.seat, S = CM.settings;
+    const seat = st.seat, S = CM.settings, rules = S.presetName(S.preset);
+    const text = S.clock === 'move' ? tx('collection.reset.standard', {ownerSeat: seat, size: CM.decks.size(), rules}) : tx('collection.reset.classic', {ownerSeat: seat, format: S.kindName(), rules});
     CM.shell.dialog({
-      title: 'Reset to starter?',
-      body: `<p>${esc(seat)}'s ${esc(S.clock === 'move' ? `${CM.decks.size()}-card` : S.format)} \u00b7 ${esc(S.presetName(S.preset))} deck goes back to the starter list. Your changes to it are lost.</p>`,
-      actions: [{label: 'Keep my deck', kind: 'quiet', autofocus: true}, {label: 'Reset deck', kind: 'danger', onClick: () => CM.decks.reset(seat)}]
+      title: CM.t('collection.reset.title'),
+      body: `<p>${text}</p>`,
+      actions: [{label: CM.t('collection.reset.keep'), kind: 'quiet', autofocus: true}, {label: CM.t('collection.reset.do'), kind: 'danger', onClick: () => CM.decks.reset(seat)}]
     });
   }
 
@@ -417,7 +435,7 @@
     } else if ((b = T('[data-info]'))) inspect(b.dataset.info, b);
     else if ((b = T('[data-remove]'))) CM.decks.remove(st.seat, b.dataset.remove);
     else if ((b = T('[data-filter]'))) { st.filter = Number(b.dataset.filter); applyFilterSoftly(); }
-    else if ((b = T('[data-kind]'))) { st.kind = b.dataset.kind; if (st.kind !== 'Movement') st.piece = ''; applyFilterSoftly(); if (st.kind !== 'Movement') setKindbar(false); }
+    else if ((b = T('[data-kind]'))) { st.kind = b.dataset.kind; if (st.kind !== MOVEMENT) st.piece = ''; applyFilterSoftly(); if (st.kind !== MOVEMENT) setKindbar(false); }
     else if ((b = T('[data-piece]'))) { st.piece = b.dataset.piece; applyFilterSoftly(); }
     else if (T('[data-kind-toggle]')) setKindbar(!st.kindOpen);
     else if ((b = T('[data-seat]'))) { if (b.dataset.seat !== st.seat) { st.seat = b.dataset.seat; for (const t of st.tiles.values()) t.told = ''; update(); } }
@@ -429,13 +447,13 @@
     else if (T('[data-scrim]')) setSheet(false);
   }
   function onKey(e) {
-    if (e.key === 'Escape' && st.kindOpen && !document.querySelector('dialog[open]')) {
+    if (e.key === ESCAPE && st.kindOpen && !document.querySelector('dialog[open]')) {
       e.preventDefault();
       setKindbar(false);
       st.el.kindToggle.focus({preventScroll: true});
       return;
     }
-    if (e.key === 'Escape' && st.sheetOpen && !document.querySelector('dialog[open]')) {
+    if (e.key === ESCAPE && st.sheetOpen && !document.querySelector('dialog[open]')) {
       e.preventDefault();
       setSheet(false);
       st.el.handle.focus({preventScroll: true});
@@ -484,7 +502,7 @@
       on(E.grid, 'contextmenu', e => { if (e.target.closest('[data-add]')) e.preventDefault(); });
       on(E.search, 'input', () => { st.query = E.search.value; applyFilter(); });
       on(E.search, 'keydown', e => {
-        if (e.key !== 'Escape') return;
+        if (e.key !== ESCAPE) return;
         if (E.search.value) { e.stopPropagation(); E.search.value = ''; st.query = ''; applyFilter(); }
         else if (st.searchOpen) { e.stopPropagation(); setSearch(false, true); }
       });

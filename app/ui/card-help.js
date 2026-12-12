@@ -16,7 +16,8 @@
   const root = typeof window !== 'undefined' ? window : globalThis;
   const CM = root.CM = root.CM || {};
 
-  const KINDS = ['Movement', 'Status', 'Board', 'Hand', 'Tempo', 'Worlds'];
+  const KIND = {movement: 'Movement', status: 'Status', board: 'Board', hand: 'Hand', tempo: 'Tempo', worlds: 'Worlds'}; // i18n-ok: kinds are English data; shown through CM.t('kind.' + k)
+  const KINDS = Object.values(KIND);
   const P = d => `<svg class="kind-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${d}</svg>`;
   const KICON = {
     Movement: P('<path d="M4 18c4 0 5-12 12-12"/><path d="m13 3 4 3-4 3"/><circle cx="4" cy="18" r="1.6"/>'),
@@ -39,284 +40,286 @@
     world: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/>',
     place: '<path d="m12 3 8 9-8 9-8-9z"/>'
   };
-  const PIECE = {p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king', d: 'dragon', '*': 'piece'};
-  const H = (kind, why, fine, demo) => ({kind, why, fine, demo});
-  const NO_CAPTURE = t => ['capture', 'No capture', t];
+  // why, fine-row labels and texts, captions and banners hold string-table keys; CM.t resolves them when shown.
+  const H = (kind, why, fine, demo) => ({kind: KIND[kind], why, fine, demo});
+  const NO_CAPTURE = t => ['capture', 'help.label.nocapture', t];
   const WORLD_ROWS = [
-    ['world', 'Dormant', 'it starts asleep. While you hold it you roll the Chaos die after each move; its number wakes it for both players.'],
-    ['world', 'In force', 'playing it puts its world in force, replacing any world already there.']];
+    ['world', 'help.label.dormant', 'help.world.dormant.text'],
+    ['world', 'help.label.inforce', 'help.world.inforce.text']];
 
   // ---------- help for the 35 cards in game.js (doc section 4.5) ----------
   const data = {
     // Movement
-    boots: H('Movement', 'A pawn blocked head-on is stuck. Stepping sideways frees it, and can open a file for your rook.',
-      [NO_CAPTURE('one empty square left or right.'), ['warn', 'En passant', 'none against it: it never passes a square.']],
+    boots: H('movement', 'help.boots.why',
+      [NO_CAPTURE('help.boots.fine.1.text'), ['warn', 'help.label.enpassant', 'help.boots.fine.2.text']],
       {crop: 'c1:g5', board: 'Kg1 Re1 Pe4 pe5 ke8', steps: [
-        {say: 'Your e4 pawn is blocked head-on.'}, {play: true}, {pick: 'e4'},
-        {say: 'Rain Boots: it may step sideways.'}, {move: 'e4-d4'}, {say: 'Now the rook on e1 sees up the e-file.'}]}),
-    tiptoe: H('Movement', 'Rooks never move diagonally. One quiet diagonal step gets a rook out of a corner or off a blocked line.',
-      [NO_CAPTURE('one empty diagonal square.')],
+        {say: 'help.boots.say.1'}, {play: true}, {pick: 'e4'},
+        {say: 'help.boots.say.2'}, {move: 'e4-d4'}, {say: 'help.boots.say.3'}]}),
+    tiptoe: H('movement', 'help.tiptoe.why',
+      [NO_CAPTURE('help.tiptoe.fine.1.text')],
       {crop: 'd1:h5', board: 'Kg1 Rh1 Ph2 Pf3 Pg3 ke8', steps: [
-        {say: 'Your h1 rook is boxed in by its own king and pawn.'}, {play: true}, {pick: 'h1'},
-        {say: 'Tiptoe: it may step one square diagonally.'}, {move: 'h1-g2'}, {say: 'From g2 it can swing along the second rank.'}]}),
-    relay: H('Movement', 'A knight can never step to the square in front of it. This nudge reaches it, often to block a check.',
-      [NO_CAPTURE('one empty square forward.')],
+        {say: 'help.tiptoe.say.1'}, {play: true}, {pick: 'h1'},
+        {say: 'help.tiptoe.say.2'}, {move: 'h1-g2'}, {say: 'help.tiptoe.say.3'}]}),
+    relay: H('movement', 'help.relay.why',
+      [NO_CAPTURE('help.relay.fine.1.text')],
       {crop: 'a1:h5', board: 'Ka4 Nc3 rh4 ke8', check: true, steps: [
-        {say: 'Check from the rook along the fourth rank.'}, {play: true}, {pick: 'c3'},
-        {say: 'Moon Courier: the knight may step one square forward.'}, {move: 'c3-c4'}, {say: 'On c4 it blocks the check.'}]}),
-    slip: H('Movement', 'A bishop that moves one square sideways changes colour, which no bishop can normally do.',
-      [NO_CAPTURE('one empty square left or right.')],
+        {say: 'help.relay.say.1'}, {play: true}, {pick: 'c3'},
+        {say: 'help.relay.say.2'}, {move: 'c3-c4'}, {say: 'help.relay.say.3'}]}),
+    slip: H('movement', 'help.slip.why',
+      [NO_CAPTURE('help.slip.fine.1.text')],
       {crop: 'c1:h6', board: 'Kg1 Bd3 rh6 ke8', steps: [
-        {say: 'Your bishop lives on the light squares.'}, {play: true}, {pick: 'd3'},
-        {say: 'Silk Slippers: it may sidestep one square.'}, {move: 'd3-e3'}, {say: 'On dark e3 it now eyes the rook on h6.'}]}),
-    retreat: H('Movement', 'Pawns can never go back. This one can, to escape an attack, and on your home rank it promotes.',
-      [NO_CAPTURE('one empty square straight back.'), ['warn', 'Home rank', 'a pawn stepping back onto your own home rank promotes. Intended chaos.']],
+        {say: 'help.slip.say.1'}, {play: true}, {pick: 'd3'},
+        {say: 'help.slip.say.2'}, {move: 'd3-e3'}, {say: 'help.slip.say.3'}]}),
+    retreat: H('movement', 'help.retreat.why',
+      [NO_CAPTURE('help.retreat.fine.1.text'), ['warn', 'help.label.homerank', 'help.retreat.fine.2.text']],
       {crop: 'a1:e4', board: 'Kg1 Pb2 ba3 ke8', steps: [
-        {say: 'The bishop on a3 attacks your b2 pawn.'}, {play: true}, {pick: 'b2'},
-        {say: 'Cold Feet: a pawn may step back one empty square.'}, {move: 'b2-b1'}, {say: 'Back on your home rank, it promotes to a queen!'}]}),
-    leap: H('Movement', 'A pawn jumps two squares from anywhere, even over a piece, to race ahead or to block.',
-      [['capture', 'Never captures', 'it lands on an empty square, jumping over anything.'],
-        ['warn', 'En passant', 'if the square it passed is empty, it can be taken en passant.'], ['warn', 'Promotion', 'landing on the last rank promotes.']],
+        {say: 'help.retreat.say.1'}, {play: true}, {pick: 'b2'},
+        {say: 'help.retreat.say.2'}, {move: 'b2-b1'}, {say: 'help.retreat.say.3'}]}),
+    leap: H('movement', 'help.leap.why',
+      [['capture', 'help.label.nevercaptures', 'help.leap.fine.1.text'],
+        ['warn', 'help.label.enpassant', 'help.leap.fine.2.text'], ['warn', 'help.label.promotion', 'help.leap.fine.3.text']],
       {crop: 'd3:h8', board: 'Kg1 Pf5 pf6 ka8', steps: [
-        {say: 'Your f5 pawn is blocked by the pawn on f6.'}, {play: true}, {pick: 'f5'},
-        {say: 'Leap Year: it jumps two squares, over anything.'}, {move: 'f5-f7'}, {say: 'It lands on f7, one step from a queen.'}]}),
-    feint: H('Movement', 'A knight that jumped in too deep can step straight back to safety.',
-      [NO_CAPTURE('one empty square straight back.')],
+        {say: 'help.leap.say.1'}, {play: true}, {pick: 'f5'},
+        {say: 'help.leap.say.2'}, {move: 'f5-f7'}, {say: 'help.leap.say.3'}]}),
+    feint: H('movement', 'help.feint.why',
+      [NO_CAPTURE('help.feint.fine.1.text')],
       {crop: 'c2:g6', board: 'Kg1 Ne5 pd6 ke8', steps: [
-        {say: 'The d6 pawn attacks your knight on e5.'}, {play: true}, {pick: 'e5'},
-        {say: 'Stage Fright: it may step straight back.'}, {move: 'e5-e4'}, {say: 'Safe on e4.'}]}),
-    lance: H('Movement', 'A pawn captures two squares diagonally, surprising pieces that thought they were safe.',
-      [['capture', 'Captures only', 'two squares diagonally forward; the square passed must be empty.'], ['check', 'As a law', 'that reach counts as attack: it gives check and kings cannot step into it.']],
+        {say: 'help.feint.say.1'}, {play: true}, {pick: 'e5'},
+        {say: 'help.feint.say.2'}, {move: 'e5-e4'}, {say: 'help.feint.say.3'}]}),
+    lance: H('movement', 'help.lance.why',
+      [['capture', 'help.label.capturesonly', 'help.lance.fine.1.text'], ['check', 'help.label.asalaw', 'help.lance.fine.2.text']],
       {crop: 'c3:g7', board: 'Kg1 Pd4 nf6 ke8', steps: [
-        {say: 'The knight on f6 thinks it is safe from your pawn.'}, {play: true}, {pick: 'd4'},
-        {say: 'Long Lunch: a pawn captures two squares diagonally.'}, {move: 'd4-f6'}, {say: 'd4 takes f6 over the empty e5.'}]}),
-    vault: H('Movement', 'A rook vaults an adjacent piece of either colour to the empty square behind it.',
-      [NO_CAPTURE('only the adjacent piece is jumped, and only to the very next square.')],
+        {say: 'help.lance.say.1'}, {play: true}, {pick: 'd4'},
+        {say: 'help.lance.say.2'}, {move: 'd4-f6'}, {say: 'help.lance.say.3'}]}),
+    vault: H('movement', 'help.vault.why',
+      [NO_CAPTURE('help.vault.fine.1.text')],
       {crop: 'a1:e5', board: 'Kg1 Ra1 Pa2 Pb2 ke8', steps: [
-        {say: 'Your own pawn on a2 blocks the a1 rook\u2019s file.'}, {play: true}, {pick: 'a1'},
-        {say: 'Castle Stile: a rook may jump an adjacent piece.'}, {move: 'a1-a3'}, {say: 'It vaults the a2 pawn, ready to swing across.'}]}),
-    ram: H('Movement', 'Pawns never capture straight ahead. This one does, and breaks a locked pawn chain.',
-      [['capture', 'Captures only', 'the enemy piece one square straight ahead.']],
+        {say: 'help.vault.say.1'}, {play: true}, {pick: 'a1'},
+        {say: 'help.vault.say.2'}, {move: 'a1-a3'}, {say: 'help.vault.say.3'}]}),
+    ram: H('movement', 'help.ram.why',
+      [['capture', 'help.label.capturesonly', 'help.ram.fine.1.text']],
       {crop: 'c2:g6', board: 'Kg1 Pe4 Pd3 pe5 pf6 ke8', steps: [
-        {say: 'Two pawns locked head to head.'}, {play: true}, {pick: 'e4'},
-        {say: 'Iron Forehead: this pawn may capture straight ahead.'}, {move: 'e4-e5'}, {say: 'e4 takes e5 and the chain breaks.'}]}),
-    understudy: H('Movement', 'Swap two neighbours to put a defender in place, or to pull a piece out of a pin, in one move.',
-      [NO_CAPTURE('two adjacent pieces of yours trade squares, never your king.'), ['warn', 'Pawns', 'a pawn never lands on the first or last rank this way.']],
+        {say: 'help.ram.say.1'}, {play: true}, {pick: 'e4'},
+        {say: 'help.ram.say.2'}, {move: 'e4-e5'}, {say: 'help.ram.say.3'}]}),
+    understudy: H('movement', 'help.understudy.why',
+      [NO_CAPTURE('help.understudy.fine.1.text'), ['warn', 'help.label.pawns', 'help.understudy.fine.2.text']],
       {crop: 'd1:h4', board: 'Kg1 Nf1 Be2 Pf2 Pg2 Ph2 ke8', steps: [
-        {say: 'Knight and bishop are neighbours, corner to corner.'}, {play: true}, {pick: 'f1'},
-        {say: 'Understudy: two neighbours of yours may trade places.'}, {move: 'f1-e2'}, {say: 'They swap in a single move.'}]}),
-    bridge: H('Movement', 'A rook slides through one of your own pieces as if it were not there.',
-      [['capture', 'Captures', 'yes: past your piece it stops at the first piece, taking an enemy there.'], ['warn', 'One piece', 'it passes one friendly piece only, never an enemy.']],
+        {say: 'help.understudy.say.1'}, {play: true}, {pick: 'f1'},
+        {say: 'help.understudy.say.2'}, {move: 'f1-e2'}, {say: 'help.understudy.say.3'}]}),
+    bridge: H('movement', 'help.bridge.why',
+      [['capture', 'help.label.captures', 'help.bridge.fine.1.text'], ['warn', 'help.label.onepiece', 'help.bridge.fine.2.text']],
       {crop: 'a1:e6', board: 'Kg1 Ra1 Pa2 na6 ke8', steps: [
-        {say: 'Your own pawn blocks the a1 rook.'}, {play: true}, {pick: 'a1'},
-        {say: 'Rope Bridge: the rook may pass through one friendly piece.'}, {move: 'a1-a6'}, {say: 'It crosses the a2 pawn and takes the knight on a6.'}]}),
-    mask: H('Movement', 'A bishop is stuck on one colour for the whole game. This knight jump lands it on the other colour, even over a wall of pawns.',
-      [['capture', 'Captures', 'yes, on any square a knight could reach.']],
+        {say: 'help.bridge.say.1'}, {play: true}, {pick: 'a1'},
+        {say: 'help.bridge.say.2'}, {move: 'a1-a6'}, {say: 'help.bridge.say.3'}]}),
+    mask: H('movement', 'help.mask.why',
+      [['capture', 'help.label.captures', 'help.mask.fine.1.text']],
       {crop: 'a1:e4', board: 'Kg1 Bc1 Pb2 Pc2 Pd2 nd3 ke8', steps: [
-        {say: 'Your bishop on c1 is walled in by its own pawns.'}, {play: true}, {pick: 'c1'},
-        {say: 'Masquerade: it may jump like a knight.'}, {move: 'c1-d3'}, {say: 'It jumps the wall and takes the knight, on a light square.'}]}),
-    echo: H('Movement', 'A knight jumps two squares diagonally and stays on its colour, which no knight move can do.',
-      [['capture', 'Captures', 'yes, and it jumps over anything.']],
+        {say: 'help.mask.say.1'}, {play: true}, {pick: 'c1'},
+        {say: 'help.mask.say.2'}, {move: 'c1-d3'}, {say: 'help.mask.say.3'}]}),
+    echo: H('movement', 'help.echo.why',
+      [['capture', 'help.label.captures', 'help.echo.fine.1.text']],
       {crop: 'b2:g7', board: 'Kg1 Nd4 Pe5 rf6 ke8', steps: [
-        {say: 'The rook on f6 is out of your knight\u2019s reach.'}, {play: true}, {pick: 'd4'},
-        {say: 'Echoing Hooves: the knight may jump two squares diagonally.'}, {move: 'd4-f6'}, {say: 'Over the e5 pawn, d4 takes the rook.'}]}),
-    anchor: H('Movement', 'A bishop drops straight back two squares to defend, which no bishop can normally do.',
-      [NO_CAPTURE('two squares straight back to an empty square, over anything between.')],
+        {say: 'help.echo.say.1'}, {play: true}, {pick: 'd4'},
+        {say: 'help.echo.say.2'}, {move: 'd4-f6'}, {say: 'help.echo.say.3'}]}),
+    anchor: H('movement', 'help.anchor.why',
+      [NO_CAPTURE('help.anchor.fine.1.text')],
       {crop: 'c1:g6', board: 'Kg1 Be5 Pe4 Pf2 Pg2 ke8', steps: [
-        {say: 'Your bishop on e5 is far from home.'}, {play: true}, {pick: 'e5'},
-        {say: 'Silver Anchor: it may drop two squares straight back.'}, {move: 'e5-e3'}, {say: 'Over its own pawn, it lands on e3 to guard f2.'}]}),
-    escort: H('Movement', 'A pawn beside its king steps diagonally without capturing, to plug a hole in the king\u2019s cover.',
-      [NO_CAPTURE('one empty square diagonally forward.'), ['warn', 'Beside the king', 'the pawn must touch its king, diagonals included.']],
+        {say: 'help.anchor.say.1'}, {play: true}, {pick: 'e5'},
+        {say: 'help.anchor.say.2'}, {move: 'e5-e3'}, {say: 'help.anchor.say.3'}]}),
+    escort: H('movement', 'help.escort.why',
+      [NO_CAPTURE('help.escort.fine.1.text'), ['warn', 'help.label.besidetheking', 'help.escort.fine.2.text']],
       {crop: 'd1:h5', board: 'Kg2 Pf2 Ph2 ke8', steps: [
-        {say: 'Your king on g2 has a hole on g3.'}, {play: true}, {pick: 'f2'},
-        {say: 'Royal Escort: a pawn beside its king may step diagonally.'}, {move: 'f2-g3'}, {say: 'f2 steps to g3 and closes the hole.'}]}),
-    compass: H('Movement', 'For one move a pawn is a little king: one square any way, moving or capturing.',
-      [['capture', 'Captures', 'yes, one square in any direction.'], ['warn', 'Home rank', 'stepping back onto your own home rank promotes, as with Cold Feet.'], ['check', 'As a law', 'every square around the pawn counts as attacked: kings cannot step beside it.']],
+        {say: 'help.escort.say.1'}, {play: true}, {pick: 'f2'},
+        {say: 'help.escort.say.2'}, {move: 'f2-g3'}, {say: 'help.escort.say.3'}]}),
+    compass: H('movement', 'help.compass.why',
+      [['capture', 'help.label.captures', 'help.compass.fine.1.text'], ['warn', 'help.label.homerank', 'help.compass.fine.2.text'], ['check', 'help.label.asalaw', 'help.compass.fine.3.text']],
       {crop: 'a1:f5', board: 'Kg1 Rb2 Rf2 Pe4 nd3 ke8', steps: [
-        {say: 'The knight on d3 forks your two rooks.'}, {play: true}, {pick: 'e4'},
-        {say: 'Broken Compass: the pawn moves or captures one square any way.'}, {move: 'e4-d3'}, {say: 'It captures backward on d3.'}]}),
-    tunnel: H('Movement', 'A piece on the a- or h-file drops through to the other edge of its rank.',
-      [NO_CAPTURE('the far square on its rank must be empty.'), ['warn', 'Any piece', 'except the king; it ignores everything between.']],
+        {say: 'help.compass.say.1'}, {play: true}, {pick: 'e4'},
+        {say: 'help.compass.say.2'}, {move: 'e4-d3'}, {say: 'help.compass.say.3'}]}),
+    tunnel: H('movement', 'help.tunnel.why',
+      [NO_CAPTURE('help.tunnel.fine.1.text'), ['warn', 'help.label.anypiece', 'help.tunnel.fine.2.text']],
       {crop: 'a2:h7', board: 'Kg1 Ra4 Pc4 pe4 ph7 kg8', steps: [
-        {say: 'Your rook on a4 is cut off by the pawns.'}, {play: true}, {pick: 'a4'},
-        {say: 'Trapdoor: a piece on the edge drops through to the far edge.'}, {move: 'a4-h4'}, {say: 'It appears on h4 and attacks h7.'}]}),
-    ferryman: H('Movement', 'A knight crosses to the mirror file of its rank in a single move.',
-      [NO_CAPTURE('the mirror square must be empty: b becomes g, c becomes f.')],
+        {say: 'help.tunnel.say.1'}, {play: true}, {pick: 'a4'},
+        {say: 'help.tunnel.say.2'}, {move: 'a4-h4'}, {say: 'help.tunnel.say.3'}]}),
+    ferryman: H('movement', 'help.ferryman.why',
+      [NO_CAPTURE('help.ferryman.fine.1.text')],
       {crop: 'a1:h3', board: 'Ke1 Nb1 Pa2 Pc2 Pd2 Pf2 Pg2 Ph2 ke8', steps: [
-        {say: 'Your knight waits on b1.'}, {play: true}, {pick: 'b1'},
-        {say: 'Moon Ferry: it may cross to the mirror file.'}, {move: 'b1-g1'}, {say: 'b1 becomes g1: the knight ferries across.'}]}),
-    mirror: H('Movement', 'A bishop crosses to the mirror file of its rank, and may capture there.',
-      [['capture', 'Captures', 'yes; it ignores every piece between.']],
+        {say: 'help.ferryman.say.1'}, {play: true}, {pick: 'b1'},
+        {say: 'help.ferryman.say.2'}, {move: 'b1-g1'}, {say: 'help.ferryman.say.3'}]}),
+    mirror: H('movement', 'help.mirror.why',
+      [['capture', 'help.label.captures', 'help.mirror.fine.1.text']],
       {crop: 'a2:h6', board: 'Kg1 Bc4 Pd4 pe5 nf4 ke8', steps: [
-        {say: 'A knight sits on f4, across the board.'}, {play: true}, {pick: 'c4'},
-        {say: 'Looking Glass: the bishop may cross to the mirror file.'}, {move: 'c4-f4'}, {say: 'c4 mirrors to f4 and takes the knight.'}]}),
-    orbit: H('Movement', 'The queen gains the knight\u2019s jump, the one move she lacks, so she can fork from anywhere.',
-      [['capture', 'Captures', 'yes, on any square a knight could reach.']],
+        {say: 'help.mirror.say.1'}, {play: true}, {pick: 'c4'},
+        {say: 'help.mirror.say.2'}, {move: 'c4-f4'}, {say: 'help.mirror.say.3'}]}),
+    orbit: H('movement', 'help.orbit.why',
+      [['capture', 'help.label.captures', 'help.orbit.fine.1.text']],
       {crop: 'a1:e5', board: 'Kg1 Qd1 ka5 re5', steps: [
-        {say: 'King and rook seem safe from your queen.'}, {play: true}, {pick: 'd1'},
-        {say: 'Orbital Crown: the queen may jump like a knight.'}, {move: 'd1-c3'}, {say: 'From c3 she checks the king and attacks the rook.'}]}),
-    holiday: H('Movement', 'Your king escapes by a knight\u2019s jump, out of a net no king could otherwise leave.',
-      [['capture', 'Captures', 'yes, but never into check.']],
+        {say: 'help.orbit.say.1'}, {play: true}, {pick: 'd1'},
+        {say: 'help.orbit.say.2'}, {move: 'd1-c3'}, {say: 'help.orbit.say.3'}]}),
+    holiday: H('movement', 'help.holiday.why',
+      [['capture', 'help.label.captures', 'help.holiday.fine.1.text']],
       {crop: 'a1:h4', board: 'Kg1 Pf2 Pg2 Ph2 ra1 ke8', check: true, steps: [
-        {say: 'Back-rank check, and no square to run to.'}, {play: true}, {pick: 'g1'},
-        {say: 'Royal Holiday: the king may jump like a knight.'}, {move: 'g1-f3'}, {say: 'Out of the net to f3.'}]}),
-    tower: H('Movement', 'A rook gains the knight\u2019s jump for one move, reaching squares no rook ever reaches.',
-      [['capture', 'Captures', 'yes, on any square a knight could reach.']],
+        {say: 'help.holiday.say.1'}, {play: true}, {pick: 'g1'},
+        {say: 'help.holiday.say.2'}, {move: 'g1-f3'}, {say: 'help.holiday.say.3'}]}),
+    tower: H('movement', 'help.tower.why',
+      [['capture', 'help.label.captures', 'help.tower.fine.1.text']],
       {crop: 'a1:f6', board: 'Kg1 Ra1 Pa2 nb6 bf3 ke8', steps: [
-        {say: 'Your rook on a1 has nowhere useful to go.'}, {play: true}, {pick: 'a1'},
-        {say: 'The Bell Tower: the rook gains a knight\u2019s jump.'}, {move: 'a1-b3'}, {say: 'From b3 it attacks the knight and the bishop.'}]}),
+        {say: 'help.tower.say.1'}, {play: true}, {pick: 'a1'},
+        {say: 'help.tower.say.2'}, {move: 'a1-b3'}, {say: 'help.tower.say.3'}]}),
     // Status (cards v2 stage 3): the badges on the mini board come from the engine's s.status
-    tin: H('Status', 'Protect the piece your plan needs for two of their turns.',
-      [['warn', 'Not on kings', 'any other piece can carry the shield.'],
-        ['capture', 'Uncapturable', 'nothing can take it, duels and the Blunderbuss included. It still blocks and gives check.']],
+    tin: H('status', 'help.tin.why',
+      [['warn', 'help.label.notonkings', 'help.tin.fine.1.text'],
+        ['capture', 'help.label.uncapturable', 'help.tin.fine.2.text']],
       {crop: 'c1:h8', board: 'Kg1 Nc3 ke8 qd8', steps: [
-        {say: 'A black queen eyes the d-file.'}, {play: true}, {pick: 'c3'}, {say: 'Tin Soldier: the knight steps in front of her, shielded.'},
-        {move: 'c3-d5'}, {pick: 'd8', plain: true}, {say: 'Her capture squares skip the shielded knight.'}, {reply: 'd8-d6'}]}),
-    cloak: H('Status', 'Force your opponent to take the bait, pulling a piece off its post.',
-      [['capture', 'Forced', 'on their next turn, if an ordinary move can capture the cloaked piece, they must capture it.'],
-        ['check', 'Check first', 'escaping check still comes before the bait.']],
+        {say: 'help.tin.say.1'}, {play: true}, {pick: 'c3'}, {say: 'help.tin.say.2'},
+        {move: 'c3-d5'}, {pick: 'd8', plain: true}, {say: 'help.tin.say.3'}, {reply: 'd8-d6'}]}),
+    cloak: H('status', 'help.cloak.why',
+      [['capture', 'help.label.forced', 'help.cloak.fine.1.text'],
+        ['check', 'help.label.checkfirst', 'help.cloak.fine.2.text']],
       {crop: 'c1:h8', board: 'Kg1 Re1 Bf5 kg8 re8 pf7 pg7 ph7', steps: [
-        {say: 'Your bishop is safe on f5, but the rook on e8 guards the back rank.'}, {play: true}, {pick: 'f5'},
-        {say: 'Red Cloak: the bishop dares the rook to take it.'}, {move: 'f5-c8'}, {pick: 'e8', plain: true},
-        {say: 'Black must take it: that is the only legal move.'}, {reply: 'e8-c8'}, {say: 'The rook has left the e-file.'}]}),
-    duckling: H('Status', 'A lowly pawn grows into a stronger piece after two captures.',
-      [['random', 'Grows', 'after its second capture, into a random knight, bishop, rook or queen.'],
-        ['capture', 'Counting', 'the capture made with the card counts as the first.'], ['warn', 'Promotion', 'an ordinary promotion first ends the status.']],
+        {say: 'help.cloak.say.1'}, {play: true}, {pick: 'f5'},
+        {say: 'help.cloak.say.2'}, {move: 'f5-c8'}, {pick: 'e8', plain: true},
+        {say: 'help.cloak.say.3'}, {reply: 'e8-c8'}, {say: 'help.cloak.say.4'}]}),
+    duckling: H('status', 'help.duckling.why',
+      [['random', 'help.label.grows', 'help.duckling.fine.1.text'],
+        ['capture', 'help.label.counting', 'help.duckling.fine.2.text'], ['warn', 'help.label.promotion', 'help.duckling.fine.3.text']],
       {crop: 'c3:g8', board: 'Kg3 Pe4 kg8 nd5 be6', steps: [
-        {say: 'A pawn that captures twice will grow.'}, {play: true}, {pick: 'e4'}, {move: 'e4-d5'},
-        {say: 'The first capture: the card\u2019s own move counts.'}, {reply: 'g8-f8'}, {say: 'The second capture needs no card.'},
-        {reply: 'd5-e6'}, {say: 'The duckling grows into a random piece.'}]}),
-    blunder: H('Status', 'For 5 turns your king shoots two squares along a line, so attackers must keep their distance.',
-      [['capture', 'The shot', 'the king shoots a piece two squares away in a straight line, over an empty square, and stays where it is.'],
-        ['warn', 'Limits', 'never into check, and never castling with the card.'], ['check', 'Reach', 'the shot counts as attack: it guards squares and can give check.']],
+        {say: 'help.duckling.say.1'}, {play: true}, {pick: 'e4'}, {move: 'e4-d5'},
+        {say: 'help.duckling.say.2'}, {reply: 'g8-f8'}, {say: 'help.duckling.say.3'},
+        {reply: 'd5-e6'}, {say: 'help.duckling.say.4'}]}),
+    blunder: H('status', 'help.blunder.why',
+      [['capture', 'help.label.theshot', 'help.blunder.fine.1.text'],
+        ['warn', 'help.label.limits', 'help.blunder.fine.2.text'], ['check', 'help.label.reach', 'help.blunder.fine.3.text']],
       {crop: 'c1:g6', board: 'Ke1 ne4 kg5', steps: [
-        {say: 'Play it with a king step: it now holds a Blunderbuss.'}, {play: true}, {pick: 'e1'}, {move: 'e1-e2'},
-        {reply: 'g5-g6'}, {pick: 'e2', plain: true}, {say: 'For 5 turns it shoots two squares in a line and stays put.'}, {reply: 'e2-e4'}]}),
-    snare: H('Status', 'A hidden trap your opponent cannot see.',
-      [['place', 'After your move', 'make a normal move, then hide the snare on an empty square in your half.'],
-        ['capture', 'Springs', 'an enemy piece that is not a king dies on it. A king clears it. Your own pieces are safe.'],
-        ['warn', 'Held', 'it does not spring if that would expose their own king.'],
-        ['hidden', 'Hidden', 'online only you see it; in Pass & Play it shows only while your hand is up.']],
+        {say: 'help.blunder.say.1'}, {play: true}, {pick: 'e1'}, {move: 'e1-e2'},
+        {reply: 'g5-g6'}, {pick: 'e2', plain: true}, {say: 'help.blunder.say.2'}, {reply: 'e2-e4'}]}),
+    snare: H('status', 'help.snare.why',
+      [['place', 'help.label.afteryourmove', 'help.snare.fine.1.text'],
+        ['capture', 'help.label.springs', 'help.snare.fine.2.text'],
+        ['warn', 'help.label.held', 'help.snare.fine.3.text'],
+        ['hidden', 'help.label.hidden', 'help.snare.fine.4.text']],
       {crop: 'a1:g5', board: 'Kg1 Nc3 ke8 nb4', steps: [
-        {say: 'Make any normal move, then hide a snare.'}, {play: true}, {pick: 'c3'}, {move: 'c3-e2', place: 'd3'},
-        {say: 'Only you see the snare on d3.'}, {reply: 'b4-d3'}, {say: 'Their knight steps on it and is gone.'}]}),
-    potion: H('Status', 'Your queen wins pieces by standing beside them. If she gives check, she falls for the king and takes them all to the other side.',
-      [['capture', 'One a move', 'one enemy that is not a king or queen, your pick, when she ends beside it. A checking move has no pick.'],
-        ['time', 'Five turns', 'the charm lasts five of your turns. The pieces she won stay yours.'],
-        ['check', 'Check', 'she and her followers change sides. A move that would expose your king after the switch is illegal.']],
+        {say: 'help.snare.say.1'}, {play: true}, {pick: 'c3'}, {move: 'c3-e2', place: 'd3'},
+        {say: 'help.snare.say.2'}, {reply: 'b4-d3'}, {say: 'help.snare.say.3'}]}),
+    potion: H('status', 'help.potion.why',
+      [['capture', 'help.label.oneamove', 'help.potion.fine.1.text'],
+        ['time', 'help.label.fiveturns', 'help.potion.fine.2.text'],
+        ['check', 'help.label.check', 'help.potion.fine.3.text']],
       {crop: 'c1:g8', board: 'Kg1 Qc3 ke8 nd5', steps: [
-        {say: 'The black knight on d5 attacks your queen.'}, {play: true}, {pick: 'c3'}, {move: 'c3-c4', place: 'd5'},
-        {say: 'Love Potion: the knight falls for her and joins you.'}, {reply: 'e8-f8'}, {say: 'But if she checks the king\u2026'},
-        {reply: 'c4-c8'}, {say: '\u2026she and her follower change sides.'}]}),
-    plague: H('Status', 'Infect one of your own pieces and march it into their army. A careless step infects yours instead.',
-      [['warn', 'Carriers', 'only your own pawn, knight or rook, and it is the piece that moves. Kings, bishops and queens are immune.'],
-        ['random', 'Spreads', 'to neighbours of either side, every ply. A neighbour carries it on.'], ['time', 'Fatal', 'the sick die 3 turns after catching it, in the middle of the move.'],
-        ['warn', 'Legality', 'a move whose plague deaths would expose your king is illegal.']],
+        {say: 'help.potion.say.1'}, {play: true}, {pick: 'c3'}, {move: 'c3-c4', place: 'd5'},
+        {say: 'help.potion.say.2'}, {reply: 'e8-f8'}, {say: 'help.potion.say.3'},
+        {reply: 'c4-c8'}, {say: 'help.potion.say.4'}]}),
+    plague: H('status', 'help.plague.why',
+      [['warn', 'help.label.carriers', 'help.plague.fine.1.text'],
+        ['random', 'help.label.spreads', 'help.plague.fine.2.text'], ['time', 'help.label.fatal', 'help.plague.fine.3.text'],
+        ['warn', 'help.label.legality', 'help.plague.fine.4.text']],
       {crop: 'e3:h8', board: 'Kh3 Ne3 kh7 pe6 pg6', steps: [
-        {say: 'Your knight can carry the plague into their pawns.'}, {play: true}, {pick: 'e3'}, {move: 'e3-f5'},
-        {say: 'It lands beside two pawns, and they catch it.'}, {reply: 'h7-h8'}, {reply: 'h3-h4'}, {reply: 'h8-h7'}, {reply: 'h4-h3'},
-        {say: 'The badges count down\u2026'}, {reply: 'h7-h8'}, {reply: 'h3-h4'}, {say: '\u2026and all three carriers fall.'}]}),
+        {say: 'help.plague.say.1'}, {play: true}, {pick: 'e3'}, {move: 'e3-f5'},
+        {say: 'help.plague.say.2'}, {reply: 'h7-h8'}, {reply: 'h3-h4'}, {reply: 'h8-h7'}, {reply: 'h4-h3'},
+        {say: 'help.plague.say.3'}, {reply: 'h7-h8'}, {reply: 'h3-h4'}, {say: 'help.plague.say.4'}]}),
     // Board
-    drummer: H('Board', 'A free pawn on your second rank, to plug a hole or to block a check.',
-      [['place', 'You pick', 'an empty square on your second rank, after the move.'], ['check', 'In check', 'only squares that block the check are offered.'],
-        ['warn', 'The pawn', 'belongs to the army that moved, and may give check.']],
+    drummer: H('board', 'help.drummer.why',
+      [['place', 'help.label.youpick', 'help.drummer.fine.1.text'], ['check', 'help.label.incheck', 'help.drummer.fine.2.text'],
+        ['warn', 'help.label.thepawn', 'help.drummer.fine.3.text']],
       {crop: 'a1:h5', board: 'Kg1 Pa2 Pg2 Ph2 bc5 ke8', check: true, steps: [
-        {say: 'Check from the bishop on c5.'}, {play: true},
-        {say: 'Drummer Boy: make a move, then place a pawn on your second rank.'}, {move: 'a2-a3', place: 'f2'},
-        {say: 'The new pawn on f2 blocks the check.'}]}),
-    phoenix: H('Board', 'A knight that captures leaves a pawn of its army behind on the square it started from.',
-      [['capture', 'Only on a win', 'the knight must win its capture; a won duel counts.'], ['warn', 'Not the back ranks', 'no pawn when the knight started on rank 1 or 8.']],
+        {say: 'help.drummer.say.1'}, {play: true},
+        {say: 'help.drummer.say.2'}, {move: 'a2-a3', place: 'f2'},
+        {say: 'help.drummer.say.3'}]}),
+    phoenix: H('board', 'help.phoenix.why',
+      [['capture', 'help.label.onlyonawin', 'help.phoenix.fine.1.text'], ['warn', 'help.label.notthebackranks', 'help.phoenix.fine.2.text']],
       {crop: 'b2:f6', board: 'Kg1 Nd3 pe5 ke8', steps: [
-        {say: 'Your knight on d3 eyes the pawn on e5.'}, {play: true}, {pick: 'd3'},
-        {say: 'Ashen Foal: a knight that captures leaves a pawn behind.'}, {move: 'd3-e5'}, {say: 'It takes e5, and a pawn rises on d3.'}]}),
-    changeling: H('Board', 'One of your pieces and one of theirs trade places at random: a good piece can turn up in their camp, or a bad one in yours.',
-      [['capture', 'Kings', 'never swap; a pawn never lands on an end rank.'], ['check', 'Safe', 'only swaps that keep your king safe; a swap can give check or mate.'],
-        ['random', 'Random', 'the pair is picked at random from the swaps that are left.']],
+        {say: 'help.phoenix.say.1'}, {play: true}, {pick: 'd3'},
+        {say: 'help.phoenix.say.2'}, {move: 'd3-e5'}, {say: 'help.phoenix.say.3'}]}),
+    changeling: H('board', 'help.changeling.why',
+      [['capture', 'help.label.kings', 'help.changeling.fine.1.text'], ['check', 'help.label.safe', 'help.changeling.fine.2.text'],
+        ['random', 'help.label.random', 'help.changeling.fine.3.text']],
       {crop: 'c1:g6', board: 'Kg1 Nc3 rf6 ke8', steps: [
-        {say: 'Your knight on c3 and their rook on f6.'}, {play: true}, {pick: 'c3'},
-        {say: 'Changeling: make a normal move\u2026'}, {move: 'c3-e4'}, {say: '\u2026then one piece of yours and one of theirs swap.'}]}),
-    dragon: H('Board', 'Fuse your knights into a Dragon that burns pawns from afar, but their pawns learn to run backwards.',
-      [['warn', 'The cost', 'needs exactly two knights and a bishop. The other knight and a bishop (your pick, if you have two) leave.'],
-        ['capture', 'Burns', 'a Dragon aimed at an enemy pawn a knight\u2019s jump away always burns it and stays put. It never moves onto a pawn.'],
-        ['capture', 'Hard to kill', 'only a knight or another Dragon can capture it, until two fireballs have hit it.'],
-        ['warn', 'Fireballs', 'their rooks can throw one at it along a rank or file, through any pieces. The rook stays; two marks and anything can capture it.'],
-        ['warn', 'The curse', 'while it lives, their pawns have Cold Feet, home-rank promotion included.']],
+        {say: 'help.changeling.say.1'}, {play: true}, {pick: 'c3'},
+        {say: 'help.changeling.say.2'}, {move: 'c3-e4'}, {say: 'help.changeling.say.3'}]}),
+    dragon: H('board', 'help.dragon.why',
+      [['warn', 'help.label.thecost', 'help.dragon.fine.1.text'],
+        ['capture', 'help.label.burns', 'help.dragon.fine.2.text'],
+        ['capture', 'help.label.hardtokill', 'help.dragon.fine.3.text'],
+        ['warn', 'help.label.fireballs', 'help.dragon.fine.4.text'],
+        ['warn', 'help.label.thecurse', 'help.dragon.fine.5.text']],
       {crop: 'c1:h6', board: 'Kg1 Nf3 Ne2 Bc1 pe6 pf4 rh4 bf6 ke8', steps: [
-        {say: 'Two knights and a bishop can become a Dragon.'}, {play: true}, {pick: 'f3'},
-        {say: 'Here Be Dragons: a knight move, and the knight becomes a Dragon.'}, {move: 'f3-d4'},
-        {say: 'The other knight and the bishop are gone.'},
-        {say: 'Their rook throws a fireball through the pawn: one scorch mark.'}, {reply: 'h4-d4'},
-        {say: 'Now the Dragon burns a pawn a knight\u2019s jump away, and stays.'}, {pick: 'd4', plain: true}, {reply: 'd4-e6'},
-        {say: 'A second fireball: with two marks, any piece can take it.'}, {reply: 'h4-d4'},
-        {reply: 'g1-g2'}, {say: 'The bishop takes the scorched Dragon.'}, {reply: 'f6-d4'}]}),
+        {say: 'help.dragon.say.1'}, {play: true}, {pick: 'f3'},
+        {say: 'help.dragon.say.2'}, {move: 'f3-d4'},
+        {say: 'help.dragon.say.3'},
+        {say: 'help.dragon.say.4'}, {reply: 'h4-d4'},
+        {say: 'help.dragon.say.5'}, {pick: 'd4', plain: true}, {reply: 'd4-e6'},
+        {say: 'help.dragon.say.6'}, {reply: 'h4-d4'},
+        {reply: 'g1-g2'}, {say: 'help.dragon.say.7'}, {reply: 'f6-d4'}]}),
     // Hand
-    post: H('Hand', 'A normal move plus a card. Nothing to set up and nothing to lose: pure value, best when your hand runs low.',
-      [['capture', 'The move', 'any normal move, captures included.'], ['warn', 'Empty deck', 'you draw nothing.'],
-        ['hidden', 'Online', 'your opponent sees that you drew, not which card.']],
+    post: H('hand', 'help.post.why',
+      [['capture', 'help.label.themove', 'help.post.fine.1.text'], ['warn', 'help.label.emptydeck', 'help.post.fine.2.text'],
+        ['hidden', 'help.label.online', 'help.post.fine.3.text']],
       {crop: 'c1:g4', board: 'Ke1 Pd2 Pe2 Pf2 Ng1 ke8', hand: {mine: ['tiptoe', 'leap'], deck: ['mask']}, steps: [
-        {play: true}, {pick: 'e2'}, {say: 'Second Post: make any normal move\u2026'}, {move: 'e2-e4'}, {say: '\u2026then draw a card.'}]}),
-    found: H('Hand', 'Get back a card you already used: it goes into your deck to be drawn again.',
-      [['random', 'Random', 'one of your used cards (not this one) is shuffled into your deck.'], ['warn', 'Needs', 'at least one other used card, or it can\u2019t be played.']],
+        {play: true}, {pick: 'e2'}, {say: 'help.post.say.1'}, {move: 'e2-e4'}, {say: 'help.post.say.2'}]}),
+    found: H('hand', 'help.found.why',
+      [['random', 'help.label.random', 'help.found.fine.1.text'], ['warn', 'help.label.needs', 'help.found.fine.2.text']],
       {crop: 'c1:g4', board: 'Ke1 Pd2 Pe2 Pf2 ke8', hand: {deck: ['leap', 'echo'], used: ['tower']}, steps: [
-        {play: true}, {pick: 'd2'}, {say: 'Lost and Found: make any normal move\u2026'}, {move: 'd2-d4'},
-        {say: '\u2026then a used card goes back into your deck.'}]}),
-    pickpocket: H('Hand', 'Your opponent loses a random card from their hand, whatever they were saving.',
-      [['random', 'Random', 'your opponent discards a random card.'], ['hidden', 'Face up', 'it goes to their used pile, for both players to see.'],
-        ['warn', 'Empty hand', 'nothing happens.']],
+        {play: true}, {pick: 'd2'}, {say: 'help.found.say.1'}, {move: 'd2-d4'},
+        {say: 'help.found.say.2'}]}),
+    pickpocket: H('hand', 'help.pickpocket.why',
+      [['random', 'help.label.random', 'help.pickpocket.fine.1.text'], ['hidden', 'help.label.faceup', 'help.pickpocket.fine.2.text'],
+        ['warn', 'help.label.emptyhand', 'help.pickpocket.fine.3.text']],
       {crop: 'c1:g4', board: 'Ke1 Ng1 Pe2 ke8', hand: {theirs: ['tower', 'echo', 'leap']}, steps: [
-        {play: true}, {pick: 'g1'}, {say: 'Pickpocket: make any normal move\u2026'}, {move: 'g1-f3'},
-        {say: '\u2026and your opponent discards a random card, face up.'}]}),
+        {play: true}, {pick: 'g1'}, {say: 'help.pickpocket.say.1'}, {move: 'g1-f3'},
+        {say: 'help.pickpocket.say.2'}]}),
     // Tempo
-    watch: H('Tempo', 'Buy time while still making a move: useful when the clock is short.',
-      [['time', 'Standard', '+5 s on your next turn only.'], ['time', 'Classic', '+5 s on your clock at once.']],
+    watch: H('tempo', 'help.watch.why',
+      [['time', 'help.label.standard', 'help.watch.fine.1.text'], ['time', 'help.label.classic', 'help.watch.fine.2.text']],
       {crop: 'c1:g4', board: 'Ke1 Pd2 Pe2 Ng1 ke8', steps: [
-        {play: true}, {pick: 'e2'}, {say: 'Pocket Watch: make any normal move\u2026'}, {move: 'e2-e4'},
-        {clock: true}, {say: '\u2026and bank five seconds for your next turn.'}]}),
-    borrow: H('Tempo', 'For two plies each player moves the other\u2019s army, so your opponent must spend a move on yours.',
-      [['warn', 'Waits', 'while a loan runs, and if you also made the previous move.'], ['check', 'Check', 'each army must still keep its own king safe.']],
+        {play: true}, {pick: 'e2'}, {say: 'help.watch.say.1'}, {move: 'e2-e4'},
+        {clock: true}, {say: 'help.watch.say.2'}]}),
+    borrow: H('tempo', 'help.borrow.why',
+      [['warn', 'help.label.waits', 'help.borrow.fine.1.text'], ['check', 'help.label.check', 'help.borrow.fine.2.text']],
       {crop: 'a3:h7', board: 'Kg1 Pe4 Nc3 pd7 pa7 ke8', steps: [
-        {play: true}, {say: 'Borrowed Banners: move, then each side moves the other\u2019s army.'}, {move: 'e4-e5'},
-        {say: 'White now moves a black pawn\u2026'}, {reply: 'a7-a6'}, {say: '\u2026and Black moves a white knight.'}, {reply: 'c3-a4'},
-        {say: 'Then each player has their own army back.'}]}),
-    swap: H('Tempo', 'From now on you play the other army: swap sides when theirs is doing better.',
-      [['warn', 'Ends a loan', 'any running Borrowed Banners loan stops.'], ['warn', 'Waits', 'if you also made the previous move.'],
-        ['check', 'Checkmate', 'still wins, for whoever delivers it.']],
+        {play: true}, {say: 'help.borrow.say.1'}, {move: 'e4-e5'},
+        {say: 'help.borrow.say.2'}, {reply: 'a7-a6'}, {say: 'help.borrow.say.3'}, {reply: 'c3-a4'},
+        {say: 'help.borrow.say.4'}]}),
+    swap: H('tempo', 'help.swap.why',
+      [['warn', 'help.label.endsaloan', 'help.swap.fine.1.text'], ['warn', 'help.label.waits', 'help.swap.fine.2.text'],
+        ['check', 'help.label.checkmate', 'help.swap.fine.3.text']],
       {crop: 'a1:h8', board: 'Kg1 Pe2 Pd2 Qd1 ke8 pd7 pe7 qd8 ra8 rh8', steps: [
-        {play: true}, {say: 'Treaty of Two Crowns: make a move\u2026'}, {move: 'e2-e4'},
-        {say: '\u2026then the armies change hands until another Treaty.'}, {pov: 'Black'}, {say: 'You play Black\u2019s army now.'}, {reply: 'd7-d5'}]}),
+        {play: true}, {say: 'help.swap.say.1'}, {move: 'e2-e4'},
+        {say: 'help.swap.say.2'}, {pov: 'Black'}, {say: 'help.swap.say.3'}, {reply: 'd7-d5'}]}),
     // Worlds
-    duel: H('Worlds', 'Captures are no longer certain: the two pieces fight it out.',
-      [['capture', 'Kings', 'never fight.'], ['check', 'Safe', 'no fight if losing it would expose your king.'],
-        ['warn', 'How it fights', 'in Pass & Play a live fight; online, up to five rounds of secret picks, health decides.']],
+    duel: H('worlds', 'help.duel.why',
+      [['capture', 'help.label.kings', 'help.duel.fine.1.text'], ['check', 'help.label.safe', 'help.duel.fine.2.text'],
+        ['warn', 'help.label.howitfights', 'help.duel.fine.3.text']],
       {crop: 'b2:f7', board: 'Kg1 Nd4 be6 ke8', mode: 'duel', steps: [
-        {say: 'Trial by Combat is in force.'}, {pick: 'd4'}, {say: 'Your knight goes to take the bishop\u2026'},
-        {reply: 'd4-e6', duel: true, banner: 'Trial by Combat'}, {say: '\u2026and wins the fight. Had it lost, the knight would be gone.'}]}),
-    race: H('Worlds', 'A new way to win: walk your king to the far back rank.',
-      [['check', 'Checkmate', 'still wins.'], ['warn', 'Legally', 'the king must arrive by a legal move, not into check.']],
+        {say: 'help.duel.say.1'}, {pick: 'd4'}, {say: 'help.duel.say.2'},
+        {reply: 'd4-e6', duel: true, banner: 'help.duel.banner'}, {say: 'help.duel.say.3'}]}),
+    race: H('worlds', 'help.race.why',
+      [['check', 'help.label.checkmate', 'help.race.fine.1.text'], ['warn', 'help.label.legally', 'help.race.fine.2.text']],
       {crop: 'a4:e8', board: 'Kd7 pa5 kh6', mode: 'race', steps: [
-        {say: 'Crown Run is in force: reach the far rank with your king.'}, {pick: 'd7'},
-        {reply: 'd7-d8'}, {say: 'The king arrives on rank 8\u2026'}, {result: true}]}),
-    hill: H('Worlds', 'A new way to win: hold the centre with your king.',
-      [['warn', 'The throne', 'd4, e4, d5 or e5, at the start of your turn, not in check.'], ['check', 'Checkmate', 'still wins.']],
+        {say: 'help.race.say.1'}, {pick: 'd7'},
+        {reply: 'd7-d8'}, {say: 'help.race.say.2'}, {result: true}]}),
+    hill: H('worlds', 'help.hill.why',
+      [['warn', 'help.label.thethrone', 'help.hill.fine.1.text'], ['check', 'help.label.checkmate', 'help.hill.fine.2.text']],
       {crop: 'b2:h8', board: 'Kf3 kh8', mode: 'hill', steps: [
-        {say: 'Claim the Throne is in force.'}, {say: 'Your king steps onto e4, a centre square.'}, {reply: 'f3-e4'},
-        {say: 'Black can\u2019t drive it off in one move\u2026'}, {reply: 'h8-h7'}, {result: true}]}),
-    chaos: H('Worlds', 'Every move card played becomes a law for both sides, for as long as Pandemonium is in force.',
-      [['law', 'Laws', 'each move card played by either side becomes a law for both.'], ['warn', 'Never laws', 'effect cards, control cards and worlds.'],
-        ['law', 'Where', 'laws in force are listed beside the board.']],
+        {say: 'help.hill.say.1'}, {say: 'help.hill.say.2'}, {reply: 'f3-e4'},
+        {say: 'help.hill.say.3'}, {reply: 'h8-h7'}, {result: true}]}),
+    chaos: H('worlds', 'help.chaos.why',
+      [['law', 'help.label.laws', 'help.chaos.fine.1.text'], ['warn', 'help.label.neverlaws', 'help.chaos.fine.2.text'],
+        ['law', 'help.label.where', 'help.chaos.fine.3.text']],
       {crop: 'a1:h8', board: 'Kg1 Bc1 Pb2 Pc2 Pd2 ke8 bc8 pb7 pc7 pd7', mode: 'chaos', steps: [
-        {say: 'Pandemonium is in force.'}, {say: 'White plays Masquerade: the bishop jumps like a knight.'}, {move: 'c1-d3', card: 'mask'},
-        {say: 'Masquerade is now a law: Black\u2019s bishop jumps too.'}, {reply: 'c8-d6'}]})
+        {say: 'help.chaos.say.1'}, {say: 'help.chaos.say.2'}, {move: 'c1-d3', card: 'mask'},
+        {say: 'help.chaos.say.3'}, {reply: 'c8-d6'}]})
   };
 
   // Rows every card shares, computed from game.js so they can never disagree with the rules.
   function fineRows(id) {
-    const d = data[id], rows = d.fine.slice(), slot = typeof SLOT !== 'undefined' ? SLOT[id] : null;
-    if (d.kind === 'Worlds') return WORLD_ROWS.concat(rows, [['law', 'Pandemonium', 'never a law.']]);
-    if (id !== 'drummer') rows.push(['check', 'Works in check', 'only with a move that gets you out of it.']);
-    if (LAWFUL.has(id)) rows.push(['law', 'Pandemonium', `becomes a law: every ${slot === '*' ? 'piece but the king' : PIECE[slot]}, on both sides, gains it.`]);
-    else rows.push(['law', 'Pandemonium', 'never a law (it is not a move rule).']);
-    if (slot) rows.push(['slot', 'Unhinged', slot === '*' ? 'holds the any-piece slot.' : `holds the ${PIECE[slot]} slot.`]);
+    const d = data[id], slot = typeof SLOT !== 'undefined' ? SLOT[id] : null;
+    const row = (ic, label, text) => [ic, CM.t(label), CM.t(text)];
+    const rows = d.fine.map(r => row(r[0], r[1], r[2]));
+    if (d.kind === KIND.worlds) return WORLD_ROWS.map(r => row(r[0], r[1], r[2])).concat(rows, [row('law', 'help.label.pandemonium', 'help.fine.neverlaw')]);
+    if (id !== 'drummer') rows.push(row('check', 'help.label.worksincheck', 'help.fine.worksincheck'));
+    if (LAWFUL.has(id)) rows.push([ 'law', CM.t('help.label.pandemonium'), slot === '*' ? CM.t('help.fine.law.any') : CM.t('help.fine.law.piece', {slotPiece: slot})]);
+    else rows.push(row('law', 'help.label.pandemonium', 'help.fine.neverlaw.rule'));
+    if (slot) rows.push(['slot', CM.t('help.label.unhinged'), slot === '*' ? CM.t('help.fine.slot.any') : CM.t('help.fine.slot.piece', {slotPiece: slot})]);
     return rows;
   }
 
@@ -330,16 +333,25 @@
   const inCrop = (c, i) => i % 8 >= c.x0 && i % 8 <= c.x1 && (i >> 3) >= c.y0 && (i >> 3) <= c.y1;
   // A seeded random for applyEffects, so a demo always shows the same draw.
   const seeded = seed => () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  // The engine's ending() text (English data) shown in the reader's language: 'White wins \u00b7 Claim the Throne'.
+  function resultText(text) {
+    const p = CM.i18n.parseResult(text);
+    if (!p.winner && !p.draw) return text;
+    const head = p.winner ? CM.t('result.wins', {winnerSeat: p.winner}) : CM.t('result.draw');
+    const how = !p.how ? '' : typeof cards !== 'undefined' && cards[p.how] ? CM.cardName(p.how)
+      : ['checkmate', 'time', 'resignation', 'abandoned', 'stalemate'].includes(p.how) ? CM.t('help.result.how.' + p.how) : p.how; // an unknown ending stays the engine's own English
+    return how ? CM.t('help.result', {head, how}) : head;
+  }
   function simulate(id) {
     const demo = data[id] && data[id].demo, errors = [], events = [], captions = [];
     if (!demo) return {events, errors: ['no demo'], captions, start: null, final: null};
-    const err = m => errors.push(`${id}: ${m}`);
+    const err = m => errors.push(`${id}: ${m}`); // i18n-ok: audit message
     const crop = cropOf(demo);
     const s = {b: Array(64).fill(''), turn: demo.turn || 'White', rights: '', ep: -1, mode: demo.mode || null, woken: []};
     if (demo.mode === 'chaos') s.laws = [];
     for (const tok of demo.board.split(/\s+/)) {
       const i = sqOf(tok.slice(1));
-      if (!/^[pnbrqkdPNBRQKD]$/.test(tok[0]) || i < 0) err(`bad board token ${tok}`); else s.b[i] = tok[0];
+      if (!/^[pnbrqkdPNBRQKD]$/.test(tok[0]) || i < 0) err(`bad board token ${tok}`); else s.b[i] = tok[0]; // i18n-ok: audit message
     }
     if (!s.b.includes('K') || !s.b.includes('k')) err('both kings must be on the board');
     const king = c => s.b.indexOf(c === 'White' ? 'K' : 'k');
@@ -351,27 +363,27 @@
     const random = seeded(id.length * 7919 + 17);
     let state = s, pov = 'White';
     for (const st of demo.steps) {
-      if (st.say != null) { captions.push(st.say); events.push({t: 'say', text: st.say}); if (st.say.length > 90) err(`caption over 90 characters: ${st.say}`); }
+      if (st.say != null) { const say = CM.t(st.say); captions.push(say); events.push({t: 'say', text: say}); if (say.length > 90) err(`caption over 90 characters: ${say}`); } // i18n-ok: audit message
       else if (st.play) events.push({t: 'play', card: id});
       else if (st.pick) {
         const i = sqOf(st.pick);
-        if (i < 0 || !state.b[i]) { err(`pick ${st.pick} has no piece`); continue; }
-        events.push({t: 'pick', sq: st.pick, targets: legal(state, i, st.plain ? undefined : st.card || (data[id].kind === 'Worlds' ? undefined : id)).map(nameOf)});
+        if (i < 0 || !state.b[i]) { err(`pick ${st.pick} has no piece`); continue; } // i18n-ok: audit message
+        events.push({t: 'pick', sq: st.pick, targets: legal(state, i, st.plain ? undefined : st.card || (data[id].kind === KIND.worlds ? undefined : id)).map(nameOf)});
       } else if (st.move || st.reply) {
         const [a, b] = (st.move || st.reply).split('-'), i = sqOf(a), j = sqOf(b);
         const card = st.reply ? undefined : st.card || id;
-        if (i < 0 || j < 0) { err(`bad move ${st.move || st.reply}`); continue; }
-        if (!inCrop(crop, i) || !inCrop(crop, j)) err(`move ${a}-${b} leaves the crop`);
-        if (!legal(state, i, card).includes(j)) { err(`${a}-${b} is not legal${card ? ' with ' + card : ''}`); continue; }
-        if (st.duel && !duelOpens(state, i, j, card)) err(`${a}-${b} opens no duel`);
+        if (i < 0 || j < 0) { err(`bad move ${st.move || st.reply}`); continue; } // i18n-ok: audit message
+        if (!inCrop(crop, i) || !inCrop(crop, j)) err(`move ${a}-${b} leaves the crop`); // i18n-ok: audit message
+        if (!legal(state, i, card).includes(j)) { err(`${a}-${b} is not legal${card ? ' with ' + card : ''}`); continue; } // i18n-ok: audit message
+        if (st.duel && !duelOpens(state, i, j, card)) err(`${a}-${b} opens no duel`); // i18n-ok: audit message
         // A pick after the move (Drummer Boy square, Snare square, Love Potion conversion): st.place must be one of picks().
         let place = null, placementsList = [];
         const offered = picks(state, i, j, undefined, card).map(nameOf);
         if (offered.length) {
           placementsList = offered;
           place = sqOf(st.place || '');
-          if (!offered.includes(st.place)) err(`pick ${st.place} is not offered (${offered.join(',')})`);
-        } else if (st.place) err(`pick ${st.place} but the move offers none`);
+          if (!offered.includes(st.place)) err(`pick ${st.place} is not offered (${offered.join(',')})`); // i18n-ok: audit message
+        } else if (st.place) err(`pick ${st.place} but the move offers none`); // i18n-ok: audit message
         const swap = !!state.b[j] && side(state.b[j]) === side(state.b[i]);
         const n = resolveMove(state, i, j, undefined, card, undefined, place >= 0 ? place : undefined);
         let results = [];
@@ -389,18 +401,18 @@
           results = results.concat(applyEffects({s: n, hands: {}, decks: {}, used: {}}, 'White', tradeFx, random));
           for (const r of results) if (r.kind === 'trade' && (r.a == null || !inCrop(crop, r.a) || !inCrop(crop, r.b))) err('the trade leaves the crop or finds no pair');
         }
-        events.push({t: 'move', from: a, to: b, card: card || null, swap, banner: st.banner || null, place: place >= 0 ? nameOf(place) : null,
+        events.push({t: 'move', from: a, to: b, card: card || null, swap, banner: st.banner ? CM.t(st.banner) : null, place: place >= 0 ? nameOf(place) : null,
           placements: placementsList, before: state.b.slice(), mid, after: n.b.slice(), effects: results,
           stay: !swap && i !== j && n.b[i] === state.b[i], status: (n.status || []).map(x => ({...x}))});
         state = n;
-      } else if (st.banner) events.push({t: 'banner', text: st.banner});
+      } else if (st.banner) events.push({t: 'banner', text: CM.t(st.banner)});
       else if (st.clock) events.push({t: 'clock'});
       else if (st.pov) { pov = st.pov; events.push({t: 'pov', side: st.pov}); }
       else if (st.result) {
         const text = ending(state, []);
         if (!text) err('result step but the game goes on');
-        events.push({t: 'result', text});
-      } else err(`unknown step ${JSON.stringify(st)}`);
+        events.push({t: 'result', text: resultText(text)});
+      } else err(`unknown step ${JSON.stringify(st)}`); // i18n-ok: audit message
     }
     if (!captions.length) err('no captions');
     return {events, errors, captions, start, final: state.b.slice(), pov, crop};
@@ -445,7 +457,7 @@
   const esc = s => CM.esc(s);
   function mount(host, id, opts = {}) {
     const sim = simulate(id);
-    if (sim.errors.length && root.console) console.error('Card help demo', sim.errors);
+    if (sim.errors.length && root.console) console.error('Card help demo', sim.errors); // i18n-ok: developer log
     const {x0, x1, y0, y1} = sim.crop, cols = x1 - x0 + 1, rows = y1 - y0 + 1;
     const demo = data[id].demo;
 
@@ -495,7 +507,7 @@
       // Status badges: rings and snares under the pieces, count chips above them.
       function badges(list) {
         shown = list;
-        const h = badgeHtml(list, i => inside(nameOf(i)) ? `left:${col(i) * 100 / cols}%;top:${row(i) * 100 / rows}%` : '');
+        const h = badgeHtml(list, i => inside(nameOf(i)) ? `left:${col(i) * 100 / cols}%;top:${row(i) * 100 / rows}%` : ''); // i18n-ok: CSS
         stb.innerHTML = h.rings; stt.innerHTML = h.chips;
       }
       squares();
@@ -506,7 +518,7 @@
         select(s) { const n = sq.querySelector(`[data-sq="${s}"]`); if (n) n.classList.add('is-sel'); },
         last(...list) { for (const s of list) { const n = sq.querySelector(`[data-sq="${s}"]`); if (n) n.classList.add('is-last'); } },
         marks(list) { for (const s of list) { if (!inside(s)) continue; const mk = document.createElement('span'); mk.className = 'mb__mark' + (pos.get(s) ? ' is-hit' : ''); mk.style.transform = tr(s); marks.append(mk); } },
-        path(a, b) { const A = sqOf(a), B = sqOf(b); path.innerHTML = `<line x1="${col(A) + .5}" y1="${row(A) + .5}" x2="${col(B) + .5}" y2="${row(B) + .5}"/>`; },
+        path(a, b) { const A = sqOf(a), B = sqOf(b); path.innerHTML = /* i18n-ok: SVG */ `<line x1="${col(A) + .5}" y1="${row(A) + .5}" x2="${col(B) + .5}" y2="${row(B) + .5}"/>`; },
         async play(card) {
           if (instant) return;
           fly.innerHTML = CM.card(card, {variant: 'mini'});
@@ -606,9 +618,9 @@
       el.setAttribute('aria-hidden', 'true');
       const group = (key, label, inner) => `<span class="mb-hand__group" data-g="${key}"><span class="mb-hand__cards">${inner}</span><span class="mb-hand__label">${label}</span></span>`;
       const face = c => `<span class="mb-hand__card">${CM.card(c, {variant: 'mini'})}</span>`, back = () => `<span class="mb-hand__card">${CM.cardBack()}</span>`;
-      el.innerHTML = (h.deck ? group('deck', 'Deck', back()) : '') + (h.mine ? group('mine', 'Hand', h.mine.map(face).join('')) : '') +
-        (h.used ? group('used', 'Used', h.used.map(face).join('')) : '') +
-        (h.theirs ? group('theirs', 'Their hand', h.theirs.map(back).join('')) + group('gone', 'Their used', '') : '');
+      el.innerHTML = (h.deck ? group('deck', CM.t('help.hand.deck'), back()) : '') + (h.mine ? group('mine', CM.t('help.hand.hand'), h.mine.map(face).join('')) : '') +
+        (h.used ? group('used', CM.t('help.hand.used'), h.used.map(face).join('')) : '') +
+        (h.theirs ? group('theirs', CM.t('help.hand.theirs'), h.theirs.map(back).join('')) + group('gone', CM.t('help.hand.theirsused'), '') : '');
       const cardsOf = k => el.querySelector(`[data-g="${k}"] .mb-hand__cards`);
       const anim = (node, frames, o) => instant ? Promise.resolve() : node.animate(frames, {easing: EASE, ...o}).finished.catch(() => {});
       const shift = (node, from) => { const a = from.getBoundingClientRect(), b = node.getBoundingClientRect(); return `translate(${a.left - b.left}px, ${a.top - b.top}px)`; };
@@ -664,10 +676,10 @@
       if (mv) b.path(mv.from, mv.to);
       const hs = strip(true), ck = clock(true);
       const a = context(after, {dead: false}, true, {hand: hs, clock: ck && ck.show});
-      before.setAttribute('aria-label', 'Before: ' + captions[0]);
-      after.setAttribute('aria-label', 'After: ' + captions[captions.length - 1]);
-      host.innerHTML = '<div class="ch__stills"><figure><div data-b></div><figcaption>Before</figcaption></figure><span class="ch__arrow" aria-hidden="true">\u2192</span>' +
-        '<figure><div data-a></div><figcaption>After</figcaption></figure></div>' +
+      before.setAttribute('aria-label', CM.t('help.before', {text: captions[0]}));
+      after.setAttribute('aria-label', CM.t('help.after', {text: captions[captions.length - 1]}));
+      host.innerHTML = `<div class="ch__stills"><figure><div data-b></div><figcaption>${esc(CM.t('help.stillbefore'))}</figcaption></figure><span class="ch__arrow" aria-hidden="true">\u2192</span>` +
+        `<figure><div data-a></div><figcaption>${esc(CM.t('help.stillafter'))}</figcaption></figure></div>` + // i18n-ok: markup
         `<ol class="ch__steps">${captions.map(t => `<li>${esc(t)}</li>`).join('')}</ol>`;
       host.querySelector('[data-b]').append(before);
       host.querySelector('[data-a]').append(after);
@@ -733,18 +745,18 @@
     const el = document.createElement('div');
     el.className = 'inspect ch';
     const meta = `<span class="inspect__rarity rarity-${CM.rarity(rank)}"><span class="inspect__gem" aria-hidden="true"></span>${esc(CM.rankName(rank))}</span>` +
-      (d ? `<span class="ch__kind">${KICON[d.kind]}${esc(d.kind)}</span>` : '');
+      (d ? `<span class="ch__kind">${KICON[d.kind]}${esc(CM.t('kind.' + d.kind))}</span>` : '');
     el.innerHTML = `<div class="inspect__card ch__card">${CM.card(id, {variant: 'full'})}</div>` +
       `<div class="inspect__info ch__body">` +
       `<div class="ch__head"><span class="ch__thumb">${CM.card(id, {variant: 'mini'})}</span><div class="ch__titles"><p class="inspect__name">${esc(name)}</p><p class="ch__meta">${meta}</p></div></div>` +
       `<p class="inspect__rule">${esc(rule)}</p>` +
       (opts.extra ? `<p class="inspect__extra">${esc(opts.extra)}</p>` : '') +
-      (d ? `<section class="ch__stage" aria-label="How it plays"><div class="ch__board" data-board></div>` +
-        (reduced ? '' : `<p class="ch__say" data-say aria-hidden="true">\u00a0</p><div class="ch__ctrl"><button type="button" class="ch__btn" data-replay aria-label="Replay">` +
+      (d ? `<section class="ch__stage" aria-label="${esc(CM.t('help.stage'))}"><div class="ch__board" data-board></div>` +
+        (reduced ? '' : `<p class="ch__say" data-say aria-hidden="true">\u00a0</p><div class="ch__ctrl"><button type="button" class="ch__btn" data-replay aria-label="${esc(CM.t('help.replay'))}">` +
           '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3V0L4 4l4 4V5a4 4 0 1 1-4 4H2a6 6 0 1 0 6-6Z"/></svg></button>' +
-          `<span class="ch__dots" data-dots aria-hidden="true"></span><button type="button" class="ch__btn" data-pause aria-label="Pause"><svg viewBox="0 0 16 16" aria-hidden="true">${PAUSE}</svg></button></div>`) +
-        `</section><section class="ch__sec"><h3 class="ch__h">Why it matters</h3><p class="ch__why">${esc(d.why)}</p></section>` +
-        `<section class="ch__sec"><h3 class="ch__h">Fine print</h3><ul class="ch__fine">${fineRows(id).map(([ic, lab, t]) =>
+          `<span class="ch__dots" data-dots aria-hidden="true"></span><button type="button" class="ch__btn" data-pause aria-label="${esc(CM.t('help.pause'))}"><svg viewBox="0 0 16 16" aria-hidden="true">${PAUSE}</svg></button></div>`) +
+        `</section><section class="ch__sec"><h3 class="ch__h">${esc(CM.t('help.whyhead'))}</h3><p class="ch__why">${esc(CM.t(d.why))}</p></section>` +
+        `<section class="ch__sec"><h3 class="ch__h">${esc(CM.t('help.finehead'))}</h3><ul class="ch__fine">${fineRows(id).map(([ic, lab, t]) =>
           `<li><svg viewBox="0 0 24 24" aria-hidden="true">${FI[ic]}</svg><span><b>${esc(lab)}:</b> ${esc(t)}</span></li>`).join('')}</ul></section>` : '') +
       '</div>';
     let player = null;
@@ -755,7 +767,7 @@
         say: t => { if (say) say.textContent = t; },
         dots: (n, k) => { if (!dots) return; if (dots.children.length !== n) dots.innerHTML = '<i></i>'.repeat(n); [...dots.children].forEach((x, i) => x.classList.toggle('is-on', i === k)); }
       });
-      const setIcon = paused => { if (!pause) return; pause.setAttribute('aria-label', paused ? 'Play' : 'Pause'); pause.querySelector('svg').innerHTML = paused ? PLAY : PAUSE; };
+      const setIcon = paused => { if (!pause) return; pause.setAttribute('aria-label', CM.t(paused ? 'help.play' : 'help.pause')); pause.querySelector('svg').innerHTML = paused ? PLAY : PAUSE; };
       el.addEventListener('click', e => {
         if (e.target.closest('[data-replay]')) { player.replay(); setIcon(false); }
         else if (e.target.closest('[data-pause], .mb-wrap')) setIcon(player.toggle());

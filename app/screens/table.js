@@ -11,7 +11,6 @@
 // once under reduced motion.
 // CM.table = {squareRect(sq), boardRect(), handHost()} \u2014 each returns null while unmounted.
 (function () {
-  const NAMES = {p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king', d: 'dragon'};
   const LETTER = {p: '', n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K', d: 'D'};
   const FAN_MAX = 8;
   const fine = matchMedia('(hover: hover) and (pointer: fine)');
@@ -35,44 +34,44 @@
 <div class="tbl" data-table>
   <div class="tbl__left">
     <div class="tbl__menu-row">
-      <button type="button" class="btn btn--quiet btn--icon tbl__menu" data-menu data-resign aria-label="Menu: resume, resign or quit">
+      <button type="button" class="btn btn--quiet btn--icon tbl__menu" data-menu data-resign data-i18n-aria="table.menu.aria">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
       </button>
       <span class="tbl__format" data-format></span>
     </div>
-    <section class="tbl__moves" aria-label="Last moves">
-      <h2 class="tbl__label">Moves</h2>
+    <section class="tbl__moves" data-i18n-aria="table.moves.aria">
+      <h2 class="tbl__label" data-i18n="table.moves"></h2>
       <ol class="tbl__mlist" data-moves></ol>
     </section>
   </div>
   <div class="bar bar--top" data-bar="top"></div>
-  <div class="board" data-board role="group" aria-label="Chessboard">
+  <div class="board" data-board role="group" data-i18n-aria="table.board.aria">
     <div class="board__squares" data-squares></div>
     <div class="board__pieces" data-pieces aria-hidden="true"></div>
   </div>
   <div class="bar bar--bottom" data-bar="bottom"></div>
   <div class="tbl__right">
-    <section class="tbl__obj" data-obj aria-label="Objective">
+    <section class="tbl__obj" data-obj data-i18n-aria="table.obj.aria">
       <span class="tbl__obj-mark" data-obj-mark aria-hidden="true"></span>
-      <span class="tbl__kicker" data-obj-kicker>Objective</span>
+      <span class="tbl__kicker" data-obj-kicker></span>
       <strong class="tbl__obj-title" data-obj-title></strong>
       <span class="tbl__obj-text" data-obj-text></span>
       <button type="button" class="tbl__laws-pill" data-laws-pill hidden><span class="tbl__laws-gems" data-laws-gems aria-hidden="true"></span><span data-laws-pill-n></span></button>
     </section>
     <section class="tbl__laws" data-laws hidden aria-labelledby="tbl-laws-label">
-      <div class="tbl__laws-head"><h2 class="tbl__label" id="tbl-laws-label">Laws</h2><span class="tbl__laws-n" data-laws-n></span></div>
+      <div class="tbl__laws-head"><h2 class="tbl__label" id="tbl-laws-label" data-i18n="table.laws"></h2><span class="tbl__laws-n" data-laws-n></span></div>
       <ol class="tbl__llist" data-llist></ol>
-      <p class="tbl__laws-empty" data-laws-empty>No laws yet. The next move card played becomes one.</p>
+      <p class="tbl__laws-empty" data-laws-empty data-i18n="table.laws.empty"></p>
     </section>
-    <section class="tbl__played" aria-label="Last played card">
-      <h2 class="tbl__label">Last played</h2>
+    <section class="tbl__played" data-i18n-aria="table.played.aria">
+      <h2 class="tbl__label" data-i18n="table.played"></h2>
       <div class="tbl__played-slot" data-played><span class="tbl__played-face" data-played-face></span></div>
     </section>
   </div>
   <div class="tbl__hand" data-hand-slot></div>
   <div class="tbl__ask" data-ask hidden role="group" aria-labelledby="tbl-ask-title">
-    <div class="tbl__ask-text"><strong id="tbl-ask-title" data-ask-title>Drummer Boy</strong><span data-ask-text>Place a pawn on your second rank.</span></div>
-    <button type="button" class="tbl__ask-back" data-ask-back>Back</button>
+    <div class="tbl__ask-text"><strong id="tbl-ask-title" data-ask-title></strong><span data-ask-text></span></div>
+    <button type="button" class="tbl__ask-back" data-ask-back data-i18n="table.ask.back"></button>
   </div>
   <div hidden data-stash>
     <span class="bar__stack bar__stack--hand" data-stack="hand"><span class="tbl__fan" data-fan aria-hidden="true"></span><span class="bar__count"><b data-opp-n></b><span class="bar__count-word" data-opp-word></span></span></span>
@@ -92,6 +91,12 @@
     const M = CM.match;
     root.innerHTML = TEMPLATE;
     const q = s => root.querySelector(s);
+    // Static labels of the built HTML (data-i18n: text, data-i18n-aria: aria-label); rerun on a language switch.
+    const labels = () => {
+      for (const n of root.querySelectorAll('[data-i18n]')) n.textContent = CM.t(n.dataset.i18n);
+      for (const n of root.querySelectorAll('[data-i18n-aria]')) n.setAttribute('aria-label', CM.t(n.dataset.i18nAria));
+    };
+    labels();
     const el = {
       table: q('[data-table]'), board: q('[data-board]'), squaresBox: q('[data-squares]'), piecesBox: q('[data-pieces]'),
       top: q('[data-bar="top"]'), bottom: q('[data-bar="bottom"]'), format: q('[data-format]'),
@@ -267,19 +272,18 @@
     };
     const ST = {shield: 'shield', taunt: 'cloak', cygnet: 'duckling', gun: 'blunder', charm: 'charm', follower: 'follower', sick: 'plague', trap: 'snare', scorch: 'scorch'};
     const turnsOf = s => Math.max(1, Math.ceil((s.plies || 0) / 2));
-    const turnWord = n => `${n} ${n === 1 ? 'turn' : 'turns'}`;
     // One status as {st (data-st), n (chip text or ''), dying, label}.
     function stInfo(s) {
       const st = ST[s.kind], t = turnsOf(s);
-      if (s.kind === 'shield') return {st, n: String(t), label: `shielded, ${turnWord(t)}`};
-      if (s.kind === 'taunt') return {st, n: '', label: 'cloaked'};
-      if (s.kind === 'cygnet') return {st, n: `${s.n || 0}/2`, label: `duckling, ${s.n || 0} of 2 captures`};
-      if (s.kind === 'gun') return {st, n: String(t), label: `blunderbuss, ${turnWord(t)}`};
-      if (s.kind === 'charm') return {st, n: String(t), label: `charmed, ${turnWord(t)}`};
-      if (s.kind === 'follower') return {st, n: '', label: 'follower'};
-      if (s.kind === 'sick') return {st, n: String(t), dying: (s.plies || 0) <= 2, label: `plague, dies in ${turnWord(t)}`};
-      if (s.kind === 'scorch') return {st, n: String(s.n || 1), hot: (s.n || 1) >= 2, label: `scorched, ${s.n || 1} of 2 marks${(s.n || 1) >= 2 ? ', any piece can capture it' : ''}`};
-      return {st: st || 'snare', n: '', label: 'snare'};
+      if (s.kind === 'shield') return {st, n: String(t), label: CM.t('table.st.shield', {n: t})};
+      if (s.kind === 'taunt') return {st, n: '', label: CM.t('table.st.taunt')};
+      if (s.kind === 'cygnet') return {st, n: `${s.n || 0}/2`, label: CM.t('table.st.cygnet', {n: s.n || 0})};
+      if (s.kind === 'gun') return {st, n: String(t), label: CM.t('table.st.gun', {n: t})};
+      if (s.kind === 'charm') return {st, n: String(t), label: CM.t('table.st.charm', {n: t})};
+      if (s.kind === 'follower') return {st, n: '', label: CM.t('table.st.follower')};
+      if (s.kind === 'sick') return {st, n: String(t), dying: (s.plies || 0) <= 2, label: CM.t('table.st.sick', {n: t})};
+      if (s.kind === 'scorch') return {st, n: String(s.n || 1), hot: (s.n || 1) >= 2, label: CM.t((s.n || 1) >= 2 ? 'table.st.scorch.hot' : 'table.st.scorch', {n: s.n || 1})};
+      return {st: st || 'snare', n: '', label: CM.t('table.st.snare')};
     }
     const SNARE_MARK = `<span class="st-snare" data-st="snare"><span class="st-pill" data-st="snare">${ICON.snare}</span></span>`;
     function badgeHTML(list) {
@@ -316,7 +320,7 @@
         node.dataset.stk = key;
       });
       const shown = new Set(trapsShown().map(t => t.at));
-      shown.forEach(i => { words[i] = ['snare']; });
+      shown.forEach(i => { words[i] = [CM.t('table.st.snare')]; });
       st.squares.forEach((b, i) => {
         let m = st.snares[i];
         if (!m && shown.has(i)) {
@@ -330,6 +334,7 @@
     }
 
     // ---------- highlights ----------
+    const HINT = {snare: 'table.sq.hint.snare', convert: 'table.sq.hint.convert', fuse: 'table.sq.hint.fuse', place: 'table.sq.hint.place'};
     function paint() {
       const s = M.s;
       if (!s) return;
@@ -352,10 +357,9 @@
         t.toggle('is-check', check && i === kingAt);
         t.toggle('is-movable', movable);
         t.toggle('is-target', target);
-        let label = `${square(i)}, ${p ? `${side(p)} ${NAMES[p.toLowerCase()]}` : 'empty'}` +
-          (i === sel ? ', selected' : '') + (placing && cardOnly.includes(i) ? (pk === 'snare' ? ', hide the snare here' : pk === 'convert' ? ', win this piece' : pk === 'fuse' ? ', lose this bishop' : ', place the pawn here') : target ? (cardOnly.includes(i) ? ', card move destination' : ', legal destination') : '');
-        const wl = words[i] ? `, ${words[i].join(', ')}` : '';
-        label += wl;
+        const who = p ? CM.t('table.sq.piece', {sq: square(i), ownerSeat: side(p), kindPiece: p}) : CM.t('table.sq.empty', {sq: square(i)});
+        const hint = placing && cardOnly.includes(i) ? CM.t(HINT[pk] || HINT.place) : target ? CM.t(cardOnly.includes(i) ? 'table.sq.hint.card' : 'table.sq.hint.legal') : '';
+        const label = [who, i === sel ? CM.t('table.sq.selected') : '', hint, ...(words[i] || [])].filter(Boolean).join(CM.t('table.sep'));
         if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
       });
       st.pieces.forEach((node, i) => { if (node) node.classList.toggle('is-sel', i === sel); });
@@ -382,7 +386,7 @@
       // budget plus a "+5 s next turn" pill; the turn itself then starts from the larger budget.
       const base = M.clock === 'move' && M.moveSec ? M.moveSec * 1000 : 0;
       const banked = base && !run && M.phase !== 'over' && ms > base ? ms - base : 0;
-      const txt = fmt(banked ? base : ms), note = banked ? `+${Math.round(banked / 1000)} s next turn` : '';
+      const txt = fmt(banked ? base : ms), note = banked ? CM.t('table.clock.bank', {n: Math.round(banked / 1000)}) : '';
       if (B.time.textContent !== txt) B.time.textContent = txt;
       if (B.bank.textContent !== note) B.bank.textContent = note;
       B.bar.classList.toggle('is-running', run);
@@ -396,17 +400,18 @@
         if (B.seat !== seat) {
           B.seat = seat;
           B.bar.dataset.seat = seat;
-          B.name.textContent = seat;
           B.disc.innerHTML = chessman(seat === 'White' ? 'K' : 'k');
         }
+        const seatTxt = CM.seatName(seat);
+        if (B.name.textContent !== seatTxt) B.name.textContent = seatTxt;
         const army = M.s ? CM.session.armyOf(seat) : seat;
-        let armyTxt = army && army !== seat ? `plays ${army} army \u00b7 ${M.s.loanMask ? 'Banners' : 'Treaty'}` : '';
-        if (pos === 'top' && st.grace) armyTxt = `Reconnecting ${mmss(st.grace - Date.now())}`;
+        let armyTxt = army && army !== seat ? CM.t(M.s.loanMask ? 'table.army.banners' : 'table.army.treaty', {playArmy: army}) : '';
+        if (pos === 'top' && st.grace) armyTxt = CM.t('table.reconnecting', {time: mmss(st.grace - Date.now())});
         if (B.army.textContent !== armyTxt) B.army.textContent = armyTxt;
         B.bar.classList.toggle('is-swapped', !!armyTxt);
         const pts = M.scores[seat] || 0;
         B.pts.textContent = pts ? `+${pts}` : '';
-        B.pts.setAttribute('aria-label', `${pts} points captured`);
+        B.pts.setAttribute('aria-label', CM.t('table.pts.aria', {n: pts}));
         B.bar.classList.toggle('is-winner', winner === seat);
         clock(pos);
       }
@@ -419,28 +424,30 @@
       el.fan.style.setProperty('--n', shown);
       el.fan.classList.toggle('is-empty', n === 0);
       [...el.fan.children].forEach((c, i) => c.classList.toggle('is-out', i >= shown));
-      el.oppN.textContent = String(n); el.oppWord.textContent = n === 1 ? ' card' : ' cards';
-      el.handStack.setAttribute('aria-label', `${top}'s hand: ${n} ${n === 1 ? 'card' : 'cards'}`);
+      el.oppN.textContent = String(n); el.oppWord.textContent = CM.t('table.cards', {n});
+      el.handStack.setAttribute('aria-label', CM.t('table.opp.hand', {ownerSeat: top, n}));
       const d = (M.decks[bottom] || []).length;
       [...el.pile.children].forEach((c, i) => c.classList.toggle('is-out', i >= Math.min(d, 3)));
       el.pile.classList.toggle('is-empty', d === 0);
-      el.deckN.textContent = String(d); el.deckWord.textContent = ' in deck';
-      el.deckStack.setAttribute('aria-label', `Your deck: ${d} ${d === 1 ? 'card' : 'cards'} left`);
+      el.deckN.textContent = String(d); el.deckWord.textContent = CM.t('table.deck.in');
+      el.deckStack.setAttribute('aria-label', CM.t('table.deck.left', {n: d}));
     }
+    const KICKER = {objective: 'table.obj.kicker', world: 'table.obj.world', over: 'result.over'};
     function objective(animate) {
-      let kicker = 'Objective', title = 'Checkmate', text = 'Checkmate the enemy king.';
+      let mode = 'objective', title = CM.t('table.obj.checkmate'), text = CM.t('table.obj.checkmate.text');
       if (M.phase === 'over' && M.result) {
         const r = describe(M.result);
-        kicker = 'Game over'; title = r.headline; text = r.lead;
+        mode = 'over'; title = r.headline; text = r.lead;
       }
-      else if (M.s && M.s.mode && cards[M.s.mode]) { kicker = 'World in play'; title = CM.cardName(M.s.mode); text = CM.cardText(M.s.mode); }
-      const key = [kicker, title, text].join('|');
+      else if (M.s && M.s.mode && cards[M.s.mode]) { mode = 'world'; title = CM.cardName(M.s.mode); text = CM.cardText(M.s.mode); }
+      const kicker = CM.t(KICKER[mode]);
+      const key = [mode, kicker, title, text].join('|');
       if (key === st.objKey) return;
       const first = !st.objKey;
       st.objKey = key;
       el.objKicker.textContent = kicker; el.objTitle.textContent = title; el.objText.textContent = text;
-      el.obj.classList.toggle('is-world', kicker === 'World in play');
-      el.obj.classList.toggle('is-over', kicker === 'Game over');
+      el.obj.classList.toggle('is-world', mode === 'world');
+      el.obj.classList.toggle('is-over', mode === 'over');
       if (!animate || first) return;
       if (reduced()) el.obj.animate([{opacity: .4}, {opacity: 1}], {duration: 150});
       else {
@@ -497,9 +504,9 @@
         el.board.classList.toggle('is-treaty', !!(M.s && M.s.swapped && !M.s.loanMask));
       }
       let t = '';
-      if (M.phase === 'over') { const r = describe(M.result); t = `${r.headline}${r.detail ? ', ' + r.detail : ''}.`; }
-      else if (M.seat && M.phase === 'resolving') t = 'Waiting for the server.';
-      else if (M.s && M.phase === 'play') t = `${CM.session.activeSeat()} to move with the ${M.s.turn} army.`;
+      if (M.phase === 'over') { const r = describe(M.result); t = r.detail ? CM.t('table.status.over', {headline: r.headline, detail: r.detail}) : CM.t('table.status.over.bare', {headline: r.headline}); }
+      else if (M.seat && M.phase === 'resolving') t = CM.t('table.status.wait');
+      else if (M.s && M.phase === 'play') t = CM.t('table.status.move', {moverSeat: CM.session.activeSeat(), turnArmy: M.s.turn});
       if (el.status.textContent !== t) el.status.textContent = t;
     }
     // Orientation follows the active army; only changes when hidden (handoff) or on start.
@@ -535,7 +542,7 @@
     }
     // Escape cancels a drag, else deselects the selected piece (only when no dialog is open).
     function onEscape(e) {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return; // i18n-ok: key name
       const dlg = document.getElementById('dialog');
       if (dlg && dlg.open) return;
       if (st.drag) { e.preventDefault(); cancelDrag(); return; }
@@ -644,9 +651,11 @@
       if (P.cap) P.cap.classList.remove('is-previewed');
       if (back && st.pieces[P.from] === P.node) place(P.node, P.from);
     }
-    const PICK = {place: ['Drummer Boy', 'Place a pawn on your second rank.'], snare: ['Snare', 'Hide your snare in your half.'], convert: ['Love Potion', 'Pick a piece to win.'], fuse: ['Here Be Dragons', 'Pick the bishop to lose.']};
+    // kind -> [card id (its name is the title), prompt key]
+    const PICK = {place: ['drummer', 'table.ask.place'], snare: ['snare', 'table.ask.snare'], convert: ['potion', 'table.ask.convert'], fuse: ['dragon', 'table.ask.fuse']};
+    function askText() { if (st.pick) { el.askTitle.textContent = CM.cardName(st.pick[0]); el.askText.textContent = CM.t(st.pick[1]); } }
     function ask(show, kind) {
-      if (show) { const c = PICK[kind] || PICK.place; el.askTitle.textContent = c[0]; el.askText.textContent = c[1]; }
+      if (show) { st.pick = PICK[kind] || PICK.place; askText(); }
       if (el.ask.hidden === !show) return;
       el.ask.hidden = !show;
       if (show && !reduced()) el.ask.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 200, easing: CM.motion.ease.enter});
@@ -675,7 +684,7 @@
         const by = st.lawBy[id];
         b.innerHTML = `<i class="tbl__law-gem" data-rank="${cards[id][0]}" aria-hidden="true"></i><span class="tbl__law-name">${CM.esc(CM.cardName(id))}</span>` +
           (by ? `<i class="tbl__law-dot" data-army="${by}" aria-hidden="true"></i>` : '');
-        b.setAttribute('aria-label', `${CM.cardName(id)}, law${by ? ', from the ' + by + ' army' : ''}. Show the card.`);
+        b.setAttribute('aria-label', by ? CM.t('table.law.aria.from', {lawCard: id, fromArmy: by}) : CM.t('table.law.aria', {lawCard: id}));
         b.addEventListener('click', () => { if (typeof CM.inspect === 'function') CM.inspect(id); });
         li.append(b);
         return li;
@@ -683,13 +692,13 @@
       if (newest.length > shown.length) {
         const li = document.createElement('li'), b = document.createElement('button');
         li.className = 'tbl__law'; b.type = 'button'; b.className = 'tbl__law-btn tbl__law-more';
-        b.textContent = `+${newest.length - shown.length} more`;
+        b.textContent = CM.t('table.law.more', {n: newest.length - shown.length});
         b.addEventListener('click', openLaws);
         li.append(b); el.llist.append(li);
       }
       el.lawsGems.innerHTML = newest.slice(0, 4).map(id => `<i data-rank="${cards[id][0]}"></i>`).join('');
-      el.lawsPillN.textContent = `${L.length} ${L.length === 1 ? 'law' : 'laws'}`;
-      el.lawsPill.setAttribute('aria-label', `${L.length} ${L.length === 1 ? 'law' : 'laws'} in force. Show them.`);
+      el.lawsPillN.textContent = CM.t('table.laws.count', {n: L.length});
+      el.lawsPill.setAttribute('aria-label', CM.t('table.laws.pill', {n: L.length}));
       if (animate && grew) {
         const row = el.llist.firstChild, target = el.laws.offsetParent ? row : el.lawsPill;
         if (target) target.animate(reduced() ? [{opacity: .4}, {opacity: 1}] : [{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}],
@@ -701,8 +710,8 @@
       const body = document.createElement('div');
       body.className = 'tbl-lawsheet';
       const p = document.createElement('p');
-      const slots = M.s && M.s.table === 'unhinged' ? ' One law per piece: a card of equal or higher rarity replaces it.' : '';
-      p.textContent = (L.length ? 'Both armies may use every law, on every move.' : 'No laws yet. The next move card played becomes one.') + slots;
+      const unhinged = !!M.s && M.s.table === 'unhinged';
+      p.textContent = CM.t(L.length ? (unhinged ? 'table.laws.sheet.unhinged' : 'table.laws.sheet') : (unhinged ? 'table.laws.empty.unhinged' : 'table.laws.empty'));
       const ul = document.createElement('ul');
       for (const id of L) {
         const li = document.createElement('li');
@@ -710,17 +719,17 @@
         ul.append(li);
       }
       body.append(p, ul);
-      CM.shell.dialog({title: 'Laws in force', body, dismissible: true, className: 'tbl-lawsheet-dialog', actions: [{label: 'Close', kind: 'primary'}]});
+      CM.shell.dialog({title: CM.t('table.laws.title'), body, dismissible: true, className: 'tbl-lawsheet-dialog', actions: [{label: CM.t('shell.close'), kind: 'primary'}]});
     }
     el.lawsPill.addEventListener('click', openLaws);
 
     // The menu button also carries data-resign: Resign lives in the pause menu it opens.
     q('[data-menu]').addEventListener('click', () => {
       if (CM.moments && typeof CM.moments.pause === 'function') { CM.moments.pause(); return; }
-      CM.shell.dialog({title: 'Paused', dismissible: true, actions: [
-        {label: 'Resume', kind: 'primary'},
-        {label: 'Resign', kind: 'danger', onClick: () => { CM.session.resign(); }},
-        {label: 'Quit to title', kind: 'quiet', onClick: () => { if (M.seat && CM.online) CM.online.leave(); CM.session.quit(); CM.shell.go('title'); }}
+      CM.shell.dialog({title: CM.t('table.pause.title'), dismissible: true, actions: [
+        {label: CM.t('table.pause.resume'), kind: 'primary'},
+        {label: CM.t('table.pause.resign'), kind: 'danger', onClick: () => { CM.session.resign(); }},
+        {label: CM.t('table.pause.quit'), kind: 'quiet', onClick: () => { if (M.seat && CM.online) CM.online.leave(); CM.session.quit(); CM.shell.go('title'); }}
       ]});
     });
 
@@ -741,7 +750,11 @@
     on('start', reset);
     // Language switch (i18n.md section 2): the persistent DOM stays; only the text pass runs again. Board and clocks
     // are untouched.
-    on('lang', () => { st.lawKey = null; format(); objective(false); laws(false); movesList(); bars(); counts(); status(); paint(); });
+    on('lang', () => {
+      labels(); st.lawKey = null; format(); objective(false); laws(false); movesList(); bars(); counts(); status(); askText();
+      if (st.playedId && el.playedFace.firstChild) { delete el.playedFace.dataset.id; showPlayed(false); } // card text in the new language
+      paint();
+    });
     on('select', () => { if (M.phase !== 'place') { endPreview(true); ask(false); } paint(); });
     on('place', d => { startPreview(d); ask(true, d.kind); paint(); });
     on('arm', () => { paint(); });
@@ -761,7 +774,7 @@
       if (d.card) st.playedId = d.card;
       paint(); bars(); counts(); status();
       // Online there is no curtain: say when a spent Standard budget played the move.
-      if (M.seat && M.lastMove && M.lastMove.timeout) CM.shell.toast(M.lastMove.seat === M.seat ? 'Time ran out: a random move was played for you.' : `${M.lastMove.seat}'s time ran out: a random move was played.`);
+      if (M.seat && M.lastMove && M.lastMove.timeout) CM.shell.toast(M.lastMove.seat === M.seat ? CM.t('table.toast.timeout.you') : CM.t('table.toast.timeout.other', {timeSeat: M.lastMove.seat}));
       // Reduced motion still waits 150 ms so the played card's fade can show.
       later(() => CM.session.settle(), reduced() ? 150 : d.card ? 480 : 260);
     });
@@ -771,14 +784,14 @@
     on('effect', e => {
       if (!M.seat || !e || !CM.moments || typeof CM.moments.effectText !== 'function') return;
       const mover = M.lastMove && M.lastMove.seat;
-      if (e.kind === 'discard' && e.seat === M.seat && e.id) CM.shell.toast(`Pickpocket: you lost ${CM.cardName(e.id)}.`);
-      else if (NEW_FX.has(e.kind)) { const t = CM.moments.effectText(e); if (t) CM.shell.toast(`${t}.`); }
-      else if (mover && mover !== M.seat) { const t = CM.moments.effectText(e); if (t) CM.shell.toast(`${mover}: ${t}.`); }
+      if (e.kind === 'discard' && e.seat === M.seat && e.id) CM.shell.toast(CM.t('table.toast.pickpocket', {lostCard: e.id}));
+      else if (NEW_FX.has(e.kind)) { const t = CM.moments.effectText(e); if (t) CM.shell.toast(CM.t('table.toast.effect', {text: t})); }
+      else if (mover && mover !== M.seat) { const t = CM.moments.effectText(e); if (t) CM.shell.toast(CM.t('table.toast.effect.by', {moverSeat: mover, text: t})); }
     });
     // Online there is no curtain: every world die roll is a toast for both seats (docs/design/chaos-activation.md).
     on('draw', d => {
       counts();
-      if (M.seat && d && d.roll) CM.shell.toast(`${d.seat} rolled ${d.roll.die}: ${d.roll.woke && cards[d.roll.woke] ? CM.cardName(d.roll.woke) + ' wakes for both players' : 'no world card wakes'}.`);
+      if (M.seat && d && d.roll) CM.shell.toast(d.roll.woke && cards[d.roll.woke] ? CM.t('table.toast.roll.wake', {rollSeat: d.seat, die: d.roll.die, wakeCard: d.roll.woke}) : CM.t('table.toast.roll.none', {rollSeat: d.seat, die: d.roll.die}));
     });
     on('duel', () => { endPreview(true); ask(false); paint(); bars(); });
     on('handoff', () => {
@@ -834,7 +847,7 @@
     st.cleanup = () => { clearTimers(); clearInterval(st.graceTimer); };
     if (document.documentElement.classList.contains('is-portrait') && matchMedia('(pointer: coarse)').matches && !rotateHinted) {
       rotateHinted = true;
-      later(() => CM.shell.toast('Rotate for a bigger table'), 600);
+      later(() => CM.shell.toast(CM.t('table.toast.rotate')), 600);
     }
   }
 

@@ -10,39 +10,37 @@
 // retryAfter in seconds for 'rate_limited'. B3/B4 use it for in-match errors.
 (function () {
   const SEATS = ['White', 'Black'];
+  // Error copy: codes map to string-table keys; the text is looked up when shown, in the current language.
   const COPY = {
-    bad_request: 'That request was not understood. Try again.',
-    protocol: 'This page is out of date — reload',
-    bad_settings: 'Those match settings are not allowed online. Go back and check them.',
-    bad_code: 'Codes use the letters A to Z except I and O',
-    not_found: 'No open room has that code. Check it with your friend; empty rooms close after 15 minutes.',
-    rate_limited: 'Too many tries.',
-    bad_token: 'This seat is no longer yours. Leave the room and join again.',
-    not_your_turn: 'It is not your turn.',
-    illegal: 'That move is not allowed.',
-    stale: 'The board changed first. Try again.',
-    bad_deck: 'Your deck does not fit these rules. Edit it and try Ready again.',
-    server: 'Cannot reach the server. Check your connection and try again.',
-    outdated: 'A new version is out. Reload to play.',
-    replaced: 'This seat was opened in another tab or window.',
-    expired: 'The room expired. Create a new one.',
-    abandoned: 'Your friend left, so the match ended.',
-    left: 'You left the room.',
-    friend_left: 'Your friend left the room.',
-    gone: 'That room no longer exists.'
+    bad_request: 'online.err.bad_request',
+    protocol: 'online.err.protocol',
+    bad_settings: 'online.err.bad_settings',
+    bad_code: 'online.err.bad_code',
+    not_found: 'online.err.not_found',
+    bad_token: 'online.err.bad_token',
+    not_your_turn: 'online.err.not_your_turn',
+    illegal: 'online.err.illegal',
+    stale: 'online.err.stale',
+    bad_deck: 'online.err.bad_deck',
+    server: 'online.err.server',
+    outdated: 'online.err.outdated',
+    replaced: 'online.err.replaced',
+    expired: 'online.err.expired',
+    abandoned: 'online.err.abandoned',
+    left: 'online.err.left',
+    friend_left: 'online.err.friend_left',
+    gone: 'online.err.gone'
   };
   function copy(code, extra) {
-    const base = COPY[code] || COPY.server;
     if (code === 'rate_limited') {
       const s = Math.ceil(Number(extra));
-      return Number.isFinite(s) && s > 0 ? `${base} Wait ${s} ${s === 1 ? 'second' : 'seconds'} and try again.` : `${base} Wait a moment and try again.`;
+      return Number.isFinite(s) && s > 0 ? CM.t('online.err.rate-limited', {n: s}) : CM.t('online.err.rate-limited.soon');
     }
-    return base;
+    return CM.t(COPY[code] || COPY.server);
   }
   const ARROW = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
   const CHECK = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   const piece = p => typeof chessman === 'function' ? chessman(p) : '';
-  const cardsWord = n => n === 1 ? '1 card' : n + ' cards';
   const normalize = v => String(v == null ? '' : v).toUpperCase().replace(/[\s-]+/g, '');
   const validCode = c => /^[A-HJ-NP-Z]{4,6}$/.test(c);
   const clockLabel = f => formats[f] ? `${formats[f][0] / 60}+${formats[f][1]}` : '';
@@ -54,7 +52,7 @@
     el.className = 'online';
     el.innerHTML = '<div class="online__inner">' +
       '<header class="online__head">' +
-        `<button type="button" class="btn btn--quiet btn--icon online__back" data-back aria-label="Back to setup">${ARROW}</button>` +
+        `<button type="button" class="btn btn--quiet btn--icon online__back" data-back aria-label="${CM.esc(CM.t('online.back'))}">${ARROW}</button>` +
         '<h1 class="online__title" data-title></h1>' +
       '</header>' +
       '<div class="online__body">' +
@@ -63,43 +61,43 @@
           '<section class="panel online__panel" data-panel="note" hidden>' +
             '<p class="online__note" data-note-text role="status"></p>' +
             '<div class="online__actions">' +
-              '<button type="button" class="btn btn--quiet" data-retry hidden>Try again</button>' +
-              '<button type="button" class="btn btn--primary" data-leave-note>Back to setup</button>' +
+              '<button type="button" class="btn btn--quiet" data-retry hidden>' + CM.esc(CM.t('online.retry')) + '</button>' +
+              '<button type="button" class="btn btn--primary" data-leave-note>' + CM.esc(CM.t('online.back')) + '</button>' +
             '</div>' +
           '</section>' +
           // join form
           '<section class="panel online__panel" data-panel="join" hidden>' +
             '<form class="online__form" data-form novalidate>' +
-              '<label class="online__label" for="online-code">Room code</label>' +
+              '<label class="online__label" for="online-code">' + CM.esc(CM.t('online.room-code')) + '</label>' +
               '<input class="online__field" id="online-code" data-code type="text" maxlength="8" autocapitalize="characters" autocomplete="off" inputmode="text" spellcheck="false" autocorrect="off" aria-describedby="online-code-error">' +
               '<p class="online__error" id="online-code-error" data-code-error aria-live="polite"></p>' +
               '<div class="online__actions">' +
-                '<button type="button" class="btn btn--quiet" data-cancel>Cancel</button>' +
-                '<button type="submit" class="btn btn--primary" data-join>Join</button>' +
+                '<button type="button" class="btn btn--quiet" data-cancel>' + CM.esc(CM.t('online.cancel')) + '</button>' +
+                '<button type="submit" class="btn btn--primary" data-join>' + CM.esc(CM.t('online.join')) + '</button>' +
               '</div>' +
             '</form>' +
           '</section>' +
           // create: the code to share
           '<section class="panel online__panel online__share" data-panel="share" hidden>' +
-            '<h2 class="online__label">Room code</h2>' +
+            '<h2 class="online__label">' + CM.esc(CM.t('online.room-code')) + '</h2>' +
             '<p class="online__code" data-share-code role="img"></p>' +
-            '<p class="online__hint">Share this code with your friend</p>' +
+            '<p class="online__hint">' + CM.esc(CM.t('online.share.hint')) + '</p>' +
             '<div class="online__actions">' +
-              '<button type="button" class="btn btn--quiet" data-copy>Copy</button>' +
-              '<button type="button" class="btn btn--quiet" data-newcode>New code</button>' +
-              '<button type="button" class="btn btn--quiet" data-cancel>Cancel</button>' +
+              '<button type="button" class="btn btn--quiet" data-copy>' + CM.esc(CM.t('online.copy')) + '</button>' +
+              '<button type="button" class="btn btn--quiet" data-newcode>' + CM.esc(CM.t('online.new-code')) + '</button>' +
+              '<button type="button" class="btn btn--quiet" data-cancel>' + CM.esc(CM.t('online.cancel')) + '</button>' +
             '</div>' +
           '</section>' +
         '</div>' +
         // the lobby both seats share
         '<section class="online__lobby" data-panel="lobby" hidden>' +
           '<div class="panel online__panel online__rules">' +
-            '<h2 class="online__label">Match</h2>' +
+            '<h2 class="online__label">' + CM.esc(CM.t('online.match')) + '</h2>' +
             '<div class="online__chips" data-summary></div>' +
             '<p class="online__expiry tabular" data-expiry></p>' +
           '</div>' +
           '<div class="online__deck">' +
-            '<h2 class="online__label" id="online-deck-label">Your deck</h2>' +
+            '<h2 class="online__label" id="online-deck-label">' + CM.esc(CM.t('online.your-deck')) + '</h2>' +
             '<div class="deck-slot" data-slot aria-labelledby="online-deck-label">' +
               `<span class="deck-slot__pile" aria-hidden="true">${CM.cardBack()}${CM.cardBack()}</span>` +
               '<span class="deck-slot__info">' +
@@ -107,15 +105,15 @@
                 '<span class="deck-slot__count tabular"><b data-count></b> / <span data-size></span></span>' +
                 '<span class="deck-slot__status" data-status></span>' +
               '</span>' +
-              '<button type="button" class="btn btn--quiet deck-slot__edit" data-edit aria-label="Edit deck">Edit deck</button>' +
+              '<button type="button" class="btn btn--quiet deck-slot__edit" data-edit aria-label="' + CM.esc(CM.t('online.edit-deck')) + '">' + CM.esc(CM.t('online.edit-deck')) + '</button>' +
             '</div>' +
           '</div>' +
           '<div class="online__foot">' +
             '<p class="online__status" data-status-line aria-live="polite"></p>' +
             '<p class="online__error" data-error aria-live="polite"></p>' +
-            '<button type="button" class="btn btn--primary btn--large online__ready" data-ready>Ready</button>' +
-            '<button type="button" class="btn btn--quiet online__leave" data-newcode-lobby hidden>New code</button>' +
-            '<button type="button" class="btn btn--quiet online__leave" data-leave>Leave room</button>' +
+            '<button type="button" class="btn btn--primary btn--large online__ready" data-ready>' + CM.esc(CM.t('online.ready')) + '</button>' +
+            '<button type="button" class="btn btn--quiet online__leave" data-newcode-lobby hidden>' + CM.esc(CM.t('online.new-code')) + '</button>' +
+            '<button type="button" class="btn btn--quiet online__leave" data-leave>' + CM.esc(CM.t('online.leave')) + '</button>' +
           '</div>' +
         '</section>' +
       '</div></div>';
@@ -133,23 +131,23 @@
 
   function statusFor(r) {
     const seat = mySeat(r), other = seat === 'White' ? 'Black' : 'White', L = lobbySeats(r);
-    if (r.state === 'connecting') return 'Connecting to the room';
-    if (r.state === 'reconnecting') return 'Reconnecting';
-    if (!r.lobby) return 'Connecting to the room';
-    if (r.state === 'playing' || r.lobby.state === 'playing') return 'Starting';
+    if (r.state === 'connecting') return CM.t('online.status.connecting');
+    if (r.state === 'reconnecting') return CM.t('online.status.reconnecting');
+    if (!r.lobby) return CM.t('online.status.connecting');
+    if (r.state === 'playing' || r.lobby.state === 'playing') return CM.t('online.status.starting');
     const me = L[seat] || {}, them = L[other] || {};
-    if (me.ready && them.ready) return 'Starting';
-    if (!them.taken) return 'Waiting for your friend';
-    if (me.ready) return 'Waiting for your friend';
-    if (them.ready) return 'Your friend is ready';
-    return 'Friend joined — choosing a deck';
+    if (me.ready && them.ready) return CM.t('online.status.starting');
+    if (!them.taken) return CM.t('online.status.wait-friend');
+    if (me.ready) return CM.t('online.status.wait-friend');
+    if (them.ready) return CM.t('online.status.friend-ready');
+    return CM.t('online.status.friend-joined');
   }
 
   function summaryChips() {
     const v = CM.settings.values();
-    const out = v.clock === 'move' ? [`Standard \u00b7 ${v.moveSec} s a move`, `${v.deckSize} cards`, CM.settings.presetName(v.preset)]
-      : [`${v.format} ${clockLabel(v.format)}`, CM.settings.presetName(v.preset)];
-    if (v.preset === 'Chaos') out.push(cards[v.world] ? CM.cardName(v.world) : 'Random world');
+    const out = v.clock === 'move' ? [CM.t('online.chip.standard', {sec: v.moveSec}), CM.t('online.cards', {n: v.deckSize}), CM.settings.presetName(v.preset)]
+      : [CM.t('online.chip.classic', {format: CM.settings.formatName(v.format), clock: clockLabel(v.format)}), CM.settings.presetName(v.preset)];
+    if (v.preset === 'Chaos') out.push(cards[v.world] ? CM.cardName(v.world) : CM.t('online.random-world')); // i18n-ok: preset id is data
     return out;
   }
 
@@ -157,7 +155,7 @@
     const at = r.lobby && r.lobby.expiresAt;
     if (!Number.isFinite(at) || r.state === 'playing') return '';
     const left = Math.max(0, Math.round((at - Date.now()) / 1000));
-    return `Room closes in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    return CM.t('online.expiry', {time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`});
   }
 
   // ---- render: one function from (view, CM.online.state()) to the DOM
@@ -176,8 +174,8 @@
     setHidden(q(S, '[data-panel="join"]'), !joining);
     setHidden(q(S, '[data-panel="share"]'), !sharing);
     setHidden(q(S, '[data-panel="lobby"]'), !inRoom);
-    setText(q(S, '[data-title]'), joining ? 'Join a room' : inRoom ? (S.created ? 'Your room' : 'Room') + (r.code ? ' ' + r.code : '') : S.created ? 'Your room' : 'Online');
-    q(S, '[data-back]').setAttribute('aria-label', inRoom ? 'Leave room' : 'Back to setup');
+    setText(q(S, '[data-title]'), joining ? CM.t('online.title.join') : inRoom ? CM.t(S.created ? (r.code ? 'online.title.your-room-code' : 'online.title.your-room') : (r.code ? 'online.title.room-code' : 'online.title.room'), {code: r.code}) : CM.t(S.created ? 'online.title.your-room' : 'online.title.online'));
+    q(S, '[data-back]').setAttribute('aria-label', inRoom ? CM.t('online.leave') : CM.t('online.back'));
 
     if (note) {
       setText(q(S, '[data-note-text]'), S.note);
@@ -190,12 +188,12 @@
       if (S.error) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
       input.disabled = S.busy;
       q(S, '[data-join]').disabled = S.busy;
-      setText(q(S, '[data-join]'), S.busy ? 'Joining' : 'Join');
+      setText(q(S, '[data-join]'), S.busy ? CM.t('online.joining') : CM.t('online.join'));
     }
     if (sharing && r.code) {
       const code = q(S, '[data-share-code]');
       setText(code, r.code);
-      code.setAttribute('aria-label', 'Room code: ' + r.code.split('').join(' '));
+      code.setAttribute('aria-label', CM.t('online.code-aria', {code: r.code.split('').join(' ')}));
     }
     if (inRoom) {
       const chips = summaryChips(), box = q(S, '[data-summary]');
@@ -211,17 +209,17 @@
       slot.dataset.seat = seat;
       slot.classList.toggle('is-ready', missing <= 0);
       slot.classList.toggle('is-short', missing > 0);
-      setText(q(S, '[data-seat-name]'), seat);
+      setText(q(S, '[data-seat-name]'), CM.seatName(seat));
       setText(q(S, '[data-count]'), String(n));
       setText(q(S, '[data-size]'), String(size));
-      setText(q(S, '[data-status]'), missing > 0 ? `Incomplete — ${cardsWord(missing)} short` : 'Ready');
+      setText(q(S, '[data-status]'), missing > 0 ? CM.t('online.deck.short', {n: missing}) : CM.t('online.ready'));
       const edit = q(S, '[data-edit]');
-      edit.disabled = ready; edit.setAttribute('aria-label', `Edit ${seat} deck`);
+      edit.disabled = ready; edit.setAttribute('aria-label', CM.t('online.edit-seat-deck', {deckSeat: seat}));
       const go = r.state === 'playing' || (r.lobby && r.lobby.state === 'playing');
       if (ready || go || r.error) S.pending = false;
       const rb = q(S, '[data-ready]');
       rb.disabled = ready || S.pending || missing > 0 || !r.lobby || r.state !== 'lobby' || go;
-      rb.innerHTML = ready ? `${CHECK}<span>Ready</span>` : '<span>Ready</span>';
+      rb.innerHTML = ready ? `${CHECK}<span>${CM.esc(CM.t('online.ready'))}</span>` : `<span>${CM.esc(CM.t('online.ready'))}</span>`;
       rb.classList.toggle('is-done', ready);
       setText(q(S, '[data-status-line]'), statusFor(r));
       const err = r.error && r.error.code !== 'replaced' ? copy(r.error.code, r.error.retryAfter) : '';
@@ -237,7 +235,7 @@
 
   // ---- actions
   async function doCreate() {
-    S.view = 'making'; S.created = true; S.note = 'Creating your room'; S.cancelled = false; render();
+    S.view = 'making'; S.created = true; S.note = CM.t('online.making'); S.cancelled = false; render();
     const res = await CM.online.create(CM.settings.values(), CM.decks.get('White'));
     if (res.ok && S && S.cancelled) { CM.online.leave(); return; }
     if (!S) { if (res.ok) CM.online.leave(); return; }
@@ -266,9 +264,9 @@
     const friendIn = !!(L[seat === 'White' ? 'Black' : 'White'] || {}).taken;
     if (S.view !== 'room' || !friendIn) { leaveRoom(); return; }
     CM.shell.dialog({
-      title: 'Leave this room?',
-      body: '<p>Your friend will be told that you left, and the room closes.</p>',
-      actions: [{label: 'Stay', kind: 'quiet', autofocus: true}, {label: 'Leave room', kind: 'danger', onClick: () => leaveRoom()}]
+      title: CM.t('online.leave-dialog.title'),
+      body: '<p>' + CM.esc(CM.t('online.leave-dialog.body')) + '</p>',
+      actions: [{label: CM.t('online.leave-dialog.stay'), kind: 'quiet', autofocus: true}, {label: CM.t('online.leave'), kind: 'danger', onClick: () => leaveRoom()}]
     });
   }
   async function newCode() {
@@ -288,13 +286,13 @@
     if (!ok) {
       const ta = document.createElement('textarea');
       ta.value = code; ta.setAttribute('readonly', ''); ta.setAttribute('aria-hidden', 'true');
-      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none'; // i18n-ok: CSS, not text
       document.body.append(ta); ta.select();
       try { ok = document.execCommand('copy'); } catch {}
       ta.remove();
       const b = S && q(S, '[data-copy]'); if (b) b.focus({preventScroll: true});
     }
-    CM.shell.toast(ok ? 'Code copied' : 'Could not copy. Select the code and copy it by hand.');
+    CM.shell.toast(CM.t(ok ? 'online.toast.copied' : 'online.toast.copy-failed'));
   }
 
   function onNet(d) {
@@ -348,7 +346,7 @@
         render();
       });
       on(el, 'keydown', e => {
-        if (e.key === 'Escape' && !document.getElementById('dialog').open) { e.preventDefault(); askLeave(); }
+        if (e.key === 'Escape' && !document.getElementById('dialog').open) { e.preventDefault(); askLeave(); } // i18n-ok: key name
       });
       S.offs.push(CM.bus.on('net', onNet), CM.bus.on('settings', render), CM.bus.on('deck', render));
       S.offs.push(CM.bus.on('start', d => { if (d && d.online) toTable(); }));
@@ -362,7 +360,7 @@
       } else if (mode === 'join') {
         S.view = 'join'; render(); input.focus({preventScroll: true});
       } else {
-        S.view = 'closed'; S.note = 'There is no room to return to.'; render();
+        S.view = 'closed'; S.note = CM.t('online.no-room'); render();
       }
     },
     unmount() {

@@ -14,6 +14,7 @@ const LIT = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g;
 function visible(s) {
   s = s.replace(/\$\{[^}]*\}/g, 'X');
   if (/^[a-z0-9_.:#\[\]=\-\s>*+~()]*$/.test(s)) return false; // selectors, ids, classes, keys
+  if (/^[a-z][a-zA-Z0-9_-]*(\.[a-zA-Z0-9_*-]+)+$/.test(s)) return false; // string-table keys (lowercase dotted)
   if (/^(M|m|L|l|C|c)[\d .,\-]/.test(s) || /<path|<svg|<circle|<rect|viewBox|class=/.test(s)) return false;
   if (/^(White|Black|Draw)$/.test(s)) return true;
   if (/^[A-Z][a-z]+$/.test(s)) return true; // single capitalised word (labels)

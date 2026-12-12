@@ -25,13 +25,13 @@
 // Motion: curtain rise/fall are CSS transform transitions (moments.css); everything else is WAAPI on
 // transform/opacity and is skipped (or opacity-only) under CM.motion.reduced().
 (function () {
-  const PIECE = {p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King', d: 'Dragon'};
   // Duel picks (docs/design/chaos-engine.md section 6.3): Strike beats Guard, Guard beats Special, Special beats Strike.
   const GESTURES = [
-    {name: 'Strike', rule: 'beats Guard', icon: '<path d="M44 6h14v14L28 50l-6-6Z"/><path d="m14 40 10 10M10 54l8-8M17 37l10 10"/>'},
-    {name: 'Guard', rule: 'beats Special', icon: '<path d="M32 6 52 13v15c0 13-8 23-20 30C20 51 12 41 12 28V13Z"/><path d="M32 14v36M20 26h24"/>'},
-    {name: 'Special', rule: 'beats Strike', icon: '<path d="M36 4 20 34h12l-6 26 20-34H34Z"/><path d="M10 14l6 4M54 46l-6-4M8 42l7-2"/>'}
+    {key: 'strike', icon: '<path d="M44 6h14v14L28 50l-6-6Z"/><path d="m14 40 10 10M10 54l8-8M17 37l10 10"/>'},
+    {key: 'guard', icon: '<path d="M32 6 52 13v15c0 13-8 23-20 30C20 51 12 41 12 28V13Z"/><path d="M32 14v36M20 26h24"/>'},
+    {key: 'special', icon: '<path d="M36 4 20 34h12l-6 26 20-34H34Z"/><path d="M10 14l6 4M54 46l-6-4M8 42l7-2"/>'}
   ];
+  const gName = i => CM.t('moments.gesture.' + GESTURES[i].key), gRule = i => CM.t('moments.gesture.' + GESTURES[i].key + '.rule');
   const PIPS = {1: [5], 2: [3, 7], 3: [3, 5, 7], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9]};
   // Rotation that brings each face to the front (cube faces: 1 front, 6 back, 3 right, 4 left, 2 top, 5 bottom).
   const FACE_TURN = {1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180]};
@@ -65,39 +65,38 @@
   const svg = (inner, cls) => `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true" focusable="false">${inner}</svg>`;
   const cardName = id => (cards[id] ? CM.cardName(id) : '');
   const army = seat => CM.session.armyOf(seat) || seat;
-  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   // Copy for one effect result (engine applyEffects; M3 stage 2). An extra draw never names the card:
   // the curtain and the other seat's notices are read by the opponent.
   function effectText(e) {
     if (!e) return '';
     // Online the other seat's drawn card arrives as id null with hidden: true (server view.js); null alone is an empty deck.
-    if (e.kind === 'draw') return e.id == null && !e.hidden ? 'No card left to draw' : 'Drew an extra card';
-    if (e.kind === 'return') return e.id ? `Shuffled ${cardName(e.id)} back into the deck` : '';
-    if (e.kind === 'discard') return e.id ? `${e.seat} discarded ${cardName(e.id)}` : `${e.seat} had no card to discard`;
-    if (e.kind === 'place') return `Placed a pawn on ${square(e.at)}`;
+    if (e.kind === 'draw') return CM.t(e.id == null && !e.hidden ? 'moments.fx.draw.none' : 'moments.fx.draw.extra');
+    if (e.kind === 'return') return e.id ? CM.t('moments.fx.return', {backCard: e.id}) : '';
+    if (e.kind === 'discard') return CM.t(e.id ? 'moments.fx.discard' : 'moments.fx.discard.none', {discardSeat: e.seat, discardedCard: e.id});
+    if (e.kind === 'place') return CM.t('moments.fx.place', {sq: square(e.at)});
     // Cards v2 stage 3. A hidden snare is never named to the other seat: online the server sends it to its owner only,
     // and in Pass & Play the curtain is read by the other seat, so the line stays empty there.
-    const pn = c => (PIECE[String(c || '').toLowerCase()] || 'piece').toLowerCase();
-    if (e.kind === 'trap') return online() && Number.isInteger(e.at) ? `Snare: hidden on ${square(e.at)}` : '';
+    const pc = c => /^[pnbrqkd]$/i.test(c || '') ? c : '*'; // an unknown piece letter reads as "piece" (piece.*)
+    if (e.kind === 'trap') return online() && Number.isInteger(e.at) ? CM.t('moments.fx.trap', {sq: square(e.at)}) : '';
     if (e.kind === 'spring' && Number.isInteger(e.at)) {
-      if (e.result === 'held') return `Your snare on ${square(e.at)} held`;
-      if (e.result === 'cleared') return `The king cleared a snare on ${square(e.at)}`;
-      return `Snare on ${square(e.at)}: the ${pn(e.piece)} is gone`;
+      if (e.result === 'held') return CM.t('moments.fx.spring.held', {sq: square(e.at)});
+      if (e.result === 'cleared') return CM.t('moments.fx.spring.cleared', {sq: square(e.at)});
+      return CM.t('moments.fx.spring.gone', {sq: square(e.at), gonePiece: pc(e.piece)});
     }
-    if (e.kind === 'die' && Number.isInteger(e.at)) return `Plague: the ${pn(e.piece)} on ${square(e.at)} died`;
-    if (e.kind === 'convert' && Number.isInteger(e.at)) return `Love Potion: the ${pn(e.piece)} on ${square(e.at)} joins ${e.piece === e.piece.toUpperCase() ? 'White' : 'Black'}`;
-    if (e.kind === 'defect' && Array.isArray(e.at)) { const n = Math.max(0, e.at.length - 1); return `Love Potion: the queen defects${n ? ` with ${plural(n, 'follower')}` : ''}`; }
-    if (e.kind === 'grow' && Number.isInteger(e.at)) return `Ugly Duckling: the pawn on ${square(e.at)} grew into a ${pn(e.piece)}`;
+    if (e.kind === 'die' && Number.isInteger(e.at)) return CM.t('moments.fx.plague', {sq: square(e.at), diedPiece: pc(e.piece)});
+    if (e.kind === 'convert' && Number.isInteger(e.at)) return CM.t('moments.fx.convert', {sq: square(e.at), convertedPiece: pc(e.piece), joinSeat: e.piece === e.piece.toUpperCase() ? 'White' : 'Black'});
+    if (e.kind === 'defect' && Array.isArray(e.at)) { const n = Math.max(0, e.at.length - 1); return n ? CM.t('moments.fx.defect.with', {n}) : CM.t('moments.fx.defect'); }
+    if (e.kind === 'grow' && Number.isInteger(e.at)) return CM.t('moments.fx.grow', {sq: square(e.at), grewPiece: pc(e.piece)});
     // Cards v2 stage 4 (Here Be Dragons): public effects, so both seats read them.
     if (e.kind === 'fuse' && Number.isInteger(e.at)) {
       const [kn, bi] = Array.isArray(e.lost) ? e.lost : [];
-      const gone = (Number.isInteger(kn) && kn >= 0 ? `the knight on ${square(kn)}` : '') + (Number.isInteger(kn) && kn >= 0 && Number.isInteger(bi) && bi >= 0 ? ' and ' : '') + (Number.isInteger(bi) && bi >= 0 ? `the bishop on ${square(bi)}` : '');
-      return `Here Be Dragons: the knight on ${square(e.at)} becomes a Dragon${gone ? `; ${gone} leave` : ''}`;
+      const kOk = Number.isInteger(kn) && kn >= 0, bOk = Number.isInteger(bi) && bi >= 0;
+      return CM.t(kOk ? (bOk ? 'moments.fx.fuse.both' : 'moments.fx.fuse.knight') : bOk ? 'moments.fx.fuse.bishop' : 'moments.fx.fuse.none', {sq: square(e.at), knSq: kOk ? square(kn) : '', biSq: bOk ? square(bi) : ''});
     }
-    if (e.kind === 'shot' && Number.isInteger(e.at)) return `Blunderbuss: the king shoots the ${pn(e.piece)} on ${square(e.at)}`;
-    if (e.kind === 'burn' && Number.isInteger(e.at)) return `The Dragon burns the ${pn(e.piece)} on ${square(e.at)}`;
-    if (e.kind === 'scorch' && Number.isInteger(e.at)) return `Fireball: the Dragon on ${square(e.at)} is scorched (${e.n >= 2 ? 2 : 1} of 2)${e.n >= 2 ? ': any piece can capture it now' : ''}`;
-    if (e.kind === 'trade') return Number.isInteger(e.a) && Number.isInteger(e.b) ? `Changeling: ${square(e.a)} and ${square(e.b)} traded places` : 'Changeling: no safe trade';
+    if (e.kind === 'shot' && Number.isInteger(e.at)) return CM.t('moments.fx.shot', {sq: square(e.at), shotPiece: pc(e.piece)});
+    if (e.kind === 'burn' && Number.isInteger(e.at)) return CM.t('moments.fx.burn', {sq: square(e.at), burnedPiece: pc(e.piece)});
+    if (e.kind === 'scorch' && Number.isInteger(e.at)) return CM.t(e.n >= 2 ? 'moments.fx.scorch.final' : 'moments.fx.scorch.first', {sq: square(e.at)});
+    if (e.kind === 'trade') return CM.t(Number.isInteger(e.a) && Number.isInteger(e.b) ? 'moments.fx.trade' : 'moments.fx.trade.none', {sq: square(e.a), sq2: square(e.b)});
     return '';
   }
 
@@ -111,7 +110,7 @@
   const LOCK_MS = 300;
   const locked = D => performance.now() < D.lockUntil;
   function onRepeat(e) {
-    if (e.repeat && (e.key === 'Enter' || e.key === ' ') && (curtain || duel)) { e.preventDefault(); e.stopPropagation(); }
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ') && (curtain || duel)) { e.preventDefault(); e.stopPropagation(); } // i18n-ok: key name
   }
 
   // A running world sweep holds back the curtain and game over.
@@ -129,39 +128,39 @@
   // ---------------------------------------------------------------- handoff curtain
   function summary(m) {
     if (!m || m.from == null) return '';
-    const who = m.seat + (m.army && m.army !== m.seat ? ` (${m.army} army)` : '');
-    return `${who} played ${square(m.from)} → ${square(m.to)}${m.card ? ` with ${cardName(m.card)}` : ''}.`;
+    const viaArmy = !!(m.army && m.army !== m.seat);
+    return CM.t('moments.summary' + (viaArmy ? '.army' : '') + (m.card ? '.card' : ''), {moverSeat: m.seat, moverArmy: m.army, from: square(m.from), to: square(m.to), playedCard: m.card});
   }
   function details(m) {
     const out = [];
-    if (m.timeout) out.push('Time ran out: a random move was played');
-    if (m.outcome === 'capture won') out.push('Won the duel');
-    if (m.outcome === 'defended') out.push('Lost the duel; the attacker fell');
-    else if (m.captured) out.push(`Captured a ${PIECE[m.captured.toLowerCase()].toLowerCase()}`);
+    if (m.timeout) out.push(CM.t('moments.detail.timeout'));
+    if (m.outcome === 'capture won') out.push(CM.t('moments.detail.won'));
+    if (m.outcome === 'defended') out.push(CM.t('moments.detail.lost'));
+    else if (m.captured) out.push(CM.t('moments.detail.captured', {capturedPiece: m.captured}));
     // Name the scorer when it is not the mover (a defended duel scores for the defender).
-    if (m.gain) out.push(`+${plural(m.gain, 'point')}${m.scorer && m.scorer !== m.seat ? ` to ${m.scorer}` : ''}`);
+    if (m.gain) out.push(CM.t(m.scorer && m.scorer !== m.seat ? 'moments.detail.gain.to' : 'moments.detail.gain', {n: m.gain, scorerSeat: m.scorer}));
     // Ashen Foal: the capturing knight leaves a pawn behind (game.js resolveMove: not from the back ranks).
     const foal = m.card === 'phoenix' || !!(CM.match.s && (CM.match.s.laws || []).includes('phoenix')); // Unhinged: a law
-    if (foal && m.outcome !== 'defended' && m.captured && m.piece && m.piece.toLowerCase() === 'n' && m.from >= 8 && m.from < 56) out.push(`Left a pawn on ${square(m.from)}`);
-    if (m.promo) out.push(`Promoted to a ${PIECE[m.promo].toLowerCase()}`);
-    if (m.bonusMs) out.push(`+${Math.round(m.bonusMs / 1000)} s banked`);
+    if (foal && m.outcome !== 'defended' && m.captured && m.piece && m.piece.toLowerCase() === 'n' && m.from >= 8 && m.from < 56) out.push(CM.t('moments.detail.foal', {sq: square(m.from)}));
+    if (m.promo) out.push(CM.t('moments.detail.promoted', {promoPiece: m.promo}));
+    if (m.bonusMs) out.push(CM.t('moments.detail.bonus', {n: Math.round(m.bonusMs / 1000)}));
     for (const e of m.effects || []) { const t = effectText(e); if (t) out.push(t); }
     // Pandemonium: a move card played under it is a law from now on. Unhinged: lastMove.law says whether it
     // became one and which law it replaced (engine resolveMove).
     const s = CM.match.s, laws = s && s.laws, law = s && s.table === 'unhinged' && s.lastMove ? s.lastMove.law : undefined;
-    if (law) out.push(`${cardName(m.card)} is now a law${law.replaces ? `, replacing ${cardName(law.replaces)}` : ''}`);
-    else if (law === undefined && m.card && laws && laws[laws.length - 1] === m.card) out.push(`${cardName(m.card)} is now a law`);
-    return out.join(' · ');
+    if (law) out.push(CM.t(law.replaces ? 'moments.detail.law.replacing' : 'moments.detail.law', {lawCard: m.card, replacedCard: law.replaces}));
+    else if (law === undefined && m.card && laws && laws[laws.length - 1] === m.card) out.push(CM.t('moments.detail.law', {lawCard: m.card}));
+    return out.join(CM.t('moments.detail.sep'));
   }
   function dieNode(value) {
     const wrap = h('div', 'mo-die');
     wrap.setAttribute('role', 'img');
-    wrap.setAttribute('aria-label', `Chaos die shows ${value}`);
+    wrap.setAttribute('aria-label', CM.t('moments.die.label', {value}));
     wrap.dataset.value = value;
     const burst = h('div', 'mo-die__burst');
     const cube = h('div', 'mo-die__cube');
     for (let f = 1; f <= 6; f++) {
-      const face = h('div', `mo-die__face mo-die__face--${f}`);
+      const face = h('div', `mo-die__face mo-die__face--${f}`); // i18n-ok: CSS class names
       for (let i = 1; i <= 9; i++) {
         const pip = h('span', 'mo-die__pip');
         if (PIPS[f].includes(i)) pip.classList.add('is-on');
@@ -177,19 +176,17 @@
   // The curtain's control line after Borrowed Banners or a Treaty: who moves which army, and when the swap ends ('' if none).
   function swapLine(d) {
     const m = d.move || {}, s = CM.match.s || {}, again = d.from === d.to, treaty = s.swapped && !s.loanMask;
-    const lead = again ? 'Your move again: ' : '';
     if (d.to !== d.army) {
-      if (treaty && m.card !== 'swap' && !again) return `You command the ${d.army} army (Treaty).`;
-      const card = treaty ? 'the Treaty' : 'Borrowed Banners', how = treaty ? 'from now on' : 'for this one move';
-      return `${lead}${card} swapped the armies. You move the ${d.army} army ${how}; it is at the bottom of the board.`;
+      if (treaty && m.card !== 'swap' && !again) return CM.t('moments.swap.command', {commandArmy: d.army});
+      return CM.t('moments.swap.' + (treaty ? 'treaty' : 'banners') + (again ? '.again' : ''), {moveArmy: d.army});
     }
-    if (m.army && m.seat && m.army !== m.seat) return `${lead}${again ? 'the' : 'The'} swap is over. You move your own ${d.army} army again.`;
+    if (m.army && m.seat && m.army !== m.seat) return CM.t(again ? 'moments.swap.over.again' : 'moments.swap.over', {ownArmy: d.army});
     return '';
   }
   function buildCurtain(d) {
     const m = d.move || {};
     const body = h('div', 'mo-curtain__content');
-    const kicker = h('p', 'mo-kicker mo-kicker--pause', 'Clocks paused');
+    const kicker = h('p', 'mo-kicker mo-kicker--pause', CM.t('moments.curtain.paused'));
     const line = swapLine(d), sub = line ? h('p', 'mo-curtain__sub', line) : null;
     const slip = h('div', 'mo-slip');
     slip.append(h('p', 'mo-slip__move', summary(m)));
@@ -197,7 +194,7 @@
     if (more) slip.append(h('p', 'mo-slip__more', more));
     if (m.world) {
       const w = h('p', 'mo-slip__world');
-      w.append(h('strong', null, `${cardName(m.world)}: `), document.createTextNode(CM.cardText(m.world)));
+      w.append(h('strong', null, CM.t('moments.slip.world', {worldCard: m.world})), document.createTextNode(CM.cardText(m.world)));
       slip.append(w);
     }
     const stage = h('div', 'mo-stage');
@@ -212,11 +209,11 @@
       slot.append(card);
       const row = h('div', 'mo-draw__row');
       row.append(deck, slot);
-      draw.append(row, h('p', 'mo-caption', `${m.seat} drew a card`));
+      draw.append(row, h('p', 'mo-caption', CM.t('moments.caption.drew', {drawSeat: m.seat})));
       stage.append(draw);
       anim.push(start => flyCard(deck, card, start));
     } else if (m.seat) {
-      stage.append(h('p', 'mo-caption mo-caption--quiet', `${m.seat}'s deck is empty`));
+      stage.append(h('p', 'mo-caption mo-caption--quiet', CM.t('moments.caption.empty', {deckSeat: m.seat})));
     }
     // World die (docs/design/chaos-activation.md): m.roll = {die, sides, woke}; a woken id wakes for both players.
     if (m.roll) {
@@ -224,9 +221,9 @@
       const block = h('div', 'mo-roll' + (six ? ' is-woke' : ''));
       const die = dieNode(m.roll.die);
       const caption = h('p', 'mo-caption mo-roll__text');
-      const result = h('span', six ? 'mo-roll__awake' : null, six ? `${cardName(m.roll.woke)} wakes for both players` : 'No match. World cards stay dormant');
+      const result = h('span', six ? 'mo-roll__awake' : null, six ? CM.t('moments.roll.woke', {wokeCard: m.roll.woke}) : CM.t('moments.roll.none'));
       if (six) result.insertAdjacentHTML('afterbegin', svg('<path d="m32 4 6 18 18-6-12 15 14 11-19 1 1 19-10-16-10 16 1-19-19-1 14-11L4 16l18 6Z"/>', 'mo-roll__spark'));
-      caption.append(h('strong', null, `Chaos die: ${m.roll.die}`), result);
+      caption.append(h('strong', null, CM.t('moments.roll.die', {value: m.roll.die})), result);
       block.append(die.wrap, caption);
       stage.append(block);
       anim.push(start => {
@@ -235,7 +232,7 @@
         if (CM.fx) later(() => CM.fx.cue(six ? 'wake' : 'roll'), at);
       });
     }
-    const go = button('btn btn--primary btn--large mo-curtain__go', `I'm ${d.to} — reveal`);
+    const go = button('btn btn--primary btn--large mo-curtain__go', CM.t('moments.curtain.reveal', {toSeat: d.to}));
     // lead and info are display:contents on wide screens and become two columns on short landscape.
     const lead = h('div', 'mo-curtain__lead'), info = h('div', 'mo-curtain__info');
     lead.append(kicker, ...(sub ? [sub] : []), go);
@@ -279,7 +276,7 @@
     if (g !== gen || CM.match.phase !== 'handoff' || curtain) return;
     const parts = buildCurtain(d);
     const c = curtain = {ready: false, leaving: false, handle: null};
-    c.handle = openDialog({title: `Pass to ${d.to}`, body: parts.body, actions: [], dismissible: false, className: 'mo-curtain' + (instant ? ' is-instant' : '')});
+    c.handle = openDialog({title: CM.t('moments.curtain.pass', {toSeat: d.to}), body: parts.body, actions: [], dismissible: false, className: 'mo-curtain' + (instant ? ' is-instant' : '')});
     if (instant) cover('curtain', true);
     const title = c.handle.element.querySelector('.cm-dialog__title');
     if (title) parts.kicker.after(title);
@@ -328,21 +325,21 @@
     el.setAttribute('role', 'status');
     const band = h('div', 'mo-banner__band');
     const text = h('div', 'mo-banner__text');
-    text.append(h('p', 'mo-kicker mo-kicker--chaos', opening ? 'This game\'s world' : 'The world changes'), h('p', 'mo-banner__name', CM.cardName(id)), h('p', 'mo-banner__rule', CM.cardText(id)));
-    if (cards[replaced]) text.append(h('p', 'mo-banner__replaces', `Replaces ${CM.cardName(replaced)}`));
+    text.append(h('p', 'mo-kicker mo-kicker--chaos', CM.t(opening ? 'moments.banner.opening' : 'moments.banner.changes')), h('p', 'mo-banner__name', CM.cardName(id)), h('p', 'mo-banner__rule', CM.cardText(id)));
+    if (cards[replaced]) text.append(h('p', 'mo-banner__replaces', CM.t('moments.banner.replaces', {replacedCard: replaced})));
     band.append(text);
     el.append(band);
     const rect = CM.table && CM.table.boardRect && CM.table.boardRect();
-    el.style.top = rect ? `${rect.top + rect.height / 2}px` : '50%';
+    el.style.top = rect ? `${rect.top + rect.height / 2}px` : '50%'; // i18n-ok: CSS pixel value
     const b = banner = {el, sweeping: !reduced(), anim: null};
-    const onKey = e => { if (e.key === 'Escape' && banner === b) { e.preventDefault(); endBanner(); } };
+    const onKey = e => { if (e.key === 'Escape' && banner === b) { e.preventDefault(); endBanner(); } }; // i18n-ok: key name
     b.offKey = () => document.removeEventListener('keydown', onKey, true);
     document.addEventListener('keydown', onKey, true);
     if (reduced()) {
-      band.append(button('btn btn--quiet mo-banner__close', 'Dismiss', endBanner));
+      band.append(button('btn btn--quiet mo-banner__close', CM.t('moments.banner.dismiss'), endBanner));
     } else {
       band.addEventListener('click', endBanner);
-      band.setAttribute('aria-label', `${card[1]}. ${card[2]} Tap to skip.`);
+      band.setAttribute('aria-label', CM.t('moments.banner.skip', {name: CM.cardName(id), rule: CM.cardText(id)}));
     }
     root.append(el);
     if (!reduced()) {
@@ -378,7 +375,7 @@
   const FX_CUE = {hit: 'fight-hit', armour: 'fight-hit', block: 'fight-block', parry: 'fight-block', smash: 'fight-special'};
   const touchPads = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
   function hpBar(side, name, role) {
-    const el = h('div', `mo-hp mo-hp--${side}`);
+    const el = h('div', `mo-hp mo-hp--${side}`); // i18n-ok: CSS class names
     const top = h('div', 'mo-hp__top');
     top.append(h('span', 'mo-hp__name', name), h('small', null, role));
     const track = h('div', 'mo-hp__track'), chunk = h('div', 'mo-hp__chunk'), fill = h('div', 'mo-hp__fill');
@@ -397,7 +394,7 @@
     else bar.chunk.style.transform = `scaleX(${q})`;
     bar.el.classList.toggle('is-low', q <= .3);
     bar.num.textContent = `${Math.max(0, hp)} / ${max}`;
-    bar.el.setAttribute('aria-label', `Health ${Math.max(0, hp)} of ${max}`);
+    bar.el.setAttribute('aria-label', CM.t('moments.duel.health', {hp: Math.max(0, hp), max}));
   }
   function stageFighter(piece, side) {
     const el = h('div', `fl-f fl-f--${side}`);
@@ -410,18 +407,18 @@
   }
   function keyLegend(side) {
     const k = t => `<kbd>${t}</kbd>`;
-    const el = h('p', `fl-keys fl-keys--${side}`);
+    const el = h('p', `fl-keys fl-keys--${side}`); // i18n-ok: CSS class names
     el.innerHTML = side === 'a'
-      ? `${k('A')}${k('D')} move ${k('W')} jump ${k('S')} guard<br>${k('F')} strike ${k('G')} special`
-      : `${k('\u2190')}${k('\u2192')} move ${k('\u2191')} jump ${k('\u2193')} guard<br>${k('K')} strike ${k('L')} special`;
+      ? CM.t('moments.duel.keys.top', {move: k('A') + k('D'), jump: k('W'), guard: k('S')}) + '<br>' + CM.t('moments.duel.keys.bottom', {strike: k('F'), special: k('G')})
+      : CM.t('moments.duel.keys.top', {move: k('\u2190') + k('\u2192'), jump: k('\u2191'), guard: k('\u2193')}) + '<br>' + CM.t('moments.duel.keys.bottom', {strike: k('K'), special: k('L')});
     return el;
   }
   function touchPad(side, D) {
-    const el = h('div', `fl-pad fl-pad--${side}`);
+    const el = h('div', `fl-pad fl-pad--${side}`); // i18n-ok: CSS class names
     el.dataset.seat = (side === 'a') !== D.flip ? D.d.attacker : D.d.defender;
     const dpad = h('div', 'fl-dpad'), acts = h('div', 'fl-acts');
     const btn = (label, key, cls, aria) => {
-      const b = button(`fl-btn ${cls || ''}`, label);
+      const b = button(`fl-btn ${cls || ''}`, label); // i18n-ok: CSS class names
       b.setAttribute('aria-label', aria || label);
       const [seat, k] = control(D, side === 'a' ? 0 : 1, key), bit = CM.fighter.KEY[k];
       const on = e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch {} D.pad[seat] |= bit; b.classList.add('is-down'); };
@@ -431,8 +428,8 @@
       b.addEventListener('contextmenu', e => e.preventDefault());
       return b;
     };
-    dpad.append(h('span'), btn('\u25b2', 'U', '', 'Jump'), h('span'), btn('\u25c0', 'L', '', 'Left'), btn('\u25bc', 'D', '', 'Guard'), btn('\u25b6', 'R', '', 'Right'));
-    acts.append(btn('Special', 'B', 'fl-btn--act fl-btn--sp'), btn('Strike', 'A', 'fl-btn--act'));
+    dpad.append(h('span'), btn('\u25b2', 'U', '', CM.t('moments.pad.jump')), h('span'), btn('\u25c0', 'L', '', CM.t('moments.pad.left')), btn('\u25bc', 'D', '', gName(1)), btn('\u25b6', 'R', '', CM.t('moments.pad.right')));
+    acts.append(btn(gName(2), 'B', 'fl-btn--act fl-btn--sp'), btn(gName(0), 'A', 'fl-btn--act'));
     el.append(dpad, acts);
     return el;
   }
@@ -441,18 +438,18 @@
     const att = (s && s.b[d.from]) || (d.army === 'White' ? 'P' : 'p');
     const def = (s && s.b[d.to]) || (d.army === 'White' ? 'p' : 'P');
     const live = !!d.live && !online();
-    const body = h('div', `mo-duel__content fl${live ? ' is-live' : ' is-picks'}${live && touchPads() ? ' fl-touch' : ''}`);
+    const body = h('div', `mo-duel__content fl${live ? ' is-live' : ' is-picks'}${live && touchPads() ? ' fl-touch' : ''}`); // i18n-ok: CSS class names
     // HUD
     const hud = h('div', 'mo-hud');
     // White always fights on the left (A D W S F G), Black on the right (arrows K L), whoever attacks: when Black
     // attacks, the sim (attacker 0, defender 1) is drawn mirrored and the controls are mapped to match.
     const flip = att !== att.toUpperCase();
-    const A = hpBar(flip ? 'b' : 'a', `${d.attacker} \u00b7 ${PIECE[att.toLowerCase()]}`, 'Attacker');
-    const B = hpBar(flip ? 'a' : 'b', `${d.defender} \u00b7 ${PIECE[def.toLowerCase()]}`, 'Defender');
-    const badge = h('div', 'mo-hud__badge'), badgeN = h('span', 'mo-hud__n'), badgeK = h('small', null, live ? 'sec' : `of ${DUEL_ROUNDS}`);
+    const A = hpBar(flip ? 'b' : 'a', CM.t('moments.duel.fighter', {fighterSeat: d.attacker, fighterPieceLabel: att}), CM.t('moments.duel.attacker'));
+    const B = hpBar(flip ? 'a' : 'b', CM.t('moments.duel.fighter', {fighterSeat: d.defender, fighterPieceLabel: def}), CM.t('moments.duel.defender'));
+    const badge = h('div', 'mo-hud__badge'), badgeN = h('span', 'mo-hud__n'), badgeK = h('small', null, CM.t(live ? 'moments.duel.sec' : 'moments.duel.of', {total: DUEL_ROUNDS}));
     badge.append(badgeN, badgeK);
     hud.append(flip ? B.el : A.el, badge, flip ? A.el : B.el);
-    const head = h('p', 'mo-kicker mo-kicker--chaos mo-duel__kicker', 'Trial by Combat');
+    const head = h('p', 'mo-kicker mo-kicker--chaos mo-duel__kicker', CM.cardName('duel'));
     const round = h('p', 'mo-duel__round visually-hidden');
     // Stage
     const stage = h('div', 'fl-stage');
@@ -473,16 +470,16 @@
         CM.session.duelChoose(i, CM.match.seat || duel.seat);
       });
       b.dataset.g = i;
-      b.innerHTML = `<span class="mo-gesture__face">${svg(g.icon, 'mo-gesture__icon')}<span class="mo-gesture__name">${g.name}</span><span class="mo-gesture__rule">${g.rule}</span></span>`;
-      b.setAttribute('aria-label', `${g.name}, ${g.rule}`);
+      b.innerHTML = `<span class="mo-gesture__face">${svg(g.icon, 'mo-gesture__icon')}<span class="mo-gesture__name">${CM.esc(gName(i))}</span><span class="mo-gesture__rule">${CM.esc(gRule(i))}</span></span>`;
+      b.setAttribute('aria-label', CM.t('moments.gesture.label', {name: gName(i), rule: gRule(i)}));
       grid.append(b);
       return b;
     });
-    choose.append(prompt, grid, h('p', 'mo-view__hint', 'Strike hits 2, Special 4. Guard takes 1 from a Strike and stops a Special.'));
+    choose.append(prompt, grid, h('p', 'mo-view__hint', CM.t('moments.duel.hint')));
     const pass = h('div', 'mo-view mo-view--pass');
     const passTitle = h('p', 'mo-view__title');
     const passGo = button('btn btn--primary btn--large', '', () => { if (duel && duel.stage === 'sealed' && !locked(duel)) showChoose(); });
-    const passKicker = h('p', 'mo-kicker', 'Choice sealed'), passHint = h('p', 'mo-view__hint', 'Hand over the device. The first choice stays hidden.');
+    const passKicker = h('p', 'mo-kicker', CM.t('moments.duel.sealed')), passHint = h('p', 'mo-view__hint', CM.t('moments.duel.hand.over'));
     pass.append(passKicker, passTitle, passHint, passGo);
     const result = h('div', 'mo-view mo-view--result');
     const line = h('p', 'mo-view__title mo-result__line');
@@ -494,13 +491,13 @@
     });
     result.append(line, sub, next);
     const fight = h('div', 'mo-view mo-view--fight');
-    const pauseBtn = button('btn btn--quiet fl-pause', 'Pause', () => { if (duel && duel.live) setPaused(duel, !duel.paused); });
+    const pauseBtn = button('btn btn--quiet fl-pause', CM.t('moments.duel.pause'), () => { if (duel && duel.live) setPaused(duel, !duel.paused); });
     fight.append(pauseBtn);
     mid.append(choose, pass, result, fight);
     if (live) foot.append(keyLegend('a'), mid, keyLegend('b'));
     else foot.append(mid);
     body.append(head, round, hud, stage, foot);
-    const handle = openDialog({title: 'Trial by Combat', body, actions: [], dismissible: false, className: 'mo-duel'});
+    const handle = openDialog({title: CM.cardName('duel'), body, actions: [], dismissible: false, className: 'mo-duel'});
     const t = handle.element.querySelector('.cm-dialog__title');
     if (t) t.classList.add('visually-hidden');
     const D = duel = {handle, stage: '', seat: d.seat, d, live, flip, A, B, badgeN, round, prompt, gestureButtons, passTitle, passGo, passKicker, passHint,
@@ -563,19 +560,19 @@
       const x = p.x, y = st.clientHeight * .58 - f.y * p.k;
       const cls = e.k === 'smash' ? 'is-special' : e.k === 'block' || e.k === 'parry' ? 'is-block' : '';
       if (!reduced()) {
-        const sp = h('div', `fl-spark ${cls}`);
-        sp.style.left = `${x - p.dir * 20}px`; sp.style.top = `${y}px`;
+        const sp = h('div', `fl-spark ${cls}`); // i18n-ok: CSS class names
+        sp.style.left = `${x - p.dir * 20}px`; sp.style.top = `${y}px`; // i18n-ok: CSS pixel values
         st.append(sp);
         sp.animate([{transform: 'scale(.3)', opacity: 1}, {transform: 'scale(1.3)', opacity: 0}], {duration: 260, easing: 'ease-out'}).finished.then(() => sp.remove(), () => sp.remove());
         if (e.k === 'smash' || e.k === 'parry') shake(D, e.k === 'smash' ? 9 : 5);
       }
       if (numbers) floatNum(D, x, y - 30, `\u2212${e.n}`, cls);
-      if (e.k === 'parry') floatNum(D, place(D, D.sim.f[1 - e.i]).x, y - 70, 'Parry!', 'is-block');
+      if (e.k === 'parry') floatNum(D, place(D, D.sim.f[1 - e.i]).x, y - 70, CM.t('moments.call.parry'), 'is-block');
     }
   }
   function floatNum(D, x, y, text, cls) {
-    const n = h('div', `fl-num ${cls || ''}`, text);
-    n.style.left = `${x}px`; n.style.top = `${y}px`;
+    const n = h('div', `fl-num ${cls || ''}`, text); // i18n-ok: CSS class names
+    n.style.left = `${x}px`; n.style.top = `${y}px`; // i18n-ok: CSS pixel values
     D.stage$.append(n);
     const a = reduced()
       ? n.animate([{opacity: 0}, {opacity: 1, offset: .15}, {opacity: 1, offset: .8}, {opacity: 0}], {duration: 900})
@@ -605,7 +602,7 @@
     D.pauseBtn.focus({preventScroll: true});
     D.keyDown = e => {
       if (duel !== D || D.stage !== 'fight') return;
-      if (e.key === 'Escape') { e.preventDefault(); setPaused(D, !D.paused); return; }
+      if (e.key === 'Escape') { e.preventDefault(); setPaused(D, !D.paused); return; } // i18n-ok: key name
       const k = LIVE_KEYS[e.code];
       if (!k) return;
       e.preventDefault();
@@ -620,10 +617,10 @@
     addEventListener('blur', D.blur);
     document.addEventListener('visibilitychange', D.hidden);
     D.running = false;
-    callOut(D, 'Ready', '', 700);
+    callOut(D, CM.t('moments.call.ready'), '', 700);
     later(() => {
       if (duel !== D || D.paused || D.running) return; // a pause during Ready: Resume starts the fight
-      callOut(D, 'Fight!', '', 700);
+      callOut(D, CM.t('moments.call.fight'), '', 700);
       CM.fx.cue('fight-start');
       later(() => { if (duel === D && !D.paused && !D.running) go(D); }, 300);
     }, 700);
@@ -655,8 +652,8 @@
     if (D.stage !== 'fight' || D.sim.over || D.paused === on) return;
     D.paused = on;
     D.held = [0, 0];
-    D.pauseBtn.textContent = on ? 'Resume' : 'Pause';
-    if (on) { D.running = false; cancelAnimationFrame(D.raf); callOut(D, 'Paused', 'is-paused', 300, true); }
+    D.pauseBtn.textContent = CM.t(on ? 'moments.duel.resume' : 'moments.duel.pause');
+    if (on) { D.running = false; cancelAnimationFrame(D.raf); callOut(D, CM.t('moments.call.paused'), 'is-paused', 300, true); }
     else { D.callText.getAnimations().forEach(a => a.cancel()); D.callText.style.opacity = ''; go(D); }
   }
   function stopLive(D) {
@@ -669,7 +666,7 @@
     D.stage = 'ending';
     drawStage(D);
     const ko = D.sim.end === 'ko';
-    callOut(D, ko ? 'K.O.' : 'Time', ko ? 'is-ko' : 'is-time', 900, true);
+    callOut(D, CM.t(ko ? 'moments.call.ko' : 'moments.call.time'), ko ? 'is-ko' : 'is-time', 900, true);
     CM.fx.cue(ko ? 'fight-ko' : 'fight-time');
     shake(D, 10);
     const h2 = D.sim.f.map(f => f.hp);
@@ -681,8 +678,8 @@
     D.stage = 'choose';
     D.F.forEach(f => { f.pick.textContent = ''; });
     D.stage$.classList.remove('is-revealed');
-    D.prompt.textContent = `${D.seat}, choose your move`;
-    D.round.textContent = `Round ${D.d.round} of ${DUEL_ROUNDS}`;
+    D.prompt.textContent = CM.t('moments.duel.choose', {chooseSeat: D.seat});
+    D.round.textContent = CM.t('moments.duel.round', {round: D.d.round, total: DUEL_ROUNDS});
     D.badgeN.textContent = String(Math.min(D.d.round, DUEL_ROUNDS));
     showView('choose');
     if (!reduced()) D.views.choose.animate([{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}], {duration: 240, easing: ease().enter});
@@ -692,25 +689,31 @@
   function showWaiting(seat, sealed) {
     const D = duel;
     D.stage = 'waiting';
-    D.round.textContent = `Round ${D.d.round} of ${DUEL_ROUNDS}`;
+    D.round.textContent = CM.t('moments.duel.round', {round: D.d.round, total: DUEL_ROUNDS});
     D.badgeN.textContent = String(Math.min(D.d.round, DUEL_ROUNDS));
-    D.passKicker.textContent = sealed ? 'Choice sealed' : 'Choice pending';
-    D.passTitle.textContent = `Waiting for ${seat}`;
-    D.passHint.textContent = sealed ? 'Your choice stays hidden until both fighters have chosen.' : `${seat} is choosing in secret.`;
+    D.passKicker.textContent = CM.t(sealed ? 'moments.duel.sealed' : 'moments.duel.pending');
+    D.passTitle.textContent = CM.t('moments.duel.waiting', {waitSeat: seat});
+    D.passHint.textContent = CM.t(sealed ? 'moments.duel.stay.hidden' : 'moments.duel.choosing.secret', {waitSeat: seat});
     D.passGo.hidden = true;
     showView('pass');
   }
   function roundLine(a, b) {
-    if (a === b) return a === 1 ? 'Both guard. Nothing lands.' : `Both chose ${GESTURES[a].name}. Both take ${a === 2 ? 4 : 2}.`;
+    if (a === b) return a === 1 ? CM.t('moments.round.both.guard') : CM.t('moments.round.both.chose', {gesture: gName(a), n: a === 2 ? 4 : 2});
     const win = b === (a + 1) % 3 ? a : b, lose = win === a ? b : a;
-    return `${GESTURES[win].name} beats ${GESTURES[lose].name}.`;
+    return CM.t('moments.round.beats', {win: gName(win), lose: gName(lose)});
+  }
+  // The duel's result sentence (time: it ended on the clock or after the last round).
+  function duelLine(d, time, max) {
+    const won = d.outcome === 'capture won', pct = i => Math.round(100 * Math.max(0, d.h[i]) / max[i]);
+    const p = {attackerSeat: d.attacker, defenderSeat: d.defender, sq: square(d.to), aPct: pct(0), dPct: pct(1)};
+    return CM.t(time ? (won ? 'moments.duel.time.won' : 'moments.duel.time.held') : (won ? 'moments.duel.won' : 'moments.duel.held'), p);
   }
   // Act one round out: fighters close in, the sim plays both picks, then the event's numbers stand.
   function actRound(D, a, b, before, d, done) {
     const S = D.sim, FIGHT = CM.fighter.FIGHT, KEY = CM.fighter.KEY;
     S.over = null; S.end = null; S.stop = 0; S.t = 0;
     S.f.forEach((f, i) => { Object.assign(f, {x: 500 + (i ? 70 : -70), y: 0, vy: 0, vx: 0, dir: i ? -1 : 1, act: 'idle', at: 0, prev: 0, hit: false, hp: 99}); });
-    D.F[0].pick.textContent = GESTURES[a].name; D.F[1].pick.textContent = GESTURES[b].name;
+    D.F[0].pick.textContent = gName(a); D.F[1].pick.textContent = gName(b);
     D.stage$.classList.add('is-revealed');
     const key = p => p === 1 ? KEY.D : p === 0 ? KEY.A : KEY.B;
     const settleRound = () => {
@@ -747,12 +750,8 @@
       if (d.stage === 'choose' && !D.stage) { startLive(D); return; }
       if (d.stage !== 'done') return;
       D.stage = 'done';
-      const won = d.outcome === 'capture won';
-      const pct = i => Math.round(100 * Math.max(0, d.h[i]) / D.max[i]);
-      D.line.textContent = d.end === 'time'
-        ? (won ? `Time. ${d.attacker} has more left (${pct(0)}% to ${pct(1)}%) and takes ${square(d.to)}.` : `Time. ${d.defender} holds ${square(d.to)} (${pct(1)}% to ${pct(0)}%).`)
-        : (won ? `${d.attacker} wins the duel and takes ${square(d.to)}.` : `${d.defender} holds ${square(d.to)}. The attacker falls.`);
-      D.sub.textContent = `Health ${Math.max(0, d.h[0])} \u2013 ${Math.max(0, d.h[1])}.`;
+      D.line.textContent = duelLine(d, d.end === 'time', D.max);
+      D.sub.textContent = CM.t('moments.duel.health.line', {a: Math.max(0, d.h[0]), b: Math.max(0, d.h[1])});
       setContinue(D);
       showView('result');
       return;
@@ -763,19 +762,19 @@
     }
     if (d.stage === 'choose') { showChoose(); return; }
     if (d.stage === 'sealed') {
-      D.passKicker.textContent = 'Choice sealed';
-      D.passHint.textContent = 'Hand over the device. The first choice stays hidden.';
+      D.passKicker.textContent = CM.t('moments.duel.sealed');
+      D.passHint.textContent = CM.t('moments.duel.hand.over');
       D.passGo.hidden = false;
       D.stage = 'sealed';
-      D.passTitle.textContent = `Pass to ${d.seat}`;
-      D.passGo.textContent = `I'm ${d.seat} \u2014 choose`;
+      D.passTitle.textContent = CM.t('moments.curtain.pass', {toSeat: d.seat});
+      D.passGo.textContent = CM.t('moments.duel.im.choose', {toSeat: d.seat});
       showView('pass');
       D.passGo.focus({preventScroll: true});
       return;
     }
     const [a, b] = d.last;
     D.stage = d.stage === 'done' ? 'acting-done' : 'acting';
-    D.round.textContent = d.stage === 'done' ? (d.end === 'time' ? 'Time' : 'Final round') : `Round ${d.round - 1} of ${DUEL_ROUNDS}`;
+    D.round.textContent = d.stage === 'done' ? CM.t(d.end === 'time' ? 'moments.call.time' : 'moments.duel.final.round') : CM.t('moments.duel.round', {round: d.round - 1, total: DUEL_ROUNDS});
     D.prompt.textContent = '';
     showView('fight');
     D.pauseBtn.hidden = true;
@@ -785,17 +784,14 @@
       D.stage = d.stage;
       if (d.stage === 'round') {
         D.line.textContent = roundLine(a, b);
-        D.sub.textContent = `${d.attacker} \u2212${d.hit ? d.hit[0] : 0} \u00b7 ${d.defender} \u2212${d.hit ? d.hit[1] : 0}. ${d.seat} chooses first next round.`;
-        D.next.textContent = online() ? `Round ${d.round}` : `Round ${d.round}: pass to ${d.seat}`;
+        D.sub.textContent = CM.t('moments.duel.round.sub', {attackerSeat: d.attacker, hitA: d.hit ? d.hit[0] : 0, defenderSeat: d.defender, hitB: d.hit ? d.hit[1] : 0, firstSeat: d.seat});
+        D.next.textContent = online() ? CM.t('moments.duel.next.round', {round: d.round}) : CM.t('moments.duel.next.pass', {round: d.round, toSeat: d.seat});
         D.next.disabled = false;
       } else {
-        const won = d.outcome === 'capture won', ko = d.end !== 'time';
-        callOut(D, ko ? 'K.O.' : 'Time', ko ? 'is-ko' : 'is-time', 900, true);
+        const ko = d.end !== 'time';
+        callOut(D, CM.t(ko ? 'moments.call.ko' : 'moments.call.time'), ko ? 'is-ko' : 'is-time', 900, true);
         CM.fx.cue(ko ? 'fight-ko' : 'fight-time');
-        const pct = i => Math.round(100 * Math.max(0, d.h[i]) / D.max[i]);
-        D.line.textContent = ko
-          ? (won ? `${d.attacker} wins the duel and takes ${square(d.to)}.` : `${d.defender} holds ${square(d.to)}. The attacker falls.`)
-          : (won ? `Time. ${d.attacker} has more left (${pct(0)}% to ${pct(1)}%) and takes ${square(d.to)}.` : `Time. ${d.defender} holds ${square(d.to)} (${pct(1)}% to ${pct(0)}%).`);
+        D.line.textContent = duelLine(d, !ko, D.max);
         D.sub.textContent = roundLine(a, b);
         setContinue(D);
         // Online the clock runs on, so the result does not wait for a tap forever.
@@ -809,7 +805,7 @@
   function setContinue(D) {
     const ready = !!D.pending || online();
     D.next.disabled = !ready;
-    D.next.textContent = ready ? 'Continue' : 'Resolving\u2026';
+    D.next.textContent = CM.t(ready ? 'moments.duel.continue' : 'moments.duel.resolving');
     if (ready && (!document.activeElement || document.activeElement === document.body || D.handle.element.contains(document.activeElement))) D.next.focus({preventScroll: true});
   }
   function settleDuel(kind, d, g) {
@@ -842,19 +838,19 @@
     const order = ['q', 'n', 'r', 'b'];
     const el = h('div', 'mo-promo');
     el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-label', 'Promote pawn');
+    el.setAttribute('aria-label', CM.t('moments.promo.title'));
     const scrim = h('div', 'mo-promo__scrim');
     scrim.addEventListener('pointerdown', e => { e.preventDefault(); CM.session.promote(null); });
     const strip = h('div', 'mo-promo__strip');
     const choices = order.map(p => {
       const b = button('mo-promo__piece', null, () => CM.session.promote(p));
       b.dataset.piece = p;
-      b.setAttribute('aria-label', `Promote to ${PIECE[p].toLowerCase()}`);
+      b.setAttribute('aria-label', CM.t('moments.promo.to', {promoPiece: p}));
       b.innerHTML = chessman(white ? p.toUpperCase() : p);
       return b;
     });
     const cancel = button('mo-promo__cancel', null, () => CM.session.promote(null));
-    cancel.setAttribute('aria-label', 'Cancel promotion');
+    cancel.setAttribute('aria-label', CM.t('moments.promo.cancel'));
     cancel.innerHTML = svg('<path d="M20 20 44 44M44 20 20 44"/>', 'mo-promo__x');
     strip.append(...choices, cancel);
     el.append(scrim, strip);
@@ -881,9 +877,9 @@
       }
       P.up = up;
       strip.classList.toggle('is-up', up);
-      strip.style.setProperty('--sq', `${size}px`);
-      strip.style.left = `${left}px`;
-      strip.style.top = `${top}px`;
+      strip.style.setProperty('--sq', `${size}px`); // i18n-ok: CSS pixel value
+      strip.style.left = `${left}px`; // i18n-ok: CSS pixel value
+      strip.style.top = `${top}px`; // i18n-ok: CSS pixel value
     };
     P.place = place;
     place();
@@ -891,12 +887,12 @@
     el.addEventListener('keydown', e => {
       const i = items.indexOf(document.activeElement);
       const step = k => { e.preventDefault(); items[(Math.max(0, i) + k + items.length) % items.length].focus(); };
-      if (e.key === 'Escape') { e.preventDefault(); CM.session.promote(null); }
+      if (e.key === 'Escape') { e.preventDefault(); CM.session.promote(null); } // i18n-ok: key name
       else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') step(P.up ? -1 : 1);
       else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') step(P.up ? 1 : -1);
-      else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
-      else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
-      else if (e.key === 'Tab') step(e.shiftKey ? -1 : 1);
+      else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); } // i18n-ok: key name
+      else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); } // i18n-ok: key name
+      else if (e.key === 'Tab') step(e.shiftKey ? -1 : 1); // i18n-ok: key name
     });
     if (!reduced()) strip.animate([{opacity: 0, transform: `scaleY(.6)`}, {opacity: 1, transform: 'none'}], {duration: 150, easing: ease().enter});
     else strip.animate([{opacity: 0}, {opacity: 1}], {duration: 120});
@@ -916,8 +912,8 @@
   const HOWS = ['checkmate', 'time', 'resignation', 'abandoned', 'stalemate'];
   function describe(result) {
     const p = CM.i18n.parseResult(result), how = p.how;
-    const words = form => !how ? '' : HOWS.includes(how) ? CM.t(`result.${form}.${how}`)
-      : cards[how] ? CM.cardName(how) : CM.t(`result.${form}.other`, {how});
+    const words = form => !how ? '' : HOWS.includes(how) ? CM.t(`result.${form}.${how}`) // i18n-ok: string-table key built from the result form
+      : cards[how] ? CM.cardName(how) : CM.t(`result.${form}.other`, {how}); // i18n-ok: string-table key built from the result form
     const out = {detail: words('how'), lead: words('lead'), army: p.army, winner: p.winner, draw: p.draw, how};
     out.headline = p.winner ? CM.t('result.wins', {winnerSeat: p.winner}) : p.draw ? CM.t('result.draw') : p.raw ? CM.t('result.over') : '';
     return out;
@@ -937,20 +933,20 @@
     const scores = h('div', 'mo-over__scores');
     for (const seat of ['White', 'Black']) {
       const tile = h('div', 'mo-score' + (seat === winner ? ' is-winner' : ''));
-      tile.append(h('span', 'mo-score__seat', seat), h('span', 'mo-score__pts tabular', String(M.scores[seat] || 0)), h('span', 'mo-score__unit', 'points'));
+      tile.append(h('span', 'mo-score__seat', CM.seatName(seat)), h('span', 'mo-score__pts tabular', String(M.scores[seat] || 0)), h('span', 'mo-score__unit', CM.t('moments.over.points')));
       scores.append(tile);
     }
     body.append(scores);
     if (online()) { showOverOnline(v, body); return; }
     const handle = openDialog({title: v.headline, body, dismissible: false, className: 'mo-over-dialog', actions: [
-      {label: 'Title', kind: 'quiet', onClick: () => { CM.session.quit(); CM.shell.go('title'); }},
-      {label: 'Rematch', kind: 'primary', onClick: ev => {
+      {label: CM.t('moments.over.title'), kind: 'quiet', onClick: () => { CM.session.quit(); CM.shell.go('title'); }},
+      {label: CM.t('moments.over.rematch'), kind: 'primary', onClick: ev => {
         const btn = ev.currentTarget;
         if (btn.disabled) return false;
         btn.disabled = true;
         if (CM.session.start()) return undefined;
         btn.disabled = false;
-        CM.shell.toast('Both decks need to be full for a rematch. Open Collection from the title screen.');
+        CM.shell.toast(CM.t('moments.over.decks'));
         return false;
       }}
     ]});
@@ -964,17 +960,17 @@
     wait.setAttribute('role', 'status');
     body.append(wait);
     const handle = openDialog({title: v.headline, body, dismissible: false, className: 'mo-over-dialog', actions: [
-      {label: 'Leave room', kind: 'quiet', onClick: () => { leaveRoom(); }},
-      {label: 'Rematch', kind: 'primary', onClick: ev => {
+      {label: CM.t('moments.menu.leave.room'), kind: 'quiet', onClick: () => { leaveRoom(); }},
+      {label: CM.t('moments.over.rematch'), kind: 'primary', onClick: ev => {
         const btn = ev.currentTarget;
         if (btn.disabled) return false;
         const next = enemy(CM.match.seat); // colours swap for the next match
         if (!CM.decks.ready(next) || !CM.online.ready(CM.decks.get(next))) {
-          CM.shell.toast('Both decks need to be full for a rematch. Open Collection from the title screen.');
+          CM.shell.toast(CM.t('moments.over.decks'));
           return false;
         }
         btn.disabled = true;
-        wait.textContent = 'Waiting for your friend';
+        wait.textContent = CM.t('moments.over.wait.friend');
         return false;
       }}
     ]});
@@ -992,12 +988,12 @@
     CM.shell.go('title');
   }
   const REASONS = {
-    expired: 'This room has expired.', abandoned: 'Your friend left the room.', left: 'You left the room.', friend_left: 'Your friend left the room.',
-    gone: 'This room is gone.', replaced: 'Another tab took your seat.', server: 'The connection to the server was lost.'
+    expired: 'moments.reason.expired', abandoned: 'moments.reason.abandoned', left: 'moments.reason.left', friend_left: 'moments.reason.abandoned',
+    gone: 'moments.reason.gone', replaced: 'moments.reason.replaced', server: 'moments.reason.server'
   };
   function reasonCopy(code) {
     const copy = CM.screens && CM.screens.online && CM.screens.online.copy;
-    return (copy && code && copy(code)) || REASONS[code] || 'The room has closed.';
+    return (copy && code && copy(code)) || (Object.prototype.hasOwnProperty.call(REASONS, code) && CM.t(REASONS[code])) || CM.t('moments.reason.closed');
   }
   function closeRecon() {
     clearTimeout(reconTimer); reconTimer = 0;
@@ -1011,9 +1007,9 @@
       reconTimer = setTimeout(() => {
         reconTimer = 0;
         if (!onlineActive) return;
-        const body = h('p', 'mo-confirm', 'Trying to get back into the match. Your clock keeps running.');
-        const handle = recon = openDialog({title: 'Reconnecting', body, dismissible: false, className: 'mo-reconnect-dialog', actions: [
-          {label: 'Leave match', kind: 'danger', onClick: () => { leaveRoom(); }}
+        const body = h('p', 'mo-confirm', CM.t('moments.recon.body'));
+        const handle = recon = openDialog({title: CM.t('moments.recon.title'), body, dismissible: false, className: 'mo-reconnect-dialog', actions: [
+          {label: CM.t('moments.menu.leave.match'), kind: 'danger', onClick: () => { leaveRoom(); }}
         ]});
         handle.closed.then(() => { if (recon === handle) recon = null; });
       }, 3000);
@@ -1023,8 +1019,8 @@
       closeRecon();
       onlineActive = false;
       const code = d.reason || (d.error && d.error.code) || null;
-      openDialog({title: 'Room closed', body: h('p', 'mo-confirm', reasonCopy(code)), dismissible: false, className: 'mo-closed-dialog', actions: [
-        {label: 'Title', kind: 'primary', onClick: () => { CM.session.quit(); CM.shell.go('title'); }}
+      openDialog({title: CM.t('moments.closed.title'), body: h('p', 'mo-confirm', reasonCopy(code)), dismissible: false, className: 'mo-closed-dialog', actions: [
+        {label: CM.t('moments.over.title'), kind: 'primary', onClick: () => { CM.session.quit(); CM.shell.go('title'); }}
       ]});
     }
   }
@@ -1032,7 +1028,7 @@
   // ---------------------------------------------------------------- pause menu and how to play
   function confirm(title, text, label, act) {
     openDialog({title, body: `<p class="mo-confirm">${CM.esc(text)}</p>`, dismissible: true, actions: [
-      {label: 'Keep playing', kind: 'quiet'},
+      {label: CM.t('moments.menu.keep.playing'), kind: 'quiet'},
       {label, kind: 'danger', onClick: act}
     ]});
   }
@@ -1040,15 +1036,15 @@
   function soundRow() {
     const row = h('div', 'mo-menu__sound');
     if (!CM.sound) return row;
-    const label = h('span', 'mo-menu__sound-label', 'Sound');
+    const label = h('span', 'mo-menu__sound-label', CM.t('moments.menu.sound'));
     label.id = 'mo-sound-label';
     const group = h('div', 'segmented mo-menu__seg');
     group.setAttribute('role', 'group');
     group.setAttribute('aria-labelledby', 'mo-sound-label');
-    const names = {off: 'Off', low: 'Low', medium: 'Medium', high: 'High'};
+    const names = {off: 'moments.sound.off', low: 'moments.sound.low', medium: 'moments.sound.medium', high: 'moments.sound.high'};
     const paint = () => { for (const b of group.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.sound === CM.sound.level())); };
     for (const lv of CM.sound.levels) {
-      const b = button('', names[lv], () => { CM.sound.set(lv); paint(); if (lv !== 'off') CM.sound.play('cast', 2); });
+      const b = button('', CM.t(names[lv]), () => { CM.sound.set(lv); paint(); if (lv !== 'off') CM.sound.play('cast', 2); });
       b.dataset.sound = lv;
       group.append(b);
     }
@@ -1098,61 +1094,61 @@
     const body = h('div', 'mo-menu');
     if (online()) return onlineMenu();
     const live = M.phase === 'play' || M.phase === 'promote';
-    if (live) body.append(h('p', 'mo-menu__note', `${CM.session.activeSeat()} to move. The clock keeps running.`));
-    const resume = button('btn btn--primary btn--large mo-menu__btn', 'Resume', () => dlg && dlg.close());
-    const how = button('btn btn--quiet mo-menu__btn', 'How to play', () => howToPlay({back: pause}));
+    if (live) body.append(h('p', 'mo-menu__note', CM.t('moments.menu.to.move', {moverSeat: CM.session.activeSeat()})));
+    const resume = button('btn btn--primary btn--large mo-menu__btn', CM.t('moments.menu.resume'), () => dlg && dlg.close());
+    const how = button('btn btn--quiet mo-menu__btn', CM.t('moments.menu.how.to'), () => howToPlay({back: pause}));
     body.append(resume, how);
     if (CM.shell.fullscreen.supported()) {
-      const fs = button('btn btn--quiet mo-menu__btn', CM.shell.fullscreen.active() ? 'Exit fullscreen' : 'Fullscreen');
+      const fs = button('btn btn--quiet mo-menu__btn', CM.t(CM.shell.fullscreen.active() ? 'moments.menu.exit.fullscreen' : 'moments.menu.fullscreen'));
       fs.dataset.fullscreen = '';
       fs.setAttribute('aria-pressed', String(CM.shell.fullscreen.active()));
       body.append(fs);
     }
-    const resign = button('btn btn--quiet mo-menu__btn mo-menu__btn--danger', 'Resign', () => {
+    const resign = button('btn btn--quiet mo-menu__btn mo-menu__btn--danger', CM.t('moments.menu.resign'), () => {
       const seat = CM.session.activeSeat();
-      confirm('Resign this game?', `${seat} concedes and ${enemy(seat)} wins.`, 'Resign', () => { CM.session.resign(); });
+      confirm(CM.t('moments.menu.resign.title'), CM.t('moments.menu.concedes', {loserSeat: seat, winnerSeat: enemy(seat)}), CM.t('moments.menu.resign'), () => { CM.session.resign(); });
     });
     resign.disabled = !live;
-    const quit = button('btn btn--quiet mo-menu__btn', 'Quit to title', () => {
-      confirm('Quit to title?', 'This match ends without a result.', 'Quit', () => { CM.session.quit(); CM.shell.go('title'); });
+    const quit = button('btn btn--quiet mo-menu__btn', CM.t('moments.menu.quit.title'), () => {
+      confirm(CM.t('moments.menu.quit.confirm.title'), CM.t('moments.menu.quit.confirm'), CM.t('moments.menu.quit'), () => { CM.session.quit(); CM.shell.go('title'); });
     });
     body.append(resign, quit, soundRow(), langRow());
-    return openDialog({title: 'Menu', body, actions: [], dismissible: true, className: 'mo-menu-dialog'});
+    return openDialog({title: CM.t('moments.menu.title'), body, actions: [], dismissible: true, className: 'mo-menu-dialog'});
   }
   function onlineMenu() {
     const M = CM.match;
     const body = h('div', 'mo-menu');
     const live = M.phase !== 'over' && M.phase !== 'idle';
-    body.append(h('p', 'mo-menu__note', 'Playing online. Clocks keep running.'));
-    body.append(button('btn btn--primary btn--large mo-menu__btn', 'Resume', () => dlg && dlg.close()));
-    body.append(button('btn btn--quiet mo-menu__btn', 'How to play', () => howToPlay({back: pause})));
+    body.append(h('p', 'mo-menu__note', CM.t('moments.menu.online')));
+    body.append(button('btn btn--primary btn--large mo-menu__btn', CM.t('moments.menu.resume'), () => dlg && dlg.close()));
+    body.append(button('btn btn--quiet mo-menu__btn', CM.t('moments.menu.how.to'), () => howToPlay({back: pause})));
     if (CM.shell.fullscreen.supported()) {
-      const fs = button('btn btn--quiet mo-menu__btn', CM.shell.fullscreen.active() ? 'Exit fullscreen' : 'Fullscreen');
+      const fs = button('btn btn--quiet mo-menu__btn', CM.t(CM.shell.fullscreen.active() ? 'moments.menu.exit.fullscreen' : 'moments.menu.fullscreen'));
       fs.dataset.fullscreen = '';
       fs.setAttribute('aria-pressed', String(CM.shell.fullscreen.active()));
       body.append(fs);
     }
-    const resign = button('btn btn--quiet mo-menu__btn mo-menu__btn--danger', 'Resign', () => {
-      confirm('Resign this game?', `You concede and ${enemy(M.seat)} wins.`, 'Resign', () => { CM.session.resign(); });
+    const resign = button('btn btn--quiet mo-menu__btn mo-menu__btn--danger', CM.t('moments.menu.resign'), () => {
+      confirm(CM.t('moments.menu.resign.title'), CM.t('moments.menu.you.concede', {winnerSeat: enemy(M.seat)}), CM.t('moments.menu.resign'), () => { CM.session.resign(); });
     });
     resign.disabled = !live;
-    const leave = button('btn btn--quiet mo-menu__btn', live ? 'Leave match' : 'Leave room', () => {
+    const leave = button('btn btn--quiet mo-menu__btn', CM.t(live ? 'moments.menu.leave.match' : 'moments.menu.leave.room'), () => {
       if (!live) { leaveRoom(); return; }
-      confirm('Leave this match?', 'Leaving counts as resignation, and you leave the room.', 'Leave match', leaveRoom);
+      confirm(CM.t('moments.menu.leave.confirm.title'), CM.t('moments.menu.leave.confirm'), CM.t('moments.menu.leave.match'), leaveRoom);
     });
     body.append(resign, leave, soundRow(), langRow());
     const rtt = CM.online.state().rtt;
-    if (Number.isFinite(rtt)) body.append(h('p', 'mo-menu__rtt', `Connection ${Math.round(rtt)} ms`));
-    return openDialog({title: 'Menu', body, actions: [], dismissible: true, className: 'mo-menu-dialog'});
+    if (Number.isFinite(rtt)) body.append(h('p', 'mo-menu__rtt', CM.t('moments.menu.rtt', {rtt: Math.round(rtt)})));
+    return openDialog({title: CM.t('moments.menu.title'), body, actions: [], dismissible: true, className: 'mo-menu-dialog'});
   }
   const HOW = [
-    {title: 'Move and draw', text: 'Each turn, make one chess move. You then draw a card and pass the device. Clocks, hands and points belong to each player; captures score their chess value.',
+    {title: 'moments.how.1.title', text: 'moments.how.1.text',
       art: '<rect x="6" y="10" width="40" height="40" rx="3" fill="#ebecd0"/><path d="M6 20h10v10H6zM26 20h10v10H26zM16 30h10v10H16zM36 30h10v10H36zM16 10h10v10H16zM36 10h10v10H36zM6 40h10v10H6zM26 40h10v10H26z" fill="#739552"/><path d="M21 44V24" stroke="#1b2420" stroke-width="3" stroke-linecap="round"/><path d="m15 29 6-7 6 7" fill="none" stroke="#1b2420" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="44" y="22" width="16" height="22" rx="3" fill="#17382b" stroke="#f4c14f" stroke-width="2" transform="rotate(10 52 33)"/>'},
-    {title: 'Play a card before moving', text: 'Pick a card, then move. Its rule bends chess for that one move, like a pawn stepping sideways. Gold diamonds mark squares only the card unlocks. Played cards are spent.',
+    {title: 'moments.how.2.title', text: 'moments.how.2.text',
       art: '<rect x="4" y="12" width="22" height="30" rx="3" fill="#fbf1d9" stroke="#e7a23b" stroke-width="2"/><path d="M9 20h12M9 25h8" stroke="#5c6a61" stroke-width="2" stroke-linecap="round"/><path d="M28 27h10" stroke="#f4c14f" stroke-width="3" stroke-linecap="round"/><path d="m35 22 5 5-5 5" fill="none" stroke="#f4c14f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="42" y="16" width="20" height="20" fill="#739552"/><path d="m52 19 7 7-7 7-7-7Z" fill="#f4c14f" stroke="#1b2420" stroke-width="1.5"/>'},
-    {title: 'World cards and the die', text: 'World cards arrive dormant, each with its own number. After each of your moves, while you hold a dormant one, roll the die: the card whose number comes up wakes for both players. Playing a world sets how the game is won; a later world replaces it.',
+    {title: 'moments.how.3.title', text: 'moments.how.3.text',
       art: '<path d="m40 8 3 8 8-3-4 8 8 3-8 3 4 8-8-3-3 8-3-8-8 3 4-8-8-3 8-3-4-8 8 3Z" fill="#e05a4a" opacity=".85"/><rect x="10" y="22" width="30" height="30" rx="6" fill="#fffaf0" stroke="#1b2420" stroke-width="2.5"/><g fill="#1b2420"><circle cx="18" cy="30" r="2.6"/><circle cx="32" cy="30" r="2.6"/><circle cx="18" cy="37" r="2.6"/><circle cx="32" cy="37" r="2.6"/><circle cx="18" cy="44" r="2.6"/><circle cx="32" cy="44" r="2.6"/></g>'},
-    {title: 'Trial by Combat', text: 'In this world a capture between non-kings is a fight. Pass and Play fights live on one screen: move, jump, Guard, Strike (2) and Special (4); Guard takes 1 from a Strike and parries a Special. Online, both pick in secret each round, up to 5. Bigger pieces have more health; a tie goes to the defender.',
+    {title: 'moments.how.4.title', text: 'moments.how.4.text',
       art: '<path d="M4 50h56" stroke="#f4c14f" stroke-width="3" stroke-linecap="round"/><rect x="6" y="6" width="22" height="5" rx="1" fill="#f4c14f" transform="skewX(-14)"/><rect x="38" y="6" width="20" height="5" rx="1" fill="#f4c14f" transform="skewX(14)"/><path d="M14 48V34c0-6 4-10 9-10l3 4-5 3 3 4v13Z" fill="#fff5d9" stroke="#4c4636" stroke-width="2" stroke-linejoin="round"/><path d="M40 48V26h4v3h3v-3h4v3h3v-3h4v22Z" fill="#283a39" stroke="#182724" stroke-width="2" stroke-linejoin="round"/><path d="m30 30 6-4-2 6 5-1-7 7 1-5Z" fill="#e05a4a"/>'}
   ];
   function howToPlay(options) {
@@ -1163,13 +1159,13 @@
       const art = h('div', 'mo-howto__art');
       art.innerHTML = svg(sec.art, 'mo-howto__svg');
       const text = h('div', 'mo-howto__text');
-      text.append(h('h3', 'mo-howto__title', `${i + 1}. ${sec.title}`), h('p', null, sec.text));
+      text.append(h('h3', 'mo-howto__title', CM.t('moments.how.heading', {n: i + 1, title: CM.t(sec.title)})), h('p', null, CM.t(sec.text)));
       s.append(art, text);
       body.append(s);
     });
-    const actions = o.back ? [{label: 'Back to menu', kind: 'quiet', onClick: () => { o.back(); return false; }}] : [];
-    actions.push({label: 'Got it', kind: 'primary'});
-    return openDialog({title: 'How to play', body, actions, dismissible: true, className: 'mo-howto-dialog'});
+    const actions = o.back ? [{label: CM.t('moments.menu.back.menu'), kind: 'quiet', onClick: () => { o.back(); return false; }}] : [];
+    actions.push({label: CM.t('moments.menu.got.it'), kind: 'primary'});
+    return openDialog({title: CM.t('moments.menu.how.to'), body, actions, dismissible: true, className: 'mo-howto-dialog'});
   }
 
   // ---------------------------------------------------------------- wiring

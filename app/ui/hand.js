@@ -29,21 +29,21 @@
     const seat = CM.match.seat || CM.session.activeSeat();
     if (!cards[id] || CM.session.playable(id, seat)) return '';
     const s = CM.match.s, why = s ? locked(s, id) : '';
-    if (id === 'found') return 'No used card yet, so there is nothing to shuffle back.';
-    if (why === 'loan') return 'A loan is already running.';
-    if (why === 'twice') return 'You also made the last move, so this card must wait a turn.';
+    if (id === 'found') return CM.t('hand.lock.found');
+    if (why === 'loan') return CM.t('hand.lock.loan');
+    if (why === 'twice') return CM.t('hand.lock.twice');
     // docs/design/chaos-activation.md: a woken world card waits only while its own world is in force.
-    if (cards[id][0] === 5 && s && (s.woken || []).includes(id)) return `${CM.cardName(id)} is already in force.`;
-    return `Dormant. Wakes for both players when its number, ${worldNo(id)}, is rolled. You roll after each move while you hold a dormant world card.`;
+    if (cards[id][0] === 5 && s && (s.woken || []).includes(id)) return CM.t('hand.lock.force', {worldCard: id});
+    return CM.t('hand.lock.dormant', {no: worldNo(id)});
   }
 
   // Unhinged (docs/design/table-rules.md): what playing a law card does to the laws, for inspect.
   function lawNote(id) {
     const f = CM.match.s ? lawFate(CM.match.s, id) : null;
     if (!f) return '';
-    if (!f.law) return `Plays once: ${CM.cardName(f.held)} outranks it as this piece's law.`;
-    if (f.held === id) return 'Already a law.';
-    return f.replaces ? `Becomes a law (replaces ${CM.cardName(f.replaces)}).` : 'Becomes a law.';
+    if (!f.law) return CM.t('hand.law.once', {heldCard: f.held});
+    if (f.held === id) return CM.t('hand.law.already');
+    return f.replaces ? CM.t('hand.law.replaces', {replacedCard: f.replaces}) : CM.t('hand.law.becomes');
   }
 
   // ---------- inspect ----------
@@ -55,7 +55,7 @@
     // privacy wipe below and the audits find the same parts. Its player stops when the dialog closes.
     if (CM.cardHelp) {
       const help = CM.cardHelp.panel(id, {extra: o.extra});
-      const actions = o.actions && o.actions.length ? o.actions : [{label: 'Close', kind: 'primary'}];
+      const actions = o.actions && o.actions.length ? o.actions : [{label: CM.t('shell.close'), kind: 'primary'}];
       inspectBody = help.el;
       return CM.shell.dialog({title: CM.cardName(id), body: help.el, actions, className: 'cm-inspect', dismissible: true,
         onClose: () => { help.destroy(); if (inspectBody === help.el) inspectBody = null; if (o.onClose) o.onClose(); }});
@@ -67,7 +67,7 @@
       `<p class="inspect__rarity rarity-${CM.rarity(cards[id][0])}"><span class="inspect__gem" aria-hidden="true"></span>${CM.esc(CM.rankName(cards[id][0]))}</p>` +
       `<p class="inspect__rule">${CM.esc(CM.cardText(id))}</p>` +
       (o.extra ? `<p class="inspect__extra">${CM.esc(o.extra)}</p>` : '') + '</div>';
-    const actions = o.actions && o.actions.length ? o.actions : [{label: 'Close', kind: 'primary'}];
+    const actions = o.actions && o.actions.length ? o.actions : [{label: CM.t('shell.close'), kind: 'primary'}];
     inspectBody = body;
     // The title names the dialog for assistive tech; it is visually hidden (the card shows the name).
     return CM.shell.dialog({title: CM.cardName(id), body, actions, className: 'cm-inspect', dismissible: true,
@@ -80,10 +80,11 @@
     const root = document.createElement('div');
     root.className = 'hand';
     root.setAttribute('role', 'group');
-    root.setAttribute('aria-label', 'Your hand');
-    root.innerHTML = '<button type="button" class="hand__scrim" tabindex="-1" aria-label="Close the spread hand"></button>' +
+    root.setAttribute('aria-label', CM.t('hand.aria'));
+    root.innerHTML = '<button type="button" class="hand__scrim" tabindex="-1"></button>' +
       '<button type="button" class="hand__more" hidden></button><div class="hand__fan"></div>';
     const [scrim, more, fan] = root.children;
+    scrim.setAttribute('aria-label', CM.t('hand.scrim'));
     container.append(root);
 
     let seat = null, items = [], hover = -1, lastArmed = -1, spread = false, hidden = false;
@@ -102,7 +103,7 @@
       slot.type = 'button';
       slot.className = 'hand__slot';
       slot.innerHTML = '<span class="hand__lift"><span class="hand__anim"><span class="hand__flip"><span class="hand__face"></span></span>' +
-        '<span class="hand__glint" aria-hidden="true"></span><span class="hand__seal" aria-hidden="true">Dormant</span></span></span>';
+        '<span class="hand__glint" aria-hidden="true"></span><span class="hand__seal" aria-hidden="true"></span></span></span>';
       const lift = slot.firstChild, anim = lift.firstChild, flip = anim.firstChild, face = flip.firstChild;
       face.innerHTML = CM.card(id, {variant: 'full'});
       const item = {id, slot, lift, anim, flip, face, glint: anim.children[1], back: null};
@@ -146,20 +147,20 @@
         setHover(-1);
         const armedNow = i === M.held;
         const actions = interactive() && !reason
-          ? [{label: 'Back', kind: 'quiet'}, {label: armedNow ? 'Deselect' : 'Select', kind: 'primary', onClick: () => {
+          ? [{label: CM.t('hand.back'), kind: 'quiet'}, {label: CM.t(armedNow ? 'hand.deselect' : 'hand.select'), kind: 'primary', onClick: () => {
             const at = items.indexOf(item);
             if (at >= 0) CM.session.arm(armedNow ? -1 : at);
             if (spread) setSpread(false);
           }}]
-          : [{label: 'Back', kind: 'primary'}];
-        const extra = reason || [lawNote(item.id), armedNow ? 'Armed for your next move.' : ''].filter(Boolean).join(' ');
+          : [{label: CM.t('hand.back'), kind: 'primary'}];
+        const extra = reason || [lawNote(item.id), armedNow ? CM.t('hand.armed') : ''].filter(Boolean).join(CM.t('hand.extra.join'));
         ownDialog = inspect(item.id, {extra, actions, onClose: () => { ownDialog = null; }});
         return;
       }
       if (!interactive()) return;
       if (reason) {
         setHover(-1); // the card goes back down while inspect is open
-        ownDialog = inspect(item.id, {extra: reason, actions: [{label: 'Back', kind: 'primary'}], onClose: () => { ownDialog = null; }});
+        ownDialog = inspect(item.id, {extra: reason, actions: [{label: CM.t('hand.back'), kind: 'primary'}], onClose: () => { ownDialog = null; }});
         return;
       }
       CM.session.arm(i);
@@ -169,25 +170,25 @@
     function restWidth() { return parseFloat(getComputedStyle(root).getPropertyValue('--hand-cw')) || 150; }
     function setSlot(it, left, top, width, height, z) {
       const s = it.slot.style;
-      s.left = `${left}px`; s.top = `${top}px`; s.width = `${width}px`; s.height = `${height}px`; s.zIndex = String(z);
+      s.left = `${left}px`; s.top = `${top}px`; s.width = `${width}px`; s.height = `${height}px`; s.zIndex = String(z); // i18n-ok: CSS length, not text
     }
     function setPose(it, restTop, rot, tyHover, tyArmed, dxHover) {
       const l = it.lift.style;
-      l.setProperty('--dx-hover', `${Math.round(dxHover || 0)}px`);
-      l.setProperty('--rest-top', `${restTop}px`);
-      l.setProperty('--rest-rot', `${rot.toFixed(2)}deg`);
-      l.setProperty('--ty-hover', `${tyHover}px`);
-      l.setProperty('--ty-armed', `${tyArmed}px`);
+      l.setProperty('--dx-hover', `${Math.round(dxHover || 0)}px`); // i18n-ok: CSS length, not text
+      l.setProperty('--rest-top', `${restTop}px`); // i18n-ok: CSS length, not text
+      l.setProperty('--rest-rot', `${rot.toFixed(2)}deg`); // i18n-ok: CSS length, not text
+      l.setProperty('--ty-hover', `${tyHover}px`); // i18n-ok: CSS length, not text
+      l.setProperty('--ty-armed', `${tyArmed}px`); // i18n-ok: CSS length, not text
     }
     // Hover scale: at least 1.5x, and enough for 13 px rule text (rule is 10.5/160 of the card width).
     // Viewports under 800 px tall lift to ~1.3x so the own clock stays visible.
     const hoverScale = cw => Math.max(innerHeight < 800 ? 1.3 : 1.5, 13 / (10.5 * cw / 160));
     function vars(cw, ch, s, ext, push, armedExt) {
       root.style.setProperty('--hand-s-hover', String(+s.toFixed(3)));
-      root.style.setProperty('--hand-ext-hover', `${Math.max(0, Math.round(ext))}px`);
-      root.style.setProperty('--hand-ext-armed', `${Math.round(armedExt == null ? ch * 0.3 : armedExt)}px`);
-      root.style.setProperty('--hand-push', `${Math.round(push)}px`);
-      fan.style.setProperty('--card-w', `${cw}px`);
+      root.style.setProperty('--hand-ext-hover', `${Math.max(0, Math.round(ext))}px`); // i18n-ok: CSS length, not text
+      root.style.setProperty('--hand-ext-armed', `${Math.round(armedExt == null ? ch * 0.3 : armedExt)}px`); // i18n-ok: CSS length, not text
+      root.style.setProperty('--hand-push', `${Math.round(push)}px`); // i18n-ok: CSS length, not text
+      fan.style.setProperty('--card-w', `${cw}px`); // i18n-ok: CSS length, not text
     }
 
     function layout() {
@@ -263,9 +264,9 @@
       more.hidden = n <= shown;
       if (!more.hidden) {
         more.textContent = `+${n - shown}`;
-        more.setAttribute('aria-label', `Show all ${n} cards`);
-        more.style.left = `${x0 + cw - 18}px`;
-        more.style.top = `${y0 + (shown - 1) * dy - 14}px`;
+        more.setAttribute('aria-label', CM.t('hand.show.all', {n}));
+        more.style.left = `${x0 + cw - 18}px`; // i18n-ok: CSS length, not text
+        more.style.top = `${y0 + (shown - 1) * dy - 14}px`; // i18n-ok: CSS length, not text
       }
     }
     // Spread: every card side by side (6 px gaps, no overlap), at most five per row; rule text 12 px (CSS).
@@ -309,16 +310,16 @@
         // Chaos cards sleep until the die wakes them; Banners, Treaty and Lost and Found only wait.
         // A dormant world card's seal shows its number as a die face; a woken one waiting on its own world reads Waiting.
         const woken = rank === 5 && !!CM.match.s && (CM.match.s.woken || []).includes(it.id);
-        const seal = rank === 5 && !woken ? 'dormant' : 'waiting', sealHtml = seal === 'dormant' ? 'Dormant' + CM.worldDie(worldNo(it.id)) : 'Waiting';
+        const seal = rank === 5 && !woken ? 'dormant' : 'waiting', sealHtml = seal === 'dormant' ? CM.t('hand.seal.dormant') + CM.worldDie(worldNo(it.id)) : CM.t('hand.seal.waiting');
         const sealEl = it.anim.lastChild;
         if (sealEl.dataset.seal !== seal) { sealEl.dataset.seal = seal; sealEl.innerHTML = sealHtml; }
         it.slot.classList.toggle('is-locked', locked);
         it.slot.classList.toggle('is-armed', armed);
         it.slot.setAttribute('aria-pressed', String(armed));
-        it.slot.setAttribute('aria-label', `${name}, ${CM.rankName(rank)}${locked ? ', ' + seal : armed ? ', armed' : ''}`);
+        it.slot.setAttribute('aria-label', CM.t(locked ? (seal === 'dormant' ? 'hand.card.dormant' : 'hand.card.waiting') : armed ? 'hand.card.armed' : 'hand.card', {name, rank: CM.rankName(rank)}));
       });
       if (!live) setHover(-1);
-      root.setAttribute('aria-label', items.length ? `Your hand, ${items.length} card${items.length === 1 ? '' : 's'}` : 'Your hand');
+      root.setAttribute('aria-label', items.length ? CM.t('hand.aria.count', {n: items.length}) : CM.t('hand.aria'));
     }
 
     function removeItems(list) {
@@ -407,7 +408,7 @@
         if (it.back) { it.back.remove(); it.back = null; }
         it.face.innerHTML = CM.cardBack();
         it.slot.className = 'hand__slot' + (it.slot.classList.contains('is-tucked') ? ' is-tucked' : '');
-        it.slot.setAttribute('aria-label', 'Hidden card');
+        it.slot.setAttribute('aria-label', CM.t('hand.hidden'));
         it.slot.removeAttribute('aria-pressed');
         it.slot.disabled = true;
       }
@@ -472,7 +473,7 @@
       removeFly();
       fly = document.createElement('div');
       fly.className = 'hand-fly';
-      fly.style.cssText = `--card-w:${cw}px;left:${cx - cw / 2}px;top:${cy - ch / 2}px;width:${cw}px;height:${ch}px`;
+      fly.style.cssText = `--card-w:${cw}px;left:${cx - cw / 2}px;top:${cy - ch / 2}px;width:${cw}px;height:${ch}px`; // i18n-ok: CSS length, not text
       for (const a of it.anim.getAnimations()) a.cancel();
       fly.append(it.anim);
       document.body.append(fly);
@@ -500,8 +501,8 @@
       if (!spread) return;
       const d = document.getElementById('dialog');
       if (d && d.open) return;
-      if (e.key === 'Escape') { e.preventDefault(); setSpread(false); return; }
-      if (e.key !== 'Tab' || !items.length) return; // keep focus among the spread cards
+      if (e.key === 'Escape') { e.preventDefault(); setSpread(false); return; } // i18n-ok: key name
+      if (e.key !== 'Tab' || !items.length) return; // i18n-ok: key name; keep focus among the spread cards
       const slots = items.map(it => it.slot), at = slots.indexOf(document.activeElement);
       if (at < 0 || (!e.shiftKey && at === slots.length - 1) || (e.shiftKey && at === 0)) {
         e.preventDefault();

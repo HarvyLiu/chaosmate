@@ -37,8 +37,8 @@
     return `<div class="title__board" aria-hidden="true">${sq}</div>`;
   }
   const WORDMARK = '<span class="visually-hidden">Chaosmate</span><span class="title__word" aria-hidden="true">' +
-    '<span class="title__chaos">' + [...'Chaos'].map((ch, i) =>
-      `<span style="--t:${CHAOS_TILT[i]}deg;--y:${CHAOS_DROP[i]}em">${ch}</span>`).join('') + '</span>mate</span>';
+    '<span class="title__chaos">' + [...'Chaos'].map((ch, i) => // i18n-ok: the wordmark stays as it is
+      `<span style="--t:${CHAOS_TILT[i]}deg;--y:${CHAOS_DROP[i]}em">${ch}</span>`).join('') + '</span>mate</span>'; // i18n-ok: wordmark
 
   // Provided by the hand component (CM.inspect) and the moments layer (CM.moments.howToPlay).
   const inspect = id => CM.inspect(id);
@@ -55,26 +55,26 @@
         '<header class="title__brand">' +
           `<h1 class="title__logo">${WORDMARK}</h1>` +
           ORNAMENT +
-          '<p class="title__tagline">Chess, with a wild card.</p>' +
+          '<p class="title__tagline">' + CM.esc(CM.t('title.tagline')) + '</p>' +
         '</header>' +
-        '<nav class="title__menu" aria-label="Main menu">' +
+        '<nav class="title__menu" aria-label="' + CM.esc(CM.t('title.menu')) + '">' +
           '<span class="title__marker" aria-hidden="true"></span>' +
-          '<button type="button" class="btn btn--primary btn--large title__play" data-go="setup">Play</button>' +
-          '<button type="button" class="btn btn--quiet title__item" data-go="collection">Collection</button>' +
-          '<button type="button" class="btn btn--quiet title__item" data-howto>How to play</button>' +
+          '<button type="button" class="btn btn--primary btn--large title__play" data-go="setup">' + CM.esc(CM.t('title.play')) + '</button>' +
+          '<button type="button" class="btn btn--quiet title__item" data-go="collection">' + CM.esc(CM.t('title.collection')) + '</button>' +
+          '<button type="button" class="btn btn--quiet title__item" data-howto>' + CM.esc(CM.t('title.howto')) + '</button>' +
         '</nav>' +
-        '<div class="title__fan" role="group" aria-label="Sample cards">' +
+        '<div class="title__fan" role="group" aria-label="' + CM.esc(CM.t('title.samples')) + '">' +
           SAMPLES.map((id, i) =>
-            `<button type="button" class="title-card" data-sample="${id}" style="--i:${i}" aria-label="Inspect ${CM.esc(CM.cardName(id))}">` +
+            `<button type="button" class="title-card" data-sample="${id}" style="--i:${i}" aria-label="${CM.esc(CM.t('title.inspect', {sampleCard: id}))}">` +
             `<span class="title-card__deal"><span class="title-card__bob"><span class="title-card__lift">${CM.card(id, {variant: 'full'})}</span></span></span></button>`
           ).join('') +
         '</div>' +
       '</div>' +
-      `<button type="button" class="btn btn--quiet btn--icon title__fs" data-fullscreen aria-label="Fullscreen" aria-pressed="false">${FS_ICON}</button>` +
-      (CM.sound ? `<button type="button" class="btn btn--quiet btn--icon title__snd" data-sound-toggle aria-label="Sound" aria-pressed="${CM.sound.on()}">${SND_ICON(CM.sound.on())}</button>` : '') +
+      `<button type="button" class="btn btn--quiet btn--icon title__fs" data-fullscreen aria-label="${CM.esc(CM.t('title.fullscreen'))}" aria-pressed="false">${FS_ICON}</button>` +
+      (CM.sound ? `<button type="button" class="btn btn--quiet btn--icon title__snd" data-sound-toggle aria-label="${CM.esc(CM.t('title.sound'))}" aria-pressed="${CM.sound.on()}">${SND_ICON(CM.sound.on())}</button>` : '') +
       // Language toggle (docs/design/i18n.md section 2): shows the language a tap switches to.
       `<button type="button" class="btn btn--quiet btn--icon title__lang" data-lang-toggle aria-label="${CM.esc(CM.t('lang.toggle'))}" lang="${CM.i18n.htmlLang(OTHER())}">${CM.esc(CM.t('lang.short.' + OTHER()))}</button>` +
-      '<p class="title__version">Local playtest \u00b7 Solo coming</p>';
+      '<p class="title__version">' + CM.esc(CM.t('title.version')) + '</p>';
     return el;
   }
 
@@ -126,7 +126,7 @@
         ret.type = 'button';
         ret.className = 'btn btn--quiet title__item';
         ret.dataset.return = '';
-        ret.textContent = 'Return to room ' + stored.code;
+        ret.textContent = CM.t('title.return-room', {code: stored.code});
         nav.insertBefore(ret, el.querySelector('[data-howto]'));
         menu = [...nav.querySelectorAll(':scope > button')];
         on(ret, 'click', () => {
@@ -142,8 +142,8 @@
         let n = -1;
         if (e.key === 'ArrowDown' || e.key === 'ArrowRight') n = (i + 1) % menu.length;
         else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') n = (i - 1 + menu.length) % menu.length;
-        else if (e.key === 'Home') n = 0;
-        else if (e.key === 'End') n = menu.length - 1;
+        else if (e.key === 'Home') n = 0; // i18n-ok: key name
+        else if (e.key === 'End') n = menu.length - 1; // i18n-ok: key name
         if (n < 0) return;
         e.preventDefault();
         menu[n].focus();

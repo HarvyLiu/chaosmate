@@ -7,8 +7,8 @@
 // CM.settings.set(patch) validates, persists and emits 'settings' with the new values.
 (function () {
   const KEY = 'cm.settings';
-  const FORMATS = ['Bullet', 'Blitz', 'Rapid'];
-  const PRESETS = ['Standard', 'Chaos', 'Unhinged'];
+  const FORMATS = ['Bullet', 'Blitz', 'Rapid']; // i18n-ok: format ids are data
+  const PRESETS = ['Standard', 'Chaos', 'Unhinged']; // i18n-ok: preset ids are data
   const CHAOS = Object.keys(cards).filter(id => cards[id][0] === 5);
   const WORLDS = ['random', ...CHAOS];
   function clean(v) {
@@ -17,17 +17,18 @@
       clock: CLOCKS.includes(v.clock) ? v.clock : 'move',
       moveSec: MOVE_SECS.includes(v.moveSec) ? v.moveSec : 30,
       deckSize: DECK_SIZES.includes(v.deckSize) ? v.deckSize : 15,
-      format: FORMATS.includes(v.format) ? v.format : 'Blitz',
-      preset: PRESETS.includes(v.preset) ? v.preset : 'Standard',
+      format: FORMATS.includes(v.format) ? v.format : 'Blitz', // i18n-ok: format id default
+      preset: PRESETS.includes(v.preset) ? v.preset : 'Standard', // i18n-ok: preset id default
       world: WORLDS.includes(v.world) ? v.world : 'random'
     };
   }
   // One line for a time control, e.g. 'Standard \u00b7 30 s a move' or 'Blitz \u00b7 3 + 2' (table, lobby, online).
+  // The text is a CM.t template evaluated when called (settings.js loads before i18n.js).
   function label(v) {
     v = v || S;
-    if (v.clock === 'move') return `Standard \u00b7 ${v.moveSec} s a move`;
+    if (v.clock === 'move') return CM.t('settings.label.standard', {sec: v.moveSec});
     const f = formats[v.format] || formats.Blitz;
-    return `${formats[v.format] ? v.format : 'Blitz'} \u00b7 ${f[0] / 60} + ${f[1]}`;
+    return CM.t('settings.label.classic', {format: CM.t('settings.format.' + (formats[v.format] ? v.format : 'Blitz').toLowerCase()), base: f[0] / 60, inc: f[1]}); // i18n-ok: format id fallback
   }
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { saved = {}; }
@@ -40,7 +41,10 @@
     deckSizes: {value: DECK_SIZES},
     label: {value: label},
     // The preset stored as 'Standard' shows as Full Table (time-control.md: Standard is the time-control name).
-    presetName: {value: p => p === 'Standard' ? 'Full Table' : p},
+    presetName: {value: p => PRESETS.includes(p) ? CM.t('settings.preset.' + p.toLowerCase()) : p},
+    // Time-control kind for a line such as 'Standard \u00b7 Full Table': Standard (per move) or the Classic format.
+    kindName: {value: v => (v || S).clock === 'move' ? CM.t('settings.standard') : CM.t('settings.format.' + (v || S).format.toLowerCase())},
+    formatName: {value: f => CM.t('settings.format.' + f.toLowerCase())},
     presets: {value: PRESETS},
     chaos: {value: CHAOS},
     worlds: {value: WORLDS},

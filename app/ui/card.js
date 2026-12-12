@@ -14,7 +14,7 @@
     if (!plates.has(id)) {
       const face = cardFace(id);
       const svg = (face.match(/<svg[\s\S]*<\/svg>/) || [''])[0];
-      const no = (face.match(/№ (\d+)/) || ['', ''])[1];
+      const no = (face.match(/\u2116 (\d+)/) || ['', ''])[1];
       plates.set(id, {svg, no});
     }
     return plates.get(id);
@@ -24,9 +24,9 @@
     const variant = VARIANTS.includes(options && options.variant) ? options.variant : 'full';
     const rank = cards[id][0], name = CM.cardName(id), rule = CM.cardText(id);
     const {svg, no} = plate(id), world = worldNo(id);
-    const die = world ? `<span class="cm-card__die" role="img" aria-label="World number ${world}">${worldDie(world)}</span>` : '';
+    const die = world ? `<span class="cm-card__die" role="img" aria-label="${esc(CM.t('cardui.world', {n: world}))}">${worldDie(world)}</span>` : '';
     return `<span class="cm-card cm-card--${variant} rarity-${RARITY[rank]}" data-card="${esc(id)}" data-rank="${rank}">` +
-      `<span class="cm-card__band"><span class="cm-card__gem" aria-hidden="true"></span><span class="cm-card__rank">${esc(CM.rankName(rank))}</span>${die}<span class="cm-card__no" aria-hidden="true">№ ${no}</span></span>` +
+      `<span class="cm-card__band"><span class="cm-card__gem" aria-hidden="true"></span><span class="cm-card__rank">${esc(CM.rankName(rank))}</span>${die}<span class="cm-card__no" aria-hidden="true">\u2116 ${no}</span></span>` +
       `<span class="cm-card__art">${svg}</span>` +
       `<span class="cm-card__name">${esc(name)}</span>` +
       `<span class="cm-card__rule">${esc(rule)}</span></span>`;
@@ -35,7 +35,7 @@
   const PIPS = {1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8]};
   function worldDie(n) {
     const face = PIPS[n] ? PIPS[n].map(k => `<circle cx="${6 + 6 * (k % 3)}" cy="${6 + 6 * Math.floor(k / 3)}" r="2.3"/>`).join('')
-      : `<text x="12" y="16.5" text-anchor="middle" font-size="12" font-weight="800">${Number(n)}</text>`;
+      : `<text x="12" y="16.5" text-anchor="middle" font-size="12" font-weight="800">${Number(n)}</text>`; // i18n-ok: SVG numeral, not prose
     return `<svg class="cm-die" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="1.5" y="1.5" width="21" height="21" rx="5"/>${face}</svg>`;
   }
   // Original card back: felt with a gold lattice and a knight medallion.
