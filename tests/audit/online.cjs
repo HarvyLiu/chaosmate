@@ -72,6 +72,11 @@ const DECKS = {
     settings: {preset: 'Standard'},
     White: ['post', 'post', 'watch', 'retreat', 'leap', 'lance', 'ram', 'compass', 'mask', 'echo'],
     Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'anchor', 'escort', 'ferryman', 'mirror']
+  },
+  split: {
+    settings: {preset: 'Standard'},
+    White: ['boots', 'boots', 'watch', 'retreat', 'leap', 'lance', 'ram', 'compass', 'mask', 'split'],
+    Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'anchor', 'escort', 'ferryman', 'mirror']
   }
 };
 const NAMES = {White: '<Jules>', Black: '\u68cb\u53cb'};
@@ -79,7 +84,8 @@ const SEEDS = {
   classic: findSeed(DECKS.classic.White, DECKS.classic.Black, r => r.w[r.w.length - 1] === 'boots'),
   // White's first draw is the Chaos card and the world die shows its number, 1 (docs/design/chaos-activation.md)
   duel: findSeed(DECKS.duel.White, DECKS.duel.Black, r => r.w[r.w.length - 1] === 'duel' && r.die === 1),
-  post: findSeed(DECKS.post.White, DECKS.post.Black, r => r.w[r.w.length - 1] === 'post')
+  post: findSeed(DECKS.post.White, DECKS.post.Black, r => r.w[r.w.length - 1] === 'post'),
+  split: findSeed(DECKS.split.White, DECKS.split.Black, r => r.w[r.w.length - 1] === 'split')
 };
 const sq = name => 'abcdefgh'.indexOf(name[0]) + 8 * (8 - Number(name[1]));
 
@@ -708,13 +714,65 @@ async function phone() {
   } finally { await closePlayer(p1); await closePlayer(p2); }
 }
 
+async function splitCrown() {
+  const p1 = await openPlayer('White'), p2 = await openPlayer('Black');
+  try {
+    await startMatch(p1, p2, 'split', SEEDS.split);
+    await play(p1, 'e2', 'e4');
+    await play(p2, 'e7', 'e5');
+    await synced(p1, p2, 'before Split Crown');
+    await boardFree(p1);
+    await pressCard(p1, 'split');
+    await press(p1, `[data-sq="${sq('d1')}"].is-card`);
+    await p2.waitFor('CM.match.history.at(-1)?.action === "cast"', 6000);
+    await synced(p1, p2, 'after Split Crown');
+    const cast = await p2.eval(() => CM.match.history.at(-1));
+    ok(cast.from === sq('d1') && cast.to === cast.split.at && cast.card === 'split', 'cast history stores the public outcome');
+    const checkPair = p => p.eval(id => {
+      const marks = [...document.querySelectorAll('.pc .st-split')];
+      return marks.length === 2 && marks.every(n => n.textContent === String(id)) &&
+        document.querySelector('[data-effects]').textContent.includes(CM.t('effects.split.title', {n: id}));
+    }, cast.split.id);
+    for (const p of [p1, p2]) ok(await checkPair(p), `${p.name} sees both matching marks and the public effect`);
+
+    await p2.eval('window.__old = 1');
+    await p2.send('Page.reload');
+    await p2.waitFor('!window.__old && window.CM && CM.shell.current() === "title"', 10000);
+    await installHooks(p2);
+    await press(p2, '.title [data-return]');
+    await p2.waitFor('CM.shell.current() === "table" && CM.match.phase === "play"', 10000);
+    await idle(p2);
+    ok(await checkPair(p2), 'reconnect restores matching board marks and the Active effects row');
+    ok(JSON.stringify(await p2.eval(() => CM.match.history.at(-1))) === JSON.stringify(cast), 'reconnect restores the resolved cast history');
+
+    await play(p2, 'g8', 'f6');
+    await synced(p1, p2, 'before merge');
+    await boardFree(p1);
+    await press(p1, `[data-sq="${cast.to}"]`);
+    await press(p1, `[data-sq="${cast.from}"].is-merge-target`);
+    await p2.waitFor('CM.match.history.at(-1)?.action === "merge"', 6000);
+    await synced(p1, p2, 'after merge');
+    for (const p of [p1, p2]) ok(await p.eval(({from, to}) => {
+      const m = CM.match.history.at(-1);
+      return m.from === to && m.to === from && CM.match.s.b[from] === 'Q' && !CM.match.s.b[to] &&
+        !document.querySelector('.pc .st-split, [data-effects] .effect');
+    }, cast), `${p.name} sees the ordered merge and cleared effects`);
+    const hiddenWhite = DECKS.split.White.filter(id => id !== 'split');
+    await auditFrames(p1, new Set(DECKS.split.White), new Set(DECKS.split.Black), 'Split Crown White');
+    await auditFrames(p2, new Set(DECKS.split.Black), new Set(hiddenWhite), 'Split Crown Black');
+    const bad = [...problems(p1), ...problems(p2)];
+    ok(!bad.length, 'Split Crown pages have no errors: ' + bad.join(' | '));
+    await p1.eval('CM.online.leave()'); await p2.eval('CM.online.leave()');
+  } finally { await closePlayer(p1); await closePlayer(p2); }
+}
+
 (async () => {
   fs.mkdirSync(shots, {recursive: true});
   try {
     await startWrangler();
     // Optional scenario names on the command line run only those (e.g. \`node tests/audit/online.cjs post\`).
     const only = process.argv.slice(2);
-    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone]]) {
+    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone], ['split', splitCrown]]) {
       if (only.length && !only.includes(name)) continue;
       try { await fn(); console.log(`ok   ${name} (passed so far ${passed})`); } catch (e) { console.error(`FAIL ${name}: ${e.message}`); throw e; }
     }

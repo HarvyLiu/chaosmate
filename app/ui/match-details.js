@@ -26,7 +26,14 @@
       return [{card, at: x.at, piece: p, army: side(p), n: Math.ceil(x.plies / 2), plies: x.plies,
         followers: x.kind === 'charm' ? statuses.filter(y => y.kind === 'follower' && y.owner === x.owner).map(y => square(y.at)).join(', ') : ''}];
     });
-    return [...dragons, ...timers];
+    const pairs = new Map();
+    for (const {kind, at, id} of statuses) {
+      if (kind !== 'split-link' || !s.b[at]) continue;
+      if (!pairs.has(id)) pairs.set(id, []);
+      pairs.get(id).push({at, piece: s.b[at]});
+    }
+    const links = [...pairs].flatMap(([id, members]) => members.length === 2 ? [{card: 'split', id, members}] : []);
+    return [...dragons, ...timers, ...links];
   }
 
   function mount(root, perspective) {
@@ -108,7 +115,7 @@
     function cardAction(item, source, extra) {
       const id = item.card;
       const action = button('detail-card', CM.cardName(id), () => inspectCard(id, source, action.dataset.entry, extra));
-      action.dataset.entry = String(item.seq ?? (id + item.at));
+      action.dataset.entry = String(item.seq ?? (id + (item.id ?? item.at)));
       action.setAttribute('aria-label', CM.t('table.card.details', {detailCard: id}));
       return action;
     }
@@ -118,8 +125,11 @@
       li.dataset.army = move.army;
       li.dataset.seat = move.seat;
       const n = Math.ceil(move.seq / 2) + (move.army === 'White' ? '.' : '\u2026');
-      const text = (LETTER[p] || '') + square(move.from) + (move.captured && move.outcome !== 'defended' ? '\u00d7' : '\u2013') +
-        square(move.to) + (move.promo ? '=' + move.promo.toUpperCase() : '');
+      const from = square(move.from), to = square(move.to);
+      let text = (LETTER[p] || '') + from + (move.captured && move.outcome !== 'defended' ? '\u00d7' : '\u2013') +
+        to + (move.promo ? '=' + move.promo.toUpperCase() : '');
+      if (move.action === 'cast' && move.split) text = CM.t('table.split.history.cast', {from, to, firstPiece: move.split.first, secondPiece: move.split.second});
+      if (move.action === 'merge') text = CM.t('table.split.history.merge', {from, to, queenPiece: 'q'});
       const mover = h('bdi', 'mv__by', CM.playerName(move.seat));
       mover.classList.toggle('visually-hidden', !source && move.seat === move.army && !move.card);
       li.append(h('span', 'mv__n', n), h('span', 'mv__dot'), h('span', 'mv__t', text), mover);
@@ -157,6 +167,11 @@
       } else if (card === 'potion') {
         title.textContent = CM.t('effects.charm.title', vars);
         rule = CM.t(followers ? 'effects.charm.followers' : 'effects.charm.rule', vars);
+      } else if (card === 'split') {
+        const [a, b] = effect.members;
+        const member = ({at, piece}) => CM.t('effects.split.member', {sq: square(at), ownerArmy: side(piece), kindPiece: piece});
+        title.textContent = CM.t('effects.split.title', {n: effect.id});
+        rule = CM.t(side(a.piece) === side(b.piece) ? 'effects.split.link' : 'effects.split.mixed', {first: member(a), second: member(b)});
       } else {
         title.textContent = CM.t('effects.sick.title', vars);
         rule = CM.t(plies === 1 ? 'effects.sick.next' : 'effects.sick.rule', vars);

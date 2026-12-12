@@ -223,7 +223,7 @@
         moves.push({node, to, p: b[to], swap: node.dataset.p !== b[to]});
         node.dataset.p = b[to];
       };
-      if (detail && need.includes(detail.to)) {
+      if (detail && detail.action !== 'cast' && need.includes(detail.to)) {
         const k = free.findIndex(o => o.sq === detail.from);
         if (k >= 0 && side(free[k].node.dataset.p) === side(b[detail.to])) take(k, detail.to);
       }
@@ -279,6 +279,10 @@
     // One status as {st (data-st), n (chip text or ''), dying, label}.
     function stInfo(s) {
       const st = ST[s.kind], t = turnsOf(s);
+      if (s.kind === 'split-link') {
+        const partner = splitPartner(M.s, s.at);
+        return {st: 'split', n: s.id, label: CM.t('table.st.split', {n: s.id, sq: square(partner)})};
+      }
       if (s.kind === 'shield') return {st, n: String(t), label: CM.t('table.st.shield', {n: t})};
       if (s.kind === 'taunt') return {st, n: '', label: CM.t('table.st.taunt')};
       if (s.kind === 'cygnet') return {st, n: `${s.n || 0}/2`, label: CM.t('table.st.cygnet', {n: s.n || 0})};
@@ -291,10 +295,12 @@
     }
     const SNARE_MARK = `<span class="st-snare" data-st="snare"><span class="st-pill" data-st="snare">${ICON.snare}</span></span>`;
     function badgeHTML(list) {
-      const vis = list.slice(0, 2); // a third status is named in the square's label only
+      const split = list.find(x => x.st === 'split');
+      const vis = list.filter(x => x.st !== 'split').slice(0, 2);
       const rings = vis.map((x, i) => `<span class="st-ring${i ? ' r2' : ''}${x.dying ? ' is-dying' : ''}${x.hot ? ' is-hot' : ''}${x.st === 'follower' ? ' is-follow' : ''}" data-st="${x.st}"></span>`).join('');
       const chips = vis.filter(x => x.st !== 'follower');
-      return rings + chips.map((x, i) => `<span class="st-chip${chips.length > 1 ? (i ? ' r' : ' l') : ''}${x.dying ? ' is-dying' : ''}${x.hot ? ' is-hot' : ''}" data-st="${x.st}">${ICON[x.st]}${x.n}</span>`).join('');
+      return rings + chips.map((x, i) => `<span class="st-chip${chips.length > 1 ? (i ? ' r' : ' l') : ''}${x.dying ? ' is-dying' : ''}${x.hot ? ' is-hot' : ''}" data-st="${x.st}">${ICON[x.st]}${x.n}</span>`).join('') +
+        (split ? `<span class="st-chip st-split" data-st="split">${CM.cardHelp.splitIcon}${CM.esc(split.n)}</span>` : '');
     }
     // Pass & Play: a snare shows only while the hand of the seat that hid it is up. Online: whatever the server sent.
     function trapsShown() {
@@ -324,7 +330,7 @@
         node.dataset.stk = key;
       });
       const shown = new Set(trapsShown().map(t => t.at));
-      shown.forEach(i => { words[i] = [CM.t('table.st.snare')]; });
+      shown.forEach(i => { (words[i] ||= []).push(CM.t('table.st.snare')); });
       st.squares.forEach((b, i) => {
         let m = st.snares[i];
         if (!m && shown.has(i)) {
@@ -347,6 +353,13 @@
       const sel = placing ? -1 : M.selected, lm = placing ? {from: placing.from, to: placing.to} : M.lastMove;
       const {all, cardOnly} = placing ? {all: [], cardOnly: placing.squares} : CM.session.targets();
       const card = CM.session.armed();
+      const casting = card === SPLIT_CROWN && myTurn() && M.phase === 'play';
+      const casts = casting ? CM.session.castTargets() : [];
+      const partner = !placing && sel >= 0 ? splitPartner(s, sel) : -1;
+      const merge = partner >= 0 && myTurn() ? CM.session.mergeTarget() : -1;
+      const partnerHint = merge < 0 ? 'table.split.blocked' : all.includes(merge) ? 'table.split.ready-choice' : 'table.split.ready';
+      const splitHint = partner < 0 ? '' : CM.t(partnerHint, {sq: square(partner)});
+      st.splitHint = casting ? CM.t(casts.length ? 'table.split.choose' : 'table.split.no-queen') : splitHint;
       const duel = !placing && myTurn() && (card && cards[card][0] === 5 ? card === 'duel' : s.mode === 'duel');
       const fightTargets = new Map();
       const duelState = s.mode === 'duel' ? s : {...s, mode: 'duel'};
@@ -360,17 +373,19 @@
       const check = kingAt >= 0 && threat(s, kingAt, s.turn);
       const words = badges(), pk = placing ? placing.kind || 'place' : '';
       st.squares.forEach((b, i) => {
-        const p = s.b[i], target = all.includes(i), movable = myTurn() && CM.session.movable(i);
+        const p = s.b[i], target = all.includes(i), cast = casts.includes(i), movable = myTurn() && CM.session.movable(i);
         const t = b.classList;
         t.toggle('is-last', !!lm && (i === lm.from || i === lm.to));
         t.toggle('is-sel', i === sel);
         t.toggle('is-dot', target && !p);
         // Love Potion's picks are occupied squares: they take the corner diamond, as a card capture does.
-        t.toggle('is-cap', (target && !!p) || (!!placing && cardOnly.includes(i) && !!p));
-        t.toggle('is-card', cardOnly.includes(i));
+        t.toggle('is-cap', cast || (target && !!p) || (!!placing && cardOnly.includes(i) && !!p));
+        t.toggle('is-card', cast || cardOnly.includes(i));
         t.toggle('is-check', check && i === kingAt);
-        t.toggle('is-movable', movable);
-        t.toggle('is-target', target);
+        t.toggle('is-movable', movable || (M.phase === 'play' && !casting && myTurn() && splitPartner(s, i) >= 0));
+        t.toggle('is-target', target || cast || i === merge);
+        t.toggle('is-split-partner', i === partner);
+        t.toggle('is-merge-target', i === merge);
         t.toggle('is-duel-target', fightTargets.has(i));
         let marker = b.querySelector('.sq__duel');
         if (fightTargets.has(i) && !marker) {
@@ -379,8 +394,11 @@
         if (marker) marker.hidden = !fightTargets.has(i);
         const who = p ? CM.t('table.sq.piece', {sq: square(i), ownerSeat: side(p), kindPiece: p}) : CM.t('table.sq.empty', {sq: square(i)});
         const hint = placing && cardOnly.includes(i) ? CM.t(HINT[pk] || HINT.place) : target ? CM.t(fightTargets.get(i) || (cardOnly.includes(i) ? 'table.sq.hint.card' : 'table.sq.hint.legal')) : '';
-        const label = [who, i === sel ? CM.t('table.sq.selected') : '', hint, ...(words[i] || [])].filter(Boolean).join(CM.t('table.sep'));
+        const splitLabel = cast ? CM.t('table.split.cast') : i === partner ? CM.t(merge < 0 ? 'table.split.partner' : target ? 'table.split.either' : 'table.split.merge') : '';
+        const label = [who, i === sel ? CM.t('table.sq.selected') : '', splitLabel, i === merge ? '' : hint, ...(words[i] || [])].filter(Boolean).join(CM.t('table.sep'));
         if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
+        if (i === sel) b.setAttribute('aria-pressed', 'true');
+        else b.removeAttribute('aria-pressed');
       });
       st.pieces.forEach((node, i) => { if (node) node.classList.toggle('is-sel', i === sel); });
       el.table.classList.toggle('is-play', M.phase === 'play' || M.phase === 'place');
@@ -390,6 +408,7 @@
       hoverAt(st.hover);
       objective(false);
       details.update();
+      status();
     }
     function hoverAt(i) {
       const prev = st.hover;
@@ -456,15 +475,21 @@
       el.deckN.textContent = String(d); el.deckWord.textContent = CM.t('table.deck.in');
       el.deckStack.setAttribute('aria-label', CM.t('table.deck.left', {n: d}));
     }
-    const KICKER = {objective: 'table.obj.kicker', world: 'table.obj.world', over: 'result.over'};
-    el.ruleDetails.addEventListener('click', () => CM.inspect(el.ruleDetails.dataset.ruleId));
+    const KICKER = {objective: 'table.obj.kicker', world: 'table.obj.world', over: 'result.over', card: 'table.obj.selected', split: 'effects.title'};
+    el.ruleDetails.addEventListener('click', () => {
+      if (el.ruleDetails.dataset.ruleId === SPLIT_CROWN) {
+        if (CM.session.arm(-1)) setRoving(st.roving, true);
+      } else CM.inspect(el.ruleDetails.dataset.ruleId);
+    });
     function objective(animate) {
       let mode = 'objective', title = CM.t('table.obj.checkmate'), text = CM.t('table.obj.checkmate.text'), rule;
       if (M.phase === 'over' && M.result) {
         const r = describe(M.result);
         mode = 'over'; title = r.headline; text = r.lead;
-      }
-      else {
+      } else if (M.phase === 'play' && st.splitHint) {
+        if (CM.session.armed() === SPLIT_CROWN) rule = SPLIT_CROWN;
+        mode = rule ? 'card' : 'split'; title = CM.cardName(SPLIT_CROWN); text = st.splitHint;
+      } else {
         const card = CM.session.armed();
         rule = ['duel', 'potion', 'dragon'].includes(card) ? card : M.s && M.s.mode === 'duel' ? 'duel' : null;
         if (rule) {
@@ -475,16 +500,17 @@
           mode = 'world'; title = CM.cardName(M.s.mode); text = CM.cardText(M.s.mode);
         }
       }
-      const kicker = CM.t(mode === 'card' ? 'table.obj.selected' : KICKER[mode]);
+      const kicker = CM.t(KICKER[mode]);
       const key = [mode, kicker, title, text].join('|');
       if (key === st.objKey) return;
       const first = !st.objKey;
       st.objKey = key;
       el.objKicker.textContent = kicker; el.objTitle.textContent = title; el.objText.textContent = text;
       el.obj.classList.toggle('is-world', mode === 'world');
-      el.obj.classList.toggle('has-rule-preview', !!rule);
+      el.obj.classList.toggle('has-rule-preview', !!rule || (M.phase === 'play' && !!st.splitHint));
       el.ruleDetails.hidden = !rule;
       el.ruleDetails.dataset.ruleId = rule || '';
+      el.ruleDetails.textContent = CM.t(rule === SPLIT_CROWN ? 'table.ask.back' : 'table.details');
       el.obj.classList.toggle('is-over', mode === 'over');
       if (!animate || first) return;
       if (reduced()) el.obj.animate([{opacity: .4}, {opacity: 1}], {duration: 150});
@@ -507,7 +533,7 @@
       let t = '';
       if (M.phase === 'over') { const r = describe(M.result); t = r.detail ? CM.t('table.status.over', {headline: r.headline, detail: r.detail}) : CM.t('table.status.over.bare', {headline: r.headline}); }
       else if (M.seat && M.phase === 'resolving') t = CM.t('table.status.wait');
-      else if (M.s && M.phase === 'play') t = CM.t('table.status.move', {moverSeat: CM.session.activeSeat(), turnArmy: M.s.turn});
+      else if (M.s && M.phase === 'play') t = st.splitHint || CM.t('table.status.move', {moverSeat: CM.session.activeSeat(), turnArmy: M.s.turn});
       if (el.status.textContent !== t) el.status.textContent = t;
     }
     // Orientation follows the active army; only changes when hidden (handoff) or on start.
@@ -534,8 +560,11 @@
       if (i < 0) return;
       setRoving(i, false);
       if (M.phase === 'place') { if (M.placing && M.placing.squares.includes(i)) CM.session.place(i); return; }
-      CM.session.select(i);
+      selectSquare(i);
     });
+    function selectSquare(i, choice) {
+      if (CM.session.select(i, choice) && M.seat && M.phase === 'resolving') paint();
+    }
     el.askBack.addEventListener('click', () => CM.session.place(null));
     function setRoving(i, focus) {
       if (st.roving !== i) { st.squares[st.roving].tabIndex = -1; st.roving = i; st.squares[i].tabIndex = 0; }
@@ -548,6 +577,7 @@
       if (dlg && dlg.open) return;
       if (st.drag) { e.preventDefault(); cancelDrag(); return; }
       if (M.phase === 'place') { e.preventDefault(); CM.session.place(null); return; }
+      if (M.phase === 'play' && CM.session.armed() === SPLIT_CROWN) { e.preventDefault(); CM.session.arm(-1); return; }
       if (M.phase === 'play' && M.selected >= 0) { e.preventDefault(); CM.session.select(M.selected); }
     }
     document.addEventListener('keydown', onEscape);
@@ -611,7 +641,8 @@
       later(() => { st.swallow = false; }, 0);
       const node = st.pieces[d.from];
       const to = sqAt(e.clientX, e.clientY);
-      if (to >= 0 && to !== d.from && M.phase === 'play' && M.selected === d.from && CM.session.targets().all.includes(to)) CM.session.select(to);
+      if (to >= 0 && to !== d.from && M.phase === 'play' && M.selected === d.from &&
+          (CM.session.targets().all.includes(to) || CM.session.mergeTarget() === to)) selectSquare(to);
       snapHome(node);
     }
     el.board.addEventListener('pointerup', e => endDrag(e, false));
@@ -735,7 +766,12 @@
     });
 
     // ---------- bus ----------
+    function closeMergeChoice() {
+      if (st.mergeChoice) st.mergeChoice.close();
+      st.mergeChoice = null;
+    }
     function reset() {
+      closeMergeChoice();
       cancelDrag();
       clearTimers();
       st.covered = false;
@@ -756,6 +792,21 @@
       paint();
     });
     on('select', () => { if (M.phase !== 'place') { endPreview(true); ask(false); } paint(); });
+    on('merge-choice', ({from, to}) => {
+      const position = M.s, held = M.held;
+      const choose = choice => {
+        if (M.s !== position || M.selected !== from || M.held !== held) return;
+        selectSquare(to, choice);
+      };
+      const body = document.createElement('p');
+      body.textContent = CM.t('table.split.choice.text', {sq: square(to)});
+      const handle = st.mergeChoice = CM.shell.dialog({title: CM.t('table.split.choice'), body, actions: [
+        {label: CM.t('table.split.merge-button'), onClick: () => choose('merge')},
+        {label: CM.t('table.split.swap-button'), onClick: () => choose('swap')},
+        {label: CM.t('table.ask.back'), autofocus: true}
+      ]});
+      handle.closed.then(() => { if (st.mergeChoice === handle) st.mergeChoice = null; });
+    });
     on('place', d => { startPreview(d); ask(true, d.kind); paint(); });
     on('arm', () => { paint(); });
     on('promote', () => { paint(); bars(); });
@@ -764,6 +815,7 @@
       if (pos) clock(pos); else { clock('top'); clock('bottom'); }
     });
     on('move', d => {
+      closeMergeChoice();
       endPreview(false); ask(false);
       if (d.card && M.s && M.s.mode === 'chaos' && (M.s.laws || []).includes(d.card) && !st.lawBy[d.card]) st.lawBy[d.card] = d.army;
       if (d.card && M.s && M.s.table === 'unhinged' && M.s.lastMove && M.s.lastMove.law) st.lawBy[d.card] = d.army;
@@ -826,6 +878,7 @@
     });
     st.graceTimer = setInterval(() => { if (st.grace) graceTick(); }, 1000);
     on('over', () => {
+      closeMergeChoice();
       endPreview(false); ask(false);
       paint(); bars(); objective(true); status();
     });
@@ -840,7 +893,7 @@
       adoptView(); reconcile(null, false);
       format(); objective(false); laws(false); paint(); status();
     }
-    st.cleanup = () => { details.destroy(); clearTimers(); clearInterval(st.graceTimer); };
+    st.cleanup = () => { closeMergeChoice(); details.destroy(); clearTimers(); clearInterval(st.graceTimer); };
     if (document.documentElement.classList.contains('is-portrait') && matchMedia('(pointer: coarse)').matches && !rotateHinted) {
       rotateHinted = true;
       later(() => CM.shell.toast(CM.t('table.toast.rotate')), 600);

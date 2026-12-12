@@ -250,6 +250,12 @@
         {say: 'help.dragon.say.5'}, {pick: 'd4', plain: true}, {reply: 'd4-e6'},
         {say: 'help.dragon.say.6'}, {reply: 'h4-d4'},
         {reply: 'g1-g2'}, {say: 'help.dragon.say.7'}, {reply: 'f6-d4'}]}),
+    split: H('board', 'help.split.why',
+      [['random', 'help.label.random', 'help.split.fine.1.text'], ['capture', 'help.split.label.fate', 'help.split.fine.2.text'],
+        ['warn', 'help.split.label.merge', 'help.split.fine.3.text'], ['check', 'help.label.safe', 'help.split.fine.4.text']],
+      {crop: 'b1:g5', board: 'Ka1 Qd1 kg5', steps: [
+        {say: 'help.split.say.1'}, {play: true}, {pick: 'd1'}, {cast: 'd1-c2'}, {say: 'help.split.say.2'},
+        {reply: 'g5-g4'}, {say: 'help.split.say.3'}, {pick: 'd1', mergeTo: 'c2'}, {merge: 'd1-c2'}, {say: 'help.split.say.4'}]}),
     // Hand
     post: H('hand', 'help.post.why',
       [['capture', 'help.label.themove', 'help.post.fine.1.text'], ['warn', 'help.label.emptydeck', 'help.post.fine.2.text'],
@@ -368,7 +374,20 @@
       else if (st.pick) {
         const i = sqOf(st.pick);
         if (i < 0 || !state.b[i]) { err(`pick ${st.pick} has no piece`); continue; } // i18n-ok: audit message
-        events.push({t: 'pick', sq: st.pick, targets: legal(state, i, st.plain ? undefined : st.card || (data[id].kind === KIND.worlds ? undefined : id)).map(nameOf)});
+        const targets = st.mergeTo ? [st.mergeTo] : legal(state, i, st.plain ? undefined : st.card || (data[id].kind === KIND.worlds ? undefined : id)).map(nameOf);
+        events.push({t: 'pick', sq: st.pick, targets});
+      } else if (st.cast || st.merge) {
+        const [a, b] = (st.cast || st.merge).split('-'), from = sqOf(a), to = sqOf(b);
+        const action = {t: st.cast ? 'cast' : 'merge', from, to};
+        const cast = st.cast && castOutcomes(state, from).find(x => x.at === to && x.first === 'r' && x.second === 'n');
+        if (!inCrop(crop, from) || !inCrop(crop, to) || (st.cast && !cast) || !actionLegal(state, action, [id])) {
+          err(`invalid ${action.t} at ${a}-${b}`); // i18n-ok: audit message
+          continue;
+        }
+        const n = resolveAction(state, action, {cast});
+        events.push({t: 'move', action: action.t, from: a, to: b, before: state.b.slice(), after: n.b.slice(),
+          stay: !!st.cast, effects: [], status: n.status || []});
+        state = n;
       } else if (st.move || st.reply) {
         const [a, b] = (st.move || st.reply).split('-'), i = sqOf(a), j = sqOf(b);
         const card = st.reply ? undefined : st.card || id;
@@ -431,9 +450,10 @@
     snare: '<path class="st" d="M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5"/><circle class="st" cx="5" cy="5" r="3.2"/>',
     scorch: '<path d="M5 0C6 3 9 4 9 7a4 3 0 0 1-8 0c0-2 2-3 2-5 1 1 1 2 2 2C5 3 5 1 5 0Z"/>'
   };
+  const splitIcon = '<svg class="ico" viewBox="0 0 10 10" aria-hidden="true"><path d="M4 3 5.1 1.9a2.1 2.1 0 0 1 3 3L7 6M6 7 4.9 8.1a2.1 2.1 0 0 1-3-3L3 4M3.7 6.3l2.6-2.6"/></svg>';
   const ico = k => `<svg class="mbs-ico" viewBox="0 0 10 10" aria-hidden="true">${ICO[k]}</svg>`;
   // engine status kind -> badge name; the number shown is turns left (plies / 2, rounded up), captures for the cygnet, none otherwise.
-  const BADGE = {shield: 'shield', taunt: 'cloak', cygnet: 'duckling', gun: 'blunder', charm: 'charm', follower: 'follower', sick: 'plague', trap: 'snare', scorch: 'scorch'};
+  const BADGE = {shield: 'shield', taunt: 'cloak', cygnet: 'duckling', gun: 'blunder', charm: 'charm', follower: 'follower', sick: 'plague', trap: 'snare', scorch: 'scorch', 'split-link': 'split'};
   const hot = x => x.kind === 'scorch' && x.n >= 2;
   const countOf = x => x.kind === 'scorch' ? String(x.n || 1) : x.kind === 'cygnet' ? `${x.n || 0}/2` : x.kind === 'follower' || x.plies == null ? '' : String(Math.ceil(x.plies / 2));
   // The two badge layers' HTML for a status list; cell(at) gives the inline position of a square (empty when it is out of view).
@@ -442,7 +462,9 @@
     const at = new Map();
     for (const x of list) if (BADGE[x.kind] && cell(x.at)) (at.get(x.at) || at.set(x.at, []).get(x.at)).push(x);
     for (const [sq, xs] of at) {
-      const pos = cell(sq), traps = xs.filter(x => x.kind === 'trap'), own = xs.filter(x => x.kind !== 'trap');
+      const pos = cell(sq), traps = xs.filter(x => x.kind === 'trap'), own = xs.filter(x => x.kind !== 'trap' && x.kind !== 'split-link');
+      const split = xs.find(x => x.kind === 'split-link');
+      if (split) chips += `<span class="mbs" style="${pos}"><span class="mbs-chip st-split" data-st="split">${splitIcon}${split.id}</span></span>`;
       if (traps.length) rings += `<span class="mbs" style="${pos}"><span class="mbs-snare" data-st="snare"><span class="mbs-pill">${ico('snare')}</span></span></span>`;
       rings += own.map((x, k) => `<span class="mbs" style="${pos}"><span class="mbs-ring${k ? ' r2' : ''}${x.kind === 'sick' && x.plies <= 2 ? ' is-dying' : ''}${x.kind === 'follower' ? ' is-follow' : ''}${hot(x) ? ' is-hot' : ''}" data-st="${BADGE[x.kind]}"></span></span>`).join('');
       const chipped = own.filter(x => x.kind !== 'follower');
@@ -590,7 +612,9 @@
         else if (ev.t === 'play') await ctx.play(ev.card);
         else if (ev.t === 'pick') { ctx.clear(); ctx.select(ev.sq); ctx.marks(ev.targets); await ctx.wait(900); }
         else if (ev.t === 'move') {
-          ctx.clear(); ctx.select(ev.from); ctx.path(ev.from, ev.to); await ctx.wait(450); ctx.clear();
+          ctx.clear(); ctx.select(ev.from);
+          if (ev.action === 'cast') ctx.marks([ev.from]); else ctx.path(ev.from, ev.to);
+          await ctx.wait(450); ctx.clear();
           ctx.badges(cur.filter(x => x.kind === 'trap' || (x.kind === 'scorch' && (ev.stay || (x.at !== sqOf(ev.from) && x.at !== sqOf(ev.to))))));
           if (ev.banner) await ctx.banner(ev.banner);
           await ctx.move(ev); ctx.last(ev.from, ev.to);
@@ -673,11 +697,13 @@
       const b = context(before, {dead: false}, true);
       const pick = sim.events.find(e => e.t === 'pick'), mv = sim.events.find(e => e.t === 'move');
       if (pick) { b.select(pick.sq); b.marks(pick.targets); }
-      if (mv) b.path(mv.from, mv.to);
+      if (mv && mv.action !== 'cast') b.path(mv.from, mv.to);
+      const splitStep = sim.events.findIndex(e => e.action === 'cast');
+      const afterText = splitStep < 0 ? captions.at(-1) : CM.t('help.split.say.2');
       const hs = strip(true), ck = clock(true);
       const a = context(after, {dead: false}, true, {hand: hs, clock: ck && ck.show});
       before.setAttribute('aria-label', CM.t('help.before', {text: captions[0]}));
-      after.setAttribute('aria-label', CM.t('help.after', {text: captions[captions.length - 1]}));
+      after.setAttribute('aria-label', CM.t('help.after', {text: afterText}));
       host.innerHTML = `<div class="ch__stills"><figure><div data-b></div><figcaption>${esc(CM.t('help.stillbefore'))}</figcaption></figure><span class="ch__arrow" aria-hidden="true">\u2192</span>` +
         `<figure><div data-a></div><figcaption>${esc(CM.t('help.stillafter'))}</figcaption></figure></div>` + // i18n-ok: markup
         `<ol class="ch__steps">${captions.map(t => `<li>${esc(t)}</li>`).join('')}</ol>`;
@@ -685,7 +711,8 @@
       host.querySelector('[data-a]').append(after);
       if (hs) host.querySelector('.ch__stills').after(hs.el);
       if (ck) host.querySelector('.ch__stills').after(ck.el);
-      perform(a).then(() => { a.clear(); const last = [...sim.events].reverse().find(e => e.t === 'move'); if (last) a.last(last.from, last.to); }).catch(() => {});
+      const shown = splitStep < 0 ? sim.events : sim.events.slice(0, splitStep + 1);
+      perform(a, shown.length).then(() => { a.clear(); const last = shown.findLast(e => e.t === 'move'); if (last) a.last(last.from, last.to); }).catch(() => {});
       return api;
     }
 
@@ -781,6 +808,6 @@
   }
 
   const kindOf = id => data[id] ? data[id].kind : null;
-  CM.cardHelp = {data, KINDS, icon: k => KICON[k] || '', kindOf, fineRows, simulate, panel};
+  CM.cardHelp = {data, KINDS, icon: k => KICON[k] || '', kindOf, fineRows, simulate, panel, splitIcon};
   CM.miniBoard = {mount};
 })();

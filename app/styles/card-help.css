@@ -145,3 +145,5 @@
 .mbs-snare { position: absolute; inset: 12%; border-radius: 4px; border: calc(var(--u) * .045) dashed var(--st-snare); background: rgba(79, 179, 169, .22); }
 .mbs-pill { position: absolute; right: -9%; top: -9%; width: calc(var(--u) * .3); height: calc(var(--u) * .3); border-radius: 999px; background: var(--ink-0);
   display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 0 0 calc(var(--u) * .03) var(--felt-0); }
+.mbs-chip.st-split { top: -1%; bottom: auto; }
+.mbs-chip.st-split .ico { width: 1em; height: 1em; }

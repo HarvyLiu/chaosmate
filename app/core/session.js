@@ -47,7 +47,12 @@
   const running = () => M.phase === 'play' || M.phase === 'promote' || M.phase === 'place';
 
   function movable(sq) {
-    return M.phase === 'play' && !!M.s && side(M.s.b[sq]) === M.s.turn && legal(M.s, sq, armed()).length > 0;
+    return M.phase === 'play' && !!M.s && armed() !== SPLIT_CROWN && side(M.s.b[sq]) === M.s.turn &&
+      (splitPartner(M.s, sq) >= 0 || legal(M.s, sq, armed()).length > 0);
+  }
+  function castTargets() {
+    if (M.phase !== 'play' || armed() !== SPLIT_CROWN || !playable(SPLIT_CROWN)) return [];
+    return Array.from(actionBases(M.s, SPLIT_CROWN), action => action.from);
   }
   function moveTargets() {
     if (!M.s || M.selected < 0) return {all: [], cardOnly: []};
@@ -55,6 +60,11 @@
     if (M.held < 0) return {all, cardOnly: []};
     const ordinary = legal(M.s, M.selected);
     return {all, cardOnly: all.filter(j => !ordinary.includes(j))};
+  }
+  function mergeTarget() {
+    if (M.phase !== 'play' || !M.s || armed() === SPLIT_CROWN) return -1;
+    const to = splitPartner(M.s, M.selected);
+    return to >= 0 && mergeLegal(M.s, M.selected, to) ? to : -1;
   }
   function shuffled(list) { // same Fisher–Yates as game.js shuffle(), with an injectable RNG
     const a = list.slice();
@@ -137,12 +147,20 @@
     return true;
   }
 
-  function select(sq) {
+  function select(sq, choice) {
     if (link && activeSeat() !== M.seat) return false;
     if (M.phase !== 'play') return false;
-    if (charge()) return false;
     sq = Number(sq);
-    if (M.selected >= 0 && moveTargets().all.includes(sq)) {
+    if (armed() === SPLIT_CROWN) return submit({t: 'cast', from: sq});
+    if (charge()) return false;
+    const ordinary = M.selected >= 0 && moveTargets().all.includes(sq);
+    if (sq >= 0 && sq === mergeTarget() && choice !== 'swap') {
+      const from = M.selected;
+      if (!ordinary || choice === 'merge') return submit({t: 'merge', from, to: sq});
+      emit('merge-choice', {from, to: sq});
+      return true;
+    }
+    if (ordinary) {
       const from = M.selected;
       if (M.s.b[from].toLowerCase() === 'p' && (sq < 8 || sq > 55)) {
         M.phase = 'promote'; // the clock keeps running while the player picks a piece
@@ -151,7 +169,7 @@
       } else proceed(from, sq);
       return true;
     }
-    M.selected = sq !== M.selected && movable(sq) ? sq : -1;
+    M.selected = sq !== M.selected && (movable(sq) || splitPartner(M.s, sq) >= 0) ? sq : -1;
     emit('select', {sq: M.selected});
     return true;
   }
@@ -553,7 +571,7 @@
     : CM.t(id === 'potion' ? 'rules.potion.preview' : 'rules.dragon.preview');
   CM.session = {
     start: begin, select, submit, arm, promote, place, reveal, duelChoose, duelEnd, duelMode, resign, tick, quit, settle,
-    activeSeat, armyOf, playable, targets: moveTargets, movable, armed,
+    activeSeat, armyOf, playable, targets: moveTargets, movable, armed, castTargets, mergeTarget,
     attach, detach, receive, fromView
   };
 })();

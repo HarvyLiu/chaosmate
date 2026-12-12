@@ -122,6 +122,7 @@
 .tbl__played-slot:focus-visible, .tbl__rule-details:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 .detail-card { min-height: 28px; width: fit-content; max-width: 100%; overflow-wrap: anywhere; color: var(--gold); }
 .tbl__rule-details { font-size: .83rem; color: var(--ink-0); }
+.tbl__rule-details[data-rule-id="split"] { min-width: 40px; min-height: 28px; text-align: center; }
 .tbl__rule-details[hidden] { display: none; }
 .tbl__played-label { font-size: .9rem; text-align: center; max-width: 100%; overflow-wrap: anywhere; padding-block: 4px; }
 .tbl__played-slot { border: none; background: transparent; cursor: pointer; }
@@ -326,6 +327,10 @@
   transform: rotate(45deg);
 }
 .sq.is-card.is-cap::after { inset: 7% 7% auto auto; width: 22%; height: 22%; }
+.sq.is-split-partner::before {
+  opacity: 1; inset: 2px; background: transparent; border: 2px dashed var(--ink-0);
+}
+.sq.is-merge-target::before { border-style: solid; border-color: var(--hl-card-outline); box-shadow: inset 0 0 0 2px var(--gold); }
 @starting-style {
   .sq.is-dot::after { opacity: 0; transform: scale(.4); }
   .sq.is-cap::after, .sq.is-last::before { opacity: 0; }
@@ -526,6 +531,7 @@ html.is-portrait[data-screen="table"] #toast { bottom: max(12px, env(safe-area-i
 [data-st="plague"] { --c: var(--st-plague); --t: var(--ink-0); }
 [data-st="snare"] { --c: var(--st-snare); --t: var(--ink-0); }
 [data-st="scorch"] { --c: var(--st-scorch); --t: #1b1208; }
+[data-st="split"] { --c: var(--gold); --t: var(--ink-0); }
 .ico { display: block; width: 100%; height: 100%; }
 .ico * { fill: var(--t); }
 .ico .stk { fill: none; stroke: var(--t); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -541,6 +547,8 @@ html.is-portrait[data-screen="table"] #toast { bottom: max(12px, env(safe-area-i
 .st-chip .ico { width: calc(var(--u) * .22); height: calc(var(--u) * .22); flex: none; }
 .st-chip.l { left: 6%; transform: none; }
 .st-chip.r { left: auto; right: 6%; transform: none; }
+.st-chip.st-split { top: -1%; bottom: auto; }
+.st-split .ico path { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; }
 .st-chip.is-dying { background: var(--ink-0); color: var(--st-plague); }
 .st-chip.is-dying .ico * { fill: var(--st-plague); }
 .st-chip.is-hot { background: var(--st-scorch-hot); color: var(--cream-0); }

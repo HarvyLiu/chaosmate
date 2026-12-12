@@ -46,12 +46,9 @@ const cards={
  potion:[6,'Love Potion','Move your queen. For 5 turns, an enemy she ends beside joins you. If she checks, all defect.'],
  plague:[6,'Plague Rat','Infect your pawn, knight or rook and move it. Neighbours catch it; the sick die in 3 turns.'],
  dragon:[6,'Here Be Dragons','Lose a bishop; your knights fuse into a Dragon that burns pawns. Enemy pawns gain Cold Feet.'],
- chaos:[5,'Pandemonium','How to win: checkmate. Every move card played from now on becomes a law for both sides.']};
-// Available to the match and deck rules at the foundations gate. Catalogue listing follows with the card UI.
+ chaos:[5,'Pandemonium','How to win: checkmate. Every move card played from now on becomes a law for both sides.'],
+ split:[6,'Split Crown','Split your queen into two random, linked pieces. Lose one, lose both. Merging takes a turn.']};
 const SPLIT_CROWN='split';
-Object.defineProperty(cards,SPLIT_CROWN,{
- value:[6,'Split Crown','Split a queen into two different linked pieces. Either can merge with its partner.']
-});
 // Pandemonium: cards that only generate moves become laws; effect cards, control cards, worlds and Jester cards never do.
 const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&cards[k][0]!==6&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket','tin','cloak','duckling','blunder','snare'].includes(k)));
 // Statuses (docs/design/cards-v2.md 2.1-2.7 and 7): s.status lists {kind, at, owner (an army), plies?, n?, seat?}; absent until the
