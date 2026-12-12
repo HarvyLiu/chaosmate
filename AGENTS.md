@@ -1,15 +1,19 @@
 # Chaosmate
 
-Read `docs/status.md` for the current milestone. Ask before Vercel login, linking or deployment. Build for two friends sharing a board first; room codes, Solo and the tutorial follow local playtesting.
+Read `docs/status.md` for the current milestone, the approved design, and the relevant checks. Build for two friends sharing one board first. Room codes, Solo, and the tutorial follow local playtesting.
 
-Use balanced routing from the user's global CLAUDE.md. Mechanical checks: smallest GPT or Claude Haiku / low; source lookup: middle GPT or Claude Sonnet / low; UI and tests: middle GPT or Sonnet / medium; game rules, replay, sync and design verification: strongest eligible GPT or Claude Opus / high. These are task assignments, not benchmark claims. Never automatically escalate to a premium tier above Opus.
+## Release
 
-Model availability is project-specific: verify IDs in `/models` (https://opencode.ai/docs/models/). Check tool support for code agents, image input for screenshots, and supported reasoning variants before assigning work. Current main session identifies as `openai/gpt-6.2-astra`; no local Claude ID verified. Where the task tool lacks explicit model/effort controls, work in the main session rather than claiming a selection.
+- Default to a local, verified commit at the end of a stage. Ask before Vercel login, linking, or deployment. A push to `main` triggers the production site deployment and requires approval.
+- Keep prior working-tree edits separate. Carry the current state and reasons for decisions in `docs/status.md` at each handoff.
 
-One owner, one scoped task, exact files and acceptance check per delegation. Batch independent reads, reuse evidence, request only changes/checks/blockers. Handoff at milestone boundaries, not by copying chat history. Keep card text and move validation consistent. Test ordinary chess and each changed victory condition.
+## Rules and verification
 
-## Skill use
+- Keep card wording consistent with legal moves. Test ordinary chess and each victory condition affected by a change.
+- Keep game rules, replay, sync, and file formats under high-effort ownership. Delegate routine UI, FX, card text, tests, and docs in narrow scopes when the user opts in. Use a verified browser-capable collaborator for playtests or visual review if one is available. Otherwise run the checks in the main session and report any checks that still need a real device or separate reviewer.
+- Update Traditional Chinese strings through `node tools/i18n-sheet.mjs import <file>`. For language changes, run `node tests/audit/i18n.cjs --strict` and `node tests/audit/i18n-dom.cjs`, along with the relevant existing audits.
 
-- Before planning or editing, use the skill tool to load the skills relevant to the work and follow their verification steps.
-- In each subagent brief, name the applicable skills and the required checks. Ask the subagent to load those skills before starting and report any checks it could not run.
-- In the final report, name the skills applied, give one concrete decision they informed, and note any required verification that could not be completed.
+## Milestone context and token review
+
+- When visible context reaches about 250k, continue to a committed boundary, record the state and reasons in `docs/status.md`, and start a fresh session. Keep the current fix intact.
+- Review token use after milestones 4 and 7. For archived Claude sessions, use `node docs/review/token-review-script.js <projects folder> <out.json>` with `~/.claude/projects/C--Users-harvy-Downloads-AIproj-Chaosmate`. Verify the available Codex records before analyzing its costs or comparing totals across tools.
