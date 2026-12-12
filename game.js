@@ -109,7 +109,7 @@ function advance(s,i,j,prom='q'){const b=s.b.slice(),p=b[i],k=p.toLowerCase(),w=
  if(k==='k'){rights=rights.replace(w?/[KQ]/g:/[kq]/g,'');if(Math.abs(i-j)===2){const r=j>i?i+3:i-4;b[(i+j)/2]=b[r];b[r]='';}}
  for(const [pos,key] of [[0,'q'],[7,'k'],[56,'Q'],[63,'K']])if(i===pos||j===pos)rights=rights.replace(key,'');
  b[j]=k==='p'&&(j<8||j>55)?(w?prom.toUpperCase():prom):p;b[i]='';
- return {...s,b,rights,ep:k==='p'&&Math.abs(i-j)===16&&!b[(i+j)/2]?(i+j)/2:-1,turn:enemy(s.turn)};}
+ return {...s,b,rights,ep:k==='p'&&Math.abs(i-j)===16&&!b[(i+j)/2]&&!(j<8||j>55)?(i+j)/2:-1,turn:enemy(s.turn)};}
 function contested(s,i,j){return s.mode==='duel'&&s.b[i].toLowerCase()!=='k'&&side(s.b[j])!==side(s.b[i])&&(s.b[j]||s.b[i].toLowerCase()==='p'&&j===s.ep&&Math.abs(i%8-j%8)===1);}
 // D6: a capture opens a Trial by Combat duel only if losing it (outcome 'defended') would leave the
 // mover's king safe; otherwise the capture resolves at once as won. A world card's own move follows that world.

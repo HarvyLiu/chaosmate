@@ -312,3 +312,7 @@ test('cv2 changeling under a Treaty: the moving army trades, the seat that playe
  assert.equal(controller(s,'White'),'Black');const n=move(s,52,44,'changeling');assert.deepEqual(n.lastMove.effects,[{kind:'trade',army:'White'}]);
  const r=applyEffects({s:n,hands:{White:[],Black:[]},decks:{White:[],Black:[]},used:{White:[],Black:['changeling']}},'Black',n.lastMove.effects,pick(0));
  assert.deepEqual(r,[{kind:'trade',seat:'Black',army:'White',a:44,b:15}]);assert.equal(n.b[15],'P');assert.equal(n.b[44],'n');assert.ok(!threat(n,63,'White'));});
+test('a two-square jump that promotes sets no en passant square (Leap Year onto the end rank)',()=>{
+ for(const law of [false,true]){const s=board({45:'p',62:'P'});s.turn='Black';if(law)s.laws=['leap'];const n=move(s,45,61,law?null:'leap');
+  assert.equal(n.b[61],'q');assert.equal(n.ep,-1);assert.ok(!legal(n,62).includes(53),'no en passant onto f2 that would take the new queen');}
+ const o=board({12:'p'});o.turn='Black';assert.equal(move(o,12,28).ep,20,'an ordinary double step still sets en passant');});
