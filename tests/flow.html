@@ -67,12 +67,12 @@ async function run() {
   // --- settings and decks (v2 binder rules)
   ok(['Bullet','Blitz','Rapid'].every(f => ['Standard','Chaos','Unhinged'].every(p => { CM.settings.set({format: f, preset: p}); return CM.decks.get('White').length === CM.decks.size() && CM.decks.valid(CM.decks.get('Black')); })), 'starter decks fill every format and preset');
   // Table rules (docs/design/table-rules.md): Full Table, Chaos (no world cards), Unhinged (no Pandemonium).
-  CM.settings.set({format: 'Rapid', preset: 'Chaos'}); eq(CM.decks.quotas(), [7,5,4,3,2,0], 'Chaos Rapid quotas: no world cards');
+  CM.settings.set({format: 'Rapid', preset: 'Chaos'}); eq(CM.decks.quotas(), [7,5,4,3,2,0,2], 'Chaos Rapid quotas: no world cards');
   eq(CM.decks.reason([], 'race'), 'Outside preset', 'Chaos excludes world cards'); eq(CM.decks.reason([], 'tower'), '', 'Chaos keeps Legendary');
-  CM.settings.set({format: 'Blitz', preset: 'Unhinged'}); eq(CM.decks.quotas(), [5,4,3,2,1,2], 'Unhinged Blitz quotas');
+  CM.settings.set({format: 'Blitz', preset: 'Unhinged'}); eq(CM.decks.quotas(), [5,4,3,2,1,2,1], 'Unhinged Blitz quotas');
   eq([CM.decks.reason([], 'chaos'), CM.decks.reason([], 'duel')], ['Outside preset', ''], 'Unhinged excludes only Pandemonium');
   CM.settings.set({clock: 'move', deckSize: 25}); eq([CM.decks.quotas()[5], CM.decks.pool().filter(id => cards[id][0] === 5).length], [3, 3], 'Unhinged world quota is at most its three worlds');
-  CM.settings.set({preset: 'Chaos'}); eq(CM.decks.quotas(), [10,7,6,5,3,0], 'Chaos 25-card quotas');
+  CM.settings.set({preset: 'Chaos'}); eq(CM.decks.quotas(), [10,7,6,5,3,0,3], 'Chaos 25-card quotas');
   CM.settings.set({clock: 'game', preset: 'House Rules'}); eq(CM.settings.preset, 'Standard', 'an old preset reads as Full Table');
   CM.settings.set({preset: 'Quiet Table'}); eq(CM.settings.preset, 'Standard', 'Quiet Table too');
   CM.settings.set({preset: 'Chaos', world: 'race'}); eq(CM.settings.world, 'race', 'a world is chosen');
@@ -93,7 +93,7 @@ async function run() {
     localStorage.removeItem('cmDecks'); CM.decks.reload(); }
   defaults();
   eq(CM.decks.key('White'), 'Standard|Blitz|duel,race,hill,chaos|White', 'storage key format (v2 keys; Pandemonium is a fourth world)');
-  eq(CM.decks.size(), 10, 'Blitz deck size'); eq(CM.decks.quotas(), [5,4,3,2,1,2], 'Blitz quotas');
+  eq(CM.decks.size(), 10, 'Blitz deck size'); eq(CM.decks.quotas(), [5,4,3,2,1,2,1], 'Blitz quotas');
   let list = CM.decks.get('White');
   ok(!CM.decks.add('White', 'boots') && CM.decks.reason(list, 'boots') !== '', 'full deck refuses a card');
   for (const id of list.filter(id => cards[id][0] === 4)) ok(CM.decks.remove('White', id), 'remove legendary');

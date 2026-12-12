@@ -1,10 +1,10 @@
 'use strict';
 const test=require('node:test'), assert=require('node:assert/strict');
 const src=require('node:fs').readFileSync(require.resolve('../game.js'),'utf8');
-const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw}')();
+const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs}')();
 function board(extra){const s=start();s.rights='';s.b.fill('');Object.assign(s.b,{0:'k',63:'K'},extra);return s;}
 function move(s,i,j,card,p,outcome){assert.ok(legal(s,i,card).includes(j),`${card||'chess'}: ${i} → ${j}`);return resolveMove(s,i,j,p,card,outcome);}
-test('35 distinct cards',()=>assert.equal(Object.keys(cards).length,35));
+test('36 distinct cards',()=>assert.equal(Object.keys(cards).length,36));
 for(const [card,p,i,j,extra] of [
  ['relay','N',35,27],['slip','B',35,36],['vault','R',35,19,{27:'P'}],['ram','P',35,27,{27:'p'}],
  ['echo','N',35,17],['anchor','B',35,51],['escort','P',54,45],['ferryman','N',33,38],
@@ -261,3 +261,54 @@ test('ca each world wins; a replaced world no longer does',()=>{
 test('ca ending() scans a world card under Pandemonium laws: replacing it clears them',()=>{const s=board({17:'P',11:'N',27:'N'});s.turn='Black';s.mode='chaos';s.laws=['echo'];
  assert.equal(ending(s,[]),'Draw · stalemate');assert.ok(legal(s,0,'hill').includes(9),'without the law b7 is safe');assert.equal(ending(s,['hill']),'');assert.equal(ending(s,['boots']),'Draw · stalemate');
  assert.equal(ending({...s,mode:null,table:'unhinged'},['hill']),'Draw · stalemate','Unhinged laws stay when a world is played');});
+// Cards v2 stage 2 (docs/design/cards-v2.md sections 1 and 2.8): the Jester rank and Changeling.
+const pick=v=>()=>v;
+test('cv2 Jester is rank 6, outside the ladder, and never a law',()=>{assert.equal(ranks.length,7);assert.equal(ranks[6],'Jester');
+ const jesters=Object.keys(cards).filter(k=>cards[k][0]===6);assert.ok(jesters.includes('changeling'));
+ for(const k of jesters){assert.ok(!LAWFUL.has(k),k+' is not lawful');assert.ok(!SLOT[k],k+' has no Unhinged slot');assert.ok(!WORLDS.includes(k));}
+ assert.deepEqual(cards.changeling,[6,'Changeling','Make a normal move, then a random piece of yours and one of theirs swap places. No kings.']);
+ assert.equal(cards.changeling[2].length,89);
+ let s=board({52:'P',15:'n'});s.mode='chaos';s.laws=[];assert.deepEqual(resolveMove(s,52,44,undefined,'changeling').laws,[],'Pandemonium never adds it');
+ s=board({52:'P',15:'n'});s.table='unhinged';s.laws=[];assert.equal(lawFate(s,'changeling'),null);assert.deepEqual(resolveMove(s,52,44,undefined,'changeling').laws,[],'Unhinged never slots it');
+ assert.ok(cardReady(start(),'changeling'));});
+test('cv2 changeling: a swap effect for the moving army; the board itself waits for applyEffects',()=>{const s=board({52:'P',15:'n'});
+ const n=move(s,52,44,'changeling');assert.deepEqual(n.lastMove.effects,[{kind:'trade',army:'White'}]);assert.equal(n.b[44],'P');assert.equal(n.b[15],'n');
+ assert.deepEqual(resolveMove(s,52,44).lastMove.effects,[]);});
+test('cv2 changeling: pairs skip kings, pawns onto end ranks and swaps that expose the mover\'s king',()=>{
+ // K h1, B g1 shields it from the g8 rook; a black pawn on h2. After e2-e3: (e3,g8) pawn to rank 8, (b1,h2) and (g1,h2) pawn to rank 1,
+ // (g1,g8) puts the rook beside the king: none allowed. Left: e3<->h2 and b1<->g8 (the g1 bishop still blocks rank 1).
+ const s=board({52:'P',57:'N',62:'B',6:'r',55:'p'});const n=move(s,52,44,'changeling');assert.deepEqual(swapPairs(n,'White'),[[44,55],[57,6]]);
+ const m={s:n,hands:{White:[],Black:[]},decks:{White:[],Black:[]},used:{White:['changeling'],Black:[]}};
+ assert.deepEqual(applyEffects(m,'White',n.lastMove.effects,pick(0.99)),[{kind:'trade',seat:'White',army:'White',a:57,b:6}]);
+ assert.equal(m.s.b[57],'r');assert.equal(m.s.b[6],'N');assert.ok(!threat(m.s,63,'White'));
+ const k=move(s,52,44,'changeling');applyEffects({...m,s:k},'White',k.lastMove.effects,pick(0));assert.equal(k.b[55],'P');assert.equal(k.b[44],'p');});
+test('cv2 changeling: playable only with a move that has a safe pair',()=>{
+ let s=board({52:'P',6:'r'});assert.ok(legal(s,52).includes(44));assert.deepEqual(legal(s,52,'changeling'),[],'the only pair puts a pawn on rank 8');
+ s=board({52:'P',57:'N',6:'r'});assert.deepEqual(legal(s,52,'changeling'),[],'b1<->g8 opens rank 1 to the rook');
+ s=board({52:'P',57:'N',62:'B',6:'r'});assert.ok(legal(s,52,'changeling').includes(44));});
+test('cv2 changeling: the move must be legal on its own; a swap never rescues the king',()=>{
+ const s=board({63:'',55:'K',39:'R',7:'r'});assert.ok(!legal(s,39).includes(32),'the h4 rook is pinned');
+ const n=resolveMove(s,39,32,undefined,'changeling');assert.ok(threat(n,55,'White'));assert.ok(swapPairs(n,'White').length>0,'a rescuing pair would exist');
+ assert.ok(!legal(s,39,'changeling').includes(32));});
+test('cv2 changeling: the swap may mate, and ending() runs after the effects',()=>{
+ const s=board({63:'K',47:'R',8:'p',9:'p',4:'n'});const n=move(s,63,55,'changeling');assert.deepEqual(swapPairs(n,'White'),[[47,4],[47,8],[47,9]]);
+ assert.equal(ending(n),'');applyEffects({s:n,hands:{White:[],Black:[]},decks:{White:[],Black:[]},used:{White:[],Black:[]}},'White',n.lastMove.effects,pick(0));
+ assert.equal(n.b[4],'R');assert.equal(n.b[47],'n');assert.equal(ending(n),'White wins · checkmate');});
+test('cv2 changeling: a swapped corner rook loses its castling right; a swapped double-step pawn ends en passant',()=>{
+ const seat=n=>({s:n,hands:{White:[],Black:[]},decks:{White:[],Black:[]},used:{White:[],Black:[]}});
+ let s=board({63:'',60:'K',56:'R',55:'P',15:'n'});s.rights='Q';let n=move(s,55,47,'changeling');assert.deepEqual(swapPairs(n,'White'),[[47,15],[56,15]]);
+ applyEffects(seat(n),'White',n.lastMove.effects,pick(0.99));assert.equal(n.b[56],'n');assert.equal(n.rights,'');
+ n=move(s,55,47,'changeling');applyEffects(seat(n),'White',n.lastMove.effects,pick(0));assert.equal(n.rights,'Q');
+ s=board({52:'P',15:'n'});n=move(s,52,36,'changeling');assert.equal(n.ep,44);applyEffects(seat(n),'White',n.lastMove.effects,pick(0));assert.equal(n.b[15],'P');assert.equal(n.ep,-1);});
+test('cv2 changeling: a defended duel swaps from the board after the repel, or nothing when no pair is left',()=>{
+ const s=board({35:'P',26:'p',23:'n'});s.mode='duel';assert.ok(legal(s,35,'changeling').includes(26));assert.equal(duelOpens(s,35,26,'changeling'),true);
+ const n=resolveMove(s,35,26,undefined,'changeling','defended');assert.equal(n.b[35],'');
+ assert.deepEqual(applyEffects({s:n,hands:{White:[],Black:[]},decks:{White:[],Black:[]},used:{White:[],Black:[]}},'White',n.lastMove.effects,pick(0)),[{kind:'trade',seat:'White',army:'White',a:null,b:null}]);});
+test('cv2 changeling: never adds a move, so the mate scan skips it (ordinary chess unchanged)',()=>{const s=start();
+ for(let i=0;i<64;i++)for(const j of legal(s,i,'changeling'))assert.ok(legal(s,i).includes(j));
+ const mate=board({54:'P',55:'P',56:'r'});assert.equal(ending(mate,['changeling']),'Black wins · checkmate');
+ const m=randomMove(board({52:'P',15:'n'}),pick(0),['changeling']);assert.equal(m.card,null,'a timeout plays no card while a plain move exists');});
+test('cv2 changeling under a Treaty: the moving army trades, the seat that played it is the other one',()=>{const s=board({52:'P',15:'n'});s.swapped=true;
+ assert.equal(controller(s,'White'),'Black');const n=move(s,52,44,'changeling');assert.deepEqual(n.lastMove.effects,[{kind:'trade',army:'White'}]);
+ const r=applyEffects({s:n,hands:{White:[],Black:[]},decks:{White:[],Black:[]},used:{White:[],Black:['changeling']}},'Black',n.lastMove.effects,pick(0));
+ assert.deepEqual(r,[{kind:'trade',seat:'Black',army:'White',a:44,b:15}]);assert.equal(n.b[15],'P');assert.equal(n.b[44],'n');assert.ok(!threat(n,63,'White'));});

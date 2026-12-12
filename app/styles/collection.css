@@ -231,7 +231,10 @@
   background: var(--rarity); box-shadow: inset -2px 0 0 rgba(0, 0, 0, .25);
 }
 .cl-row__gem::before { content: ""; width: 10px; height: 10px; transform: rotate(45deg); background: var(--gold); box-shadow: 0 0 0 1.5px var(--ink-0); }
-.rarity-chaos .cl-row__gem::before { background: var(--cream-0); }
+.rarity-chaos .cl-row__gem::before, .rarity-jester .cl-row__gem::before { background: var(--cream-0); }
+.rarity-jester .cl-row__gem { background: conic-gradient(from 45deg, var(--rarity-jester) 25%, var(--jester-ink) 0 50%, var(--rarity-jester) 0 75%, var(--jester-ink) 0) 0 0 / 10px 10px; }
+.cl-chip.rarity-jester .cl-chip__dot { background: conic-gradient(from 45deg, var(--rarity-jester) 25%, var(--jester-ink) 0 50%, var(--rarity-jester) 0 75%, var(--jester-ink) 0) 0 0 / 5px 5px; }
+.cl-quota__item.rarity-jester .cl-quota__fill { background: conic-gradient(from 45deg, var(--rarity-jester) 25%, var(--jester-ink) 0 50%, var(--rarity-jester) 0 75%, var(--jester-ink) 0) 0 0 / 5px 5px; }
 .cl-row__name {
   position: relative; z-index: 1; flex: 1; min-width: 0;
   font: 800 .95rem/1.1 var(--font-display); letter-spacing: -0.01em;

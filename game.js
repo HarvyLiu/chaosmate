@@ -1,5 +1,6 @@
 'use strict';
-const ranks=['Normal','Rare','Epic','Mythic','Legendary','Chaos'];
+// Jester (index 6) stands outside the ladder: never a law, never compared (docs/design/cards-v2.md section 1).
+const ranks=['Normal','Rare','Epic','Mythic','Legendary','Chaos','Jester'];
 // Each entry describes an alternate move, never a free extra turn.
 const cards={
  boots:[0,'Rain Boots','A pawn may step sideways into an empty square.'],
@@ -33,12 +34,13 @@ const cards={
  found:[1,'Lost and Found','Make a normal move, then shuffle one of your used cards back into your deck.'],
  drummer:[2,'Drummer Boy','Make a normal move, then place a pawn on an empty square of your second rank.'],
  pickpocket:[2,'Pickpocket','Make a normal move; your opponent discards a random card.'],
+ changeling:[6,'Changeling','Make a normal move, then a random piece of yours and one of theirs swap places. No kings.'],
  understudy:[1,'Understudy','Swap two of your adjacent non-king pieces. A pawn never swaps onto an end rank.'],
  bridge:[1,'Rope Bridge','A rook may pass through one friendly piece.'],
  holiday:[3,'Royal Holiday','Your king may jump as a knight, not into check.'],
  chaos:[5,'Pandemonium','How to win: checkmate. Every move card played from now on becomes a law for both sides.']};
-// Pandemonium: cards that only generate moves become laws; effect cards, control cards and worlds never do.
-const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket'].includes(k)));
+// Pandemonium: cards that only generate moves become laws; effect cards, control cards, worlds and Jester cards never do.
+const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&cards[k][0]!==6&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket'].includes(k)));
 // World activation (docs/design/chaos-activation.md): world cards are numbered in catalogue order; the die has one side per
 // world, at least six. s.woken lists the awake world ids, for both players and for good (a missing list reads as none).
 const WORLDS=Object.keys(cards).filter(k=>cards[k][0]===5),DIE_SIDES=Math.max(6,WORLDS.length),worldNo=id=>WORLDS.indexOf(id)+1;
@@ -145,7 +147,7 @@ function resolveMove(s,i,j,p,card,outcome,place){
  else if(card==='chaos'||s.mode==='chaos'&&cards[card]?.[0]===5)n.laws=[]; // a world replacing Pandemonium ends its laws
  else if(s.mode==='chaos'&&LAWFUL.has(card)&&!(s.laws||[]).includes(card))n.laws=[...(s.laws||[]),card];
  const placed=card==='drummer'&&Number.isInteger(place)&&!n.b[place];if(placed)n.b[place]=s.turn==='White'?'P':'p';
- const effects=card==='post'?[{kind:'draw'}]:card==='found'?[{kind:'return'}]:card==='pickpocket'?[{kind:'discard'}]:placed?[{kind:'place',at:place}]:[];
+ const effects=card==='post'?[{kind:'draw'}]:card==='found'?[{kind:'return'}]:card==='pickpocket'?[{kind:'discard'}]:card==='changeling'?[{kind:'trade',army:s.turn}]:placed?[{kind:'place',at:place}]:[];
  n.loanMask=card==='swap'?0:(s.loanMask>>>1)^(card==='borrow'?3:0);
  n.swapped=Boolean(s.swapped)!==(card==='swap');
  n.lastMove={mover,captured,credit:captured?(defended?enemy(mover):mover):null,clockBonusMs:card==='watch'?5000:0,effects};
@@ -162,20 +164,29 @@ function locked(s,card){if(card!=='borrow'&&card!=='swap')return '';if(card==='b
 function placements(s,i,j,p,outcome){const n=resolveMove(s,i,j,p,undefined,outcome),key=s.turn==='White'?'K':'k',lo=s.turn==='White'?48:8,out=[];
  for(let q=lo;q<lo+8;q++)if(!n.b[q])out.push(q);if(!out.length||!threat(n,n.b.indexOf(key),s.turn))return out;
  return out.filter(q=>{const b=n.b.slice();b[q]=s.turn==='White'?'P':'p';return !threat({...n,b},b.indexOf(key),s.turn);});}
+// Changeling: the [own, enemy] square pairs of non-king pieces whose swap leaves army's king safe on n, the board after
+// the move; a pawn never lands on an end rank. Own squares, then enemy squares, ascending. first: stop at the first pair.
+function swapPairs(n,army,first=false){const out=[];for(const [a,b] of tradeCandidates(n,army))if(tradeSafe(n,army,a,b)){out.push([a,b]);if(first)break;}return out;}
+// The pairs before the king-safety test (no kings, no pawn onto an end rank), in swapPairs order.
+function tradeCandidates(n,army){const own=[],foe=[],out=[];n.b.forEach((p,i)=>{if(p&&p.toLowerCase()!=='k')(side(p)===army?own:foe).push(i);});
+ for(const a of own)for(const b of foe)if(!(isPawn(n.b[a])&&endRank(b)||isPawn(n.b[b])&&endRank(a)))out.push([a,b]);return out;}
+function tradeSafe(n,army,a,b){const t=n.b.slice();t[a]=n.b[b];t[b]=n.b[a];return !threat({...n,b:t},t.indexOf(army==='White'?'K':'k'),army);}
 // Whether a card in hand can be played now: a world card needs its id woken and another (or no) world in force, Banners and
 // Treaty follow locked(), and Lost and Found needs a used card to return (used = the seat's used pile).
 function cardReady(s,id,used=[]){return !!cards[id]&&(cards[id][0]!==5||(!!s&&(s.woken||[]).includes(id)&&s.mode!==id))&&!(s&&locked(s,id))&&(id!=='found'||used.length>0);}
 // A move is legal when its won outcome leaves the mover's king safe (a duel that could expose it never opens: duelOpens).
+// Changeling: the move must be legal on its own (a swap never rescues the king) and leave at least one safe pair.
 function legal(s,i,card){if(side(s.b[i])!==s.turn||locked(s,card))return [];const key=s.turn==='White'?'K':'k';return targets(s,i,card).filter(j=>{
   if(s.b[j].toLowerCase()==='k')return false;
   if(card==='drummer')return placements(s,i,j).length>0;
-  const n=resolveMove(s,i,j,undefined,card);return !threat(n,n.b.indexOf(key),s.turn);
+  const n=resolveMove(s,i,j,undefined,card);if(threat(n,n.b.indexOf(key),s.turn))return false;
+  return card!=='changeling'||swapPairs(n,s.turn,true).length>0;
  });}
 // CPU (design R1): a card whose moves the no-card scan already covers adds nothing to "is there a legal move":
 // a law already in force, or a card that only makes a normal move (its effect, world or loan never changes
-// which moves are legal). Pandemonium is never skipped: playing it clears the laws; nor is any world card while
+// which moves are legal; Changeling only removes moves). Pandemonium is never skipped: playing it clears the laws; nor is any world card while
 // Pandemonium rules with laws in force, since replacing it clears them too.
-const PLAIN=new Set(['watch','post','found','pickpocket','borrow','swap','duel','race','hill']);
+const PLAIN=new Set(['watch','post','found','pickpocket','changeling','borrow','swap','duel','race','hill']);
 const adds=(s,card)=>(!PLAIN.has(card)||cards[card][0]===5&&s.mode==='chaos'&&!!(s.laws||[]).length)&&!(s.laws||[]).includes(card);
 // Order: 1. Claim the Throne for the side to move (its king held a centre square through the other side's ply
 // and is not in check); 2. Crown Run for the side that just moved; 3. mate or stalemate over the hand.
@@ -187,7 +198,8 @@ function ending(s,hand=[],withNull=true){const prev=enemy(s.turn),own=s.b.indexO
 // Applies a move's lastMove.effects to seat-owned state m = {s, hands, decks, used, fresh?} for the mover's seat,
 // after the played card is on m.used[seat]. Random choices happen here, never in s. Returns what happened, per
 // effect: draw {seat, id} (id hidden from the other seat; no die: the turn rolls once, after its draw), return {seat, id}, discard {seat: the victim, id},
-// place {seat, at}. id is null when there was nothing to take. An unknown kind is a bug.
+// place {seat, at}, trade {seat, army, a, b} (Changeling: m.s changes in place; a is army's square, b the enemy's, both null
+// when no safe pair is left, as after a defended duel). id is null when there was nothing to take. An unknown kind is a bug.
 function applyEffects(m,seat,effects=[],random=Math.random){const out=[];for(const e of effects){switch(e.kind){
  case 'draw':out.push({kind:'draw',seat,id:draw(m.decks[seat],m.hands[seat])});break;
  case 'return':{const used=m.used[seat],n=used.length-1;if(n<1){out.push({kind:'return',seat,id:null});break;}
@@ -195,6 +207,13 @@ function applyEffects(m,seat,effects=[],random=Math.random){const out=[];for(con
  case 'discard':{const other=enemy(seat),hand=m.hands[other];if(!hand.length){out.push({kind:'discard',seat:other,id:null});break;}
   const k=Math.floor(random()*hand.length),[id]=hand.splice(k,1);m.used[other].push(id);if(m.fresh&&k===hand.length)m.fresh[other]=false;out.push({kind:'discard',seat:other,id});break;}
  case 'place':out.push({kind:'place',seat,at:e.at});break;
+ // trade: a uniform draw among the safe pairs, by rejection (CPU: usually one threat() test, not one per pair).
+ case 'trade':{const s=m.s,pool=tradeCandidates(s,e.army);let pair=null;
+  while(pool.length){const [c]=pool.splice(Math.floor(random()*pool.length),1);if(tradeSafe(s,e.army,c[0],c[1])){pair=c;break;}}
+  if(!pair){out.push({kind:'trade',seat,army:e.army,a:null,b:null});break;}
+  const [a,b]=pair,p=s.b[a],pawn=s.ep+(e.army==='White'?-8:8);s.b[a]=s.b[b];s.b[b]=p;
+  for(const [pos,key] of [[0,'q'],[7,'k'],[56,'Q'],[63,'K']])if(a===pos||b===pos)s.rights=s.rights.replace(key,'');
+  if(s.ep>=0&&(a===pawn||b===pawn))s.ep=-1;out.push({kind:'trade',seat,army:e.army,a,b});break;}
  default:throw new Error('Unknown effect '+e.kind);}}return out;}
 // Draws the top card into hand; returns its id, or null when the deck is empty.
 function draw(deck,hand){if(!deck.length)return null;const id=deck.pop();hand.push(id);return id;}

@@ -21,7 +21,7 @@
   // ---------- helpers ----------
   const rootVar = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
   const ms = (name, fallback) => parseFloat(rootVar(name, '')) || fallback;
-  const RARITY = ['--rarity-normal', '--rarity-rare', '--rarity-epic', '--rarity-mythic', '--rarity-legendary', '--rarity-chaos'];
+  const RARITY = ['--rarity-normal', '--rarity-rare', '--rarity-epic', '--rarity-mythic', '--rarity-legendary', '--rarity-chaos', '--rarity-jester'];
   const colour = rank => rootVar(RARITY[rank] || RARITY[0], '#8fbf7f');
   const ease = () => rootVar('--fx-ease', 'cubic-bezier(0.2, 0.7, 0.2, 1)');
   const board = () => document.querySelector('[data-board]');
@@ -307,6 +307,9 @@
     } else if (e.kind === 'place' && Number.isInteger(e.at)) {
       note('place');
       later(() => { ring(e.at, 'rgba(241, 226, 189, .9)', {scale: 1.25, dur: 380}); sound('place'); }, land + (reduced() ? 0 : 120));
+    } else if (e.kind === 'trade' && Number.isInteger(e.a) && Number.isInteger(e.b)) {
+      note('trade');
+      later(() => { for (const q of [e.a, e.b]) ring(q, rootVar('--rarity-jester', '#c2415a'), {scale: 1.3, dur: 460}); sound('place'); }, land + (reduced() ? 0 : 180));
     }
   }
   function onOver() {

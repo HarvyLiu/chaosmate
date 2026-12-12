@@ -6,7 +6,7 @@
 // Size is driven by the CSS custom property --card-w (inherited; default 160px), ratio 5:7.
 // Art comes from the cardFace() plates in card-art.js.
 (function () {
-  const RARITY = ['normal', 'rare', 'epic', 'mythic', 'legendary', 'chaos'];
+  const RARITY = ['normal', 'rare', 'epic', 'mythic', 'legendary', 'chaos', 'jester'];
   const VARIANTS = ['full', 'compact', 'mini'];
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const plates = new Map();

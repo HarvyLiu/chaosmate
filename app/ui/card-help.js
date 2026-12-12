@@ -178,6 +178,12 @@
       {crop: 'b2:f6', board: 'Kg1 Nd3 pe5 ke8', steps: [
         {say: 'Your knight on d3 eyes the pawn on e5.'}, {play: true}, {pick: 'd3'},
         {say: 'Ashen Foal: a knight that captures leaves a pawn behind.'}, {move: 'd3-e5'}, {say: 'It takes e5, and a pawn rises on d3.'}]}),
+    changeling: H('Board', 'One of your pieces and one of theirs trade places at random: a good piece can turn up in their camp, or a bad one in yours.',
+      [['capture', 'Kings', 'never swap; a pawn never lands on an end rank.'], ['check', 'Safe', 'only swaps that keep your king safe; a swap can give check or mate.'],
+        ['random', 'Random', 'the pair is picked at random from the swaps that are left.']],
+      {crop: 'c1:g6', board: 'Kg1 Nc3 rf6 ke8', steps: [
+        {say: 'Your knight on c3 and their rook on f6.'}, {play: true}, {pick: 'c3'},
+        {say: 'Changeling: make a normal move\u2026'}, {move: 'c3-e4'}, {say: '\u2026then one piece of yours and one of theirs swap.'}]}),
     // Hand
     post: H('Hand', 'A normal move plus a card. Nothing to set up and nothing to lose: pure value, best when your hand runs low.',
       [['capture', 'The move', 'any normal move, captures included.'], ['warn', 'Empty deck', 'you draw nothing.'],
@@ -302,13 +308,20 @@
         const swap = !!state.b[j] && side(state.b[j]) === side(state.b[i]);
         const n = resolveMove(state, i, j, undefined, card, undefined, place >= 0 ? place : undefined);
         let results = [];
-        const fx = (n.lastMove && n.lastMove.effects || []).filter(e => e.kind !== 'place');
+        const all = (n.lastMove && n.lastMove.effects || []).filter(e => e.kind !== 'place');
+        const fx = all.filter(e => e.kind !== 'trade'), tradeFx = all.filter(e => e.kind === 'trade');
         if (fx.length) {
           if (!m) err('a hand effect needs demo.hand');
           else { m.used.White.push(id); results = applyEffects(m, 'White', fx, random); }
         }
+        // A Changeling trade changes n.b in place; mid is the board before it.
+        const mid = tradeFx.length ? n.b.slice() : null;
+        if (tradeFx.length) {
+          results = results.concat(applyEffects({s: n, hands: {}, decks: {}, used: {}}, 'White', tradeFx, random));
+          for (const r of results) if (r.kind === 'trade' && (r.a == null || !inCrop(crop, r.a) || !inCrop(crop, r.b))) err('the trade leaves the crop or finds no pair');
+        }
         events.push({t: 'move', from: a, to: b, card: card || null, swap, banner: st.banner || null, place: place >= 0 ? nameOf(place) : null,
-          placements: placementsList, before: state.b.slice(), after: n.b.slice(), effects: results});
+          placements: placementsList, before: state.b.slice(), mid, after: n.b.slice(), effects: results});
         state = n;
       } else if (st.banner) events.push({t: 'banner', text: st.banner});
       else if (st.clock) events.push({t: 'clock'});
@@ -410,13 +423,23 @@
           else if (other) { const v = other.el; anim(v, [{opacity: 1, transform: tr(b)}, {opacity: 0, transform: tr(b) + ' scale(.55)'}], {duration: 260}).then(() => v.remove()); }
           pos.set(b, mover); mover.el.style.transform = tr(b);
           const fresh = [];
-          ev.after.forEach((p, i) => {
+          (ev.mid || ev.after).forEach((p, i) => {
             const s = nameOf(i), e = pos.get(s);
             if (s === ev.place) return;
             if (!p && e) { e.el.remove(); pos.delete(s); }
             else if (p && (!e || e.p !== p)) fresh.push(put(s, p));
           });
           for (const e of fresh) anim(e.el.firstElementChild || e.el, [{transform: 'scale(.3)', opacity: 0}, {transform: 'scale(1.12)', opacity: 1, offset: .7}, {transform: 'none', opacity: 1}], {duration: 360});
+        },
+        // Changeling: the two pieces glide to each other's squares.
+        async trade(r) {
+          if (r.a == null) return;
+          const a = nameOf(r.a), b = nameOf(r.b), pa = pos.get(a), pb = pos.get(b);
+          if (!pa || !pb) return;
+          await Promise.all([anim(pa.el, [{transform: tr(a)}, {transform: tr(b)}], {duration: 620}), anim(pb.el, [{transform: tr(b)}, {transform: tr(a)}], {duration: 620})]);
+          alive();
+          pos.set(a, pb); pos.set(b, pa); pb.el.style.transform = tr(a); pa.el.style.transform = tr(b);
+          ctx.clear(); ctx.last(a, b);
         },
         async pop(s, p) { const e = put(s, p); await anim(e.el.firstElementChild || e.el, [{transform: 'translateY(-40%) scale(.4)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 380}); },
         async pov(side) {
@@ -442,7 +465,7 @@
           if (ev.banner) await ctx.banner(ev.banner);
           await ctx.move(ev); ctx.last(ev.from, ev.to);
           if (ev.place) { ctx.marks(ev.placements); await ctx.wait(650); ctx.clear(); ctx.last(ev.from, ev.to); await ctx.pop(ev.place, ev.after[sqOf(ev.place)]); }
-          for (const r of ev.effects) if (ctx.hand) await ctx.hand.effect(r);
+          for (const r of ev.effects) { if (r.kind === 'trade') await ctx.trade(r); else if (ctx.hand) await ctx.hand.effect(r); }
           await ctx.wait(350);
         } else if (ev.t === 'banner') await ctx.banner(ev.text);
         else if (ev.t === 'clock') { if (ctx.clock) await ctx.clock(); }

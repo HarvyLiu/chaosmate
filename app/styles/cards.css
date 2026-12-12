@@ -28,6 +28,7 @@
 .rarity-mythic { --rarity: var(--rarity-mythic); }
 .rarity-legendary { --rarity: var(--rarity-legendary); }
 .rarity-chaos { --rarity: var(--rarity-chaos); }
+.rarity-jester { --rarity: var(--rarity-jester); }
 
 .cm-card__band {
   display: flex !important;
@@ -52,6 +53,11 @@
   box-shadow: 0 0 0 max(1px, calc(var(--u) * 1.2)) var(--ink-0);
 }
 .rarity-chaos .cm-card__gem { background: var(--cream-0); }
+/* Jester (outside the ladder): a harlequin band of crimson and ink-violet diamonds, with a cream gem. */
+.rarity-jester .cm-card__band { --hq: calc(var(--u) * 12); color: var(--cream-0); text-shadow: 0 1px 0 var(--jester-ink), 0 0 3px var(--jester-ink);
+  background: conic-gradient(from 45deg, var(--rarity-jester) 25%, var(--jester-ink) 0 50%, var(--rarity-jester) 0 75%, var(--jester-ink) 0) 0 0 / var(--hq) var(--hq); }
+.rarity-jester .cm-card__gem { background: var(--cream-0); }
+.inspect__rarity.rarity-jester .inspect__gem, .ch__pill.rarity-jester .ch__gem { background: conic-gradient(from 45deg, var(--rarity-jester) 25%, var(--jester-ink) 0 50%, var(--rarity-jester) 0 75%, var(--jester-ink) 0) 0 0 / 5px 5px; }
 .cm-card__rank { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cm-card__no { opacity: .7; letter-spacing: .02em; }
 /* World number (docs/design/chaos-activation.md): a cream die face on the Chaos band. */

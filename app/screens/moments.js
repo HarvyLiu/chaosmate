@@ -73,6 +73,7 @@
     if (e.kind === 'return') return e.id ? `Shuffled ${cardName(e.id)} back into the deck` : '';
     if (e.kind === 'discard') return e.id ? `${e.seat} discarded ${cardName(e.id)}` : `${e.seat} had no card to discard`;
     if (e.kind === 'place') return `Placed a pawn on ${square(e.at)}`;
+    if (e.kind === 'trade') return Number.isInteger(e.a) && Number.isInteger(e.b) ? `Changeling: ${square(e.a)} and ${square(e.b)} traded places` : 'Changeling: no safe trade';
     return '';
   }
 

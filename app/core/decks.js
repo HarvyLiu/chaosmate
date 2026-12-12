@@ -7,7 +7,8 @@
 // A saved draft that breaks today's rules (a rarity change, a narrower preset) keeps its longest valid
 // prefix and is stored back; only a missing or non-list draft falls back to the starter deck.
 (function () {
-  const LIMITS = {Bullet: [3, 2, 2, 1, 1, 1], Blitz: [5, 4, 3, 2, 1, 2], Rapid: [7, 5, 4, 3, 2, 2]};
+  // One column per rank; the 7th is Jester, its own bucket outside the ladder (docs/design/cards-v2.md section 1).
+  const LIMITS = {Bullet: [3, 2, 2, 1, 1, 1, 1], Blitz: [5, 4, 3, 2, 1, 2, 1], Rapid: [7, 5, 4, 3, 2, 2, 2]};
   const SEATS = ['White', 'Black'];
   const WORLDS = Object.keys(cards).filter(id => cards[id][0] === 5).join(',');
   const OLD = ['Standard', 'House Rules', 'Quiet Table']; // old-draft copy order (table-rules.md section 5)
@@ -35,12 +36,12 @@
   const cfg = () => CM.settings;
   const standard = () => cfg().clock === 'move';
   const size = () => standard() ? cfg().deckSize : formats[cfg().format][2];
-  const cap = id => cards[id][0] >= 4 ? 1 : 2;
+  const cap = id => cards[id][0] >= 4 ? 1 : 2; // Legendary, Chaos and Jester: one copy
   const key = seat => [cfg().preset, standard() ? 'Deck' + size() : cfg().format, WORLDS, seat].join('|');
-  // Full Table: every card. Chaos: no world cards (the opening world holds all game). Unhinged: no Pandemonium.
+  // Full Table: every card. Chaos: no world cards (the opening world holds all game; Jester stays). Unhinged: no Pandemonium.
   function pool() {
     const {preset} = cfg();
-    return Object.keys(cards).filter(k => preset === 'Chaos' ? cards[k][0] < 5 : preset === 'Unhinged' ? k !== 'chaos' : true);
+    return Object.keys(cards).filter(k => preset === 'Chaos' ? cards[k][0] !== 5 : preset === 'Unhinged' ? k !== 'chaos' : true);
   }
   function quotas() {
     const n = size(), tier = n <= 6 ? 'Bullet' : n <= 10 ? 'Blitz' : 'Rapid';

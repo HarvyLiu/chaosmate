@@ -29,6 +29,8 @@
   --rarity-mythic: #4fb3a9;
   --rarity-legendary: #e7a23b;
   --rarity-chaos: #e05a4a;
+  --rarity-jester: #c2415a;
+  --jester-ink: #3b2a4a;
   /* Board highlights */
   --hl-last: rgba(245, 246, 130, .55);
   --hl-selected: rgba(255, 255, 51, .5);

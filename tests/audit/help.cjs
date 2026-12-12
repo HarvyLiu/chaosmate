@@ -29,15 +29,15 @@ function rules() {
     out.extra = Object.keys(H.data).filter(k => !cards[k]);
     return JSON.parse(JSON.stringify(out));
   })()`, ctx);
-  ok(r.ids.length === 35, `35 cards in game.js (${r.ids.length})`);
+  ok(r.ids.length === 36, `36 cards in game.js (${r.ids.length})`);
   ok(r.missing.length === 0, 'every card has help: missing ' + r.missing.join(', '));
   ok(r.extra.length === 0, 'no help for cards that do not exist: ' + r.extra.join(', '));
   ok(JSON.stringify(r.kinds) === JSON.stringify(['Movement', 'Status', 'Board', 'Hand', 'Tempo', 'Worlds']), 'six kinds');
   ok(r.badKind.length === 0, 'every kind is one of the six: ' + r.badKind.join(', '));
   ok(r.empty.length === 0, 'every card has why, fine print and a demo: ' + r.empty.join(', '));
   ok(r.icons.length === 0, 'every fine-print row has an icon, label and text: ' + r.icons.join(', '));
-  // Section 3 of the design: today's 35 cards by kind (Status cards arrive in a later stage).
-  const want = {Movement: 23, Board: 2, Hand: 3, Tempo: 3, Worlds: 4};
+  // Section 3 of the design: today's 36 cards by kind (Status cards arrive in a later stage).
+  const want = {Movement: 23, Board: 3, Hand: 3, Tempo: 3, Worlds: 4};
   ok(Object.entries(want).every(([k, n]) => r.count[k] === n) && !r.count.Status && Object.keys(r.count).length === 5, 'kind counts match the design: ' + JSON.stringify(r.count));
   ok(r.errors.length === 0, 'every demo is legal on the engine, kings safe, captions <= 90:\n  ' + r.errors.join('\n  '));
   const bad = ['app/ui/card-help.js', 'app/styles/card-help.css', 'app/screens/collection.js', 'app/ui/hand.js']

@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../src/match.js';
 import {view, redact, lobby, clockLeft, startsIn} from '../src/view.js';
-import {cards, makeDecks, cardReady, placements} from '../src/gen/engine.js';
+import {cards, makeDecks, cardReady, placements, threat} from '../src/gen/engine.js';
 import {json, mulberry32, startedRoom, moveList, promoting, controller, TOKENS, SETTINGS, T0} from './helpers/harness.mjs';
 
 const isCard = x => typeof x === 'string' && Object.hasOwn(cards, x);
@@ -168,4 +168,54 @@ test('Cards A: every message of seeded games with the stage 2 cards is redacted 
   }
   console.log(`cards A view audit: ${messages} messages, ${effects} effect events`);
   assert.ok(effects > 20);
+});
+
+test('redact: a Changeling trade is public, the same for both seats', () => {
+  const events = [{name: 'effect', detail: {kind: 'trade', seat: 'White', army: 'White', a: 57, b: 6}}, {name: 'effect', detail: {kind: 'trade', seat: 'Black', army: 'Black', a: null, b: null}}];
+  for (const seat of ['White', 'Black']) assert.deepStrictEqual(redact(events, seat).map(e => e.detail), events.map(e => e.detail), seat);
+});
+
+test('Changeling: seeded games apply the server-drawn trade, keep the mover safe and redact every message', () => {
+  const settings = {format: 'Rapid', preset: 'Standard'};
+  const deck = ['changeling', 'post', 'post', 'boots', 'boots', 'watch', 'tiptoe', 'found', 'found', 'understudy', 'understudy', 'bridge',
+    'drummer', 'drummer', 'pickpocket', 'pickpocket', 'holiday', 'holiday'];
+  let trades = 0, played = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const random = mulberry32(seed + 700), choose = mulberry32(seed + 7000);
+    // The chooser prefers Changeling whenever it is legal, so most games play it.
+    let {room, outs} = startedRoom({settings, decks: {White: deck, Black: deck.slice().reverse()}, random});
+    auditOut(outs, room);
+    let now = T0 + 1000;
+    for (let ply = 0; room.state === 'playing' && ply < 120; ply++) {
+      const m = room.m;
+      let msg, seat;
+      if (m.phase === 'duel') { seat = m.fight.chooser; msg = {t: 'duel', v: room.v, pick: Math.floor(choose() * 3)}; }
+      else {
+        seat = controller(m.s, m.s.turn);
+        const moves = moveList(m.s, m.hands[seat], id => cardReady(m.s, id, m.used[seat]));
+        const ch = moves.filter(a => a.card === 'changeling'), a = (ch.length ? ch : moves)[Math.floor(choose() * (ch.length || moves.length))];
+        const promo = promoting(m.s, a.from, a.to) ? 'q' : null, pl = a.card === 'drummer' ? placements(m.s, a.from, a.to, promo || undefined) : [];
+        msg = {t: 'move', v: room.v, from: a.from, to: a.to, card: a.card, promo, place: pl.length ? pl[0] : null};
+      }
+      const army = room.m.s.turn, before = room.m.s.b.slice();
+      const r = R.intent(room, {seat, msg, now: now += 50, random});
+      assert.deepStrictEqual(r.out.filter(o => o.msg && o.msg.t === 'error').map(o => o.msg.code), [], 'every intent accepted');
+      room = r.room; auditOut(r.out, room);
+      if (msg.card !== 'changeling') continue;
+      played++;
+      const fx = room.m.lastMove.effects.filter(e => e.kind === 'trade');
+      assert.equal(fx.length, 1);
+      const e = fx[0];
+      assert.equal(e.army, army);
+      if (e.a == null) continue;
+      trades++;
+      const b = room.m.s.b;
+      assert.equal(b[e.a] && b[e.a] === b[e.a].toUpperCase() ? 'White' : 'Black', army === 'White' ? 'Black' : 'White', 'the enemy piece now stands on the own square');
+      assert.ok(!threat(room.m.s, b.indexOf(army === 'White' ? 'K' : 'k'), army), 'the mover\'s king is safe after the trade');
+      for (const o of r.out) if (o.msg && o.msg.view) assert.deepStrictEqual(o.msg.view.s.b, b, 'both seats see the traded board');
+      assert.notDeepStrictEqual(before, b);
+    }
+  }
+  console.log(`changeling audit: ${played} played, ${trades} trades`);
+  assert.ok(played >= 8 && trades >= 8);
 });

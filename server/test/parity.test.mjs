@@ -288,7 +288,8 @@ test('seeded random games agree ply by ply', () => {
 
 // ---- M3 stage 2: Cards A ----
 const CARDS_A = {format: 'Rapid', preset: 'Standard'};
-const DECK_A = ['post', 'post', 'boots', 'boots', 'watch', 'tiptoe', 'found', 'found', 'understudy', 'understudy', 'bridge',
+// Cards v2 stage 2: one Changeling (Jester) replaces a Second Post, so the trade's random draw is checked for parity too.
+const DECK_A = ['changeling', 'post', 'boots', 'boots', 'watch', 'tiptoe', 'found', 'found', 'understudy', 'understudy', 'bridge',
   'drummer', 'drummer', 'pickpocket', 'pickpocket', 'holiday', 'holiday', 'chaos'];
 
 test('Cards A: the test deck is a valid Rapid Standard deck', () => assert.ok(makeDecks(CARDS_A).valid(DECK_A) && DECK_A.length === 18));
@@ -314,6 +315,6 @@ test('Cards A: seeded games with every stage 2 card agree ply by ply (effects, p
     seen.plies += p.plies;
   }
   console.log('cards A coverage', JSON.stringify(seen));
-  for (const k of ['draw', 'return', 'discard', 'place']) assert.ok(seen.effect[k] > 0, k + ' never happened: ' + JSON.stringify(seen));
+  for (const k of ['draw', 'return', 'discard', 'place', 'trade']) assert.ok(seen.effect[k] > 0, k + ' never happened: ' + JSON.stringify(seen));
   assert.ok(seen.laws > 0, 'no law was ever in force');
 });

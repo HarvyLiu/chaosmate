@@ -399,6 +399,7 @@ html.is-portrait[data-screen="table"] #toast { bottom: 136px; }
 [data-rank="2"].tbl__law-gem, .tbl__laws-gems [data-rank="2"] { background: var(--rarity-epic); }
 [data-rank="3"].tbl__law-gem, .tbl__laws-gems [data-rank="3"] { background: var(--rarity-mythic); }
 [data-rank="4"].tbl__law-gem, .tbl__laws-gems [data-rank="4"] { background: var(--rarity-legendary); }
+[data-rank="6"].tbl__law-gem, .tbl__laws-gems [data-rank="6"] { background: conic-gradient(from 45deg, var(--rarity-jester) 25%, var(--jester-ink) 0 50%, var(--rarity-jester) 0 75%, var(--jester-ink) 0) 0 0 / 4.5px 4.5px; }
 .tbl__law-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cream-0); box-shadow: inset 0 0 0 1.5px var(--felt-0); }
 .tbl__law-dot[data-army="Black"] { background: #283a39; box-shadow: inset 0 0 0 1.5px var(--cream-2); }
 .tbl__laws-pill {
