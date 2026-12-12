@@ -561,3 +561,10 @@ test('st blunderbuss: a shot reports its capture, scores it, opens no duel and t
  assert.equal(duelOpens(s,sq('f1'),sq('f3')),false);const n=move(s,sq('f1'),sq('f3'));assert.equal(n.lastMove.captured,'b');assert.equal(n.lastMove.credit,'White');
  assert.deepEqual(n.lastMove.effects.find(e=>e.kind==='shot'),{kind:'shot',at:sq('f3'),piece:'b'});assert.equal(n.b[sq('f1')],'K');
  const t=board({0:'',[sq('f8')]:'K',63:'',[sq('h1')]:'k',[sq('h8')]:'r'});t.rights='k';t.status=[{kind:'gun',at:sq('f8'),owner:'White',plies:5}];assert.equal(move(t,sq('f8'),sq('h8')).rights,'');});
+test('law reach: a Long Lunch or Broken Compass pawn attacks the squares it can capture on (check, guarded squares)',()=>{
+ const s=board({63:'',[sq('h1')]:'K',0:'',[sq('f8')]:'k',[sq('e6')]:'P'});s.turn='Black';s.mode='chaos';s.laws=['lance'];
+ assert.ok(!legal(s,sq('f8')).includes(sq('g8')),'g8 is in the e6 pawn\'s long reach');assert.ok(legal(s,sq('f8')).includes(sq('e8')));
+ s.b[sq('f7')]='n';assert.ok(legal(s,sq('f8')).includes(sq('g8')),'the square between is filled: no reach');
+ const c=board({63:'',[sq('h1')]:'K',0:'',[sq('d4')]:'k',[sq('e3')]:'P'});c.turn='Black';c.mode='chaos';c.laws=['compass'];
+ assert.ok(!legal(c,sq('d4')).includes(sq('d3')),'a compass pawn attacks beside itself');assert.ok(!legal(c,sq('d4')).includes(sq('e4'))&&legal(c,sq('d4')).includes(sq('c4')));
+ c.laws=[];assert.ok(legal(c,sq('d4')).includes(sq('d3')),'ordinary chess: no reach sideways');});

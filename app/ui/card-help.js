@@ -86,7 +86,7 @@
         {say: 'The d6 pawn attacks your knight on e5.'}, {play: true}, {pick: 'e5'},
         {say: 'Stage Fright: it may step straight back.'}, {move: 'e5-e4'}, {say: 'Safe on e4.'}]}),
     lance: H('Movement', 'A pawn captures two squares diagonally, surprising pieces that thought they were safe.',
-      [['capture', 'Captures only', 'two squares diagonally forward; the square passed must be empty.']],
+      [['capture', 'Captures only', 'two squares diagonally forward; the square passed must be empty.'], ['check', 'As a law', 'that reach counts as attack: it gives check and kings cannot step into it.']],
       {crop: 'c3:g7', board: 'Kg1 Pd4 nf6 ke8', steps: [
         {say: 'The knight on f6 thinks it is safe from your pawn.'}, {play: true}, {pick: 'd4'},
         {say: 'Long Lunch: a pawn captures two squares diagonally.'}, {move: 'd4-f6'}, {say: 'd4 takes f6 over the empty e5.'}]}),
@@ -131,7 +131,7 @@
         {say: 'Your king on g2 has a hole on g3.'}, {play: true}, {pick: 'f2'},
         {say: 'Royal Escort: a pawn beside its king may step diagonally.'}, {move: 'f2-g3'}, {say: 'f2 steps to g3 and closes the hole.'}]}),
     compass: H('Movement', 'For one move a pawn is a little king: one square any way, moving or capturing.',
-      [['capture', 'Captures', 'yes, one square in any direction.'], ['warn', 'Home rank', 'stepping back onto your own home rank promotes, as with Cold Feet.']],
+      [['capture', 'Captures', 'yes, one square in any direction.'], ['warn', 'Home rank', 'stepping back onto your own home rank promotes, as with Cold Feet.'], ['check', 'As a law', 'every square around the pawn counts as attacked: kings cannot step beside it.']],
       {crop: 'a1:f5', board: 'Kg1 Rb2 Rf2 Pe4 nd3 ke8', steps: [
         {say: 'The knight on d3 forks your two rooks.'}, {play: true}, {pick: 'e4'},
         {say: 'Broken Compass: the pawn moves or captures one square any way.'}, {move: 'e4-d3'}, {say: 'It captures backward on d3.'}]}),

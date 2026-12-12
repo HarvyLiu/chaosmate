@@ -172,11 +172,23 @@
     wrap.append(burst, cube);
     return {wrap, cube, burst};
   }
+  // The curtain's control line after Borrowed Banners or a Treaty: who moves which army, and when the swap ends ('' if none).
+  function swapLine(d) {
+    const m = d.move || {}, s = CM.match.s || {}, again = d.from === d.to, treaty = s.swapped && !s.loanMask;
+    const lead = again ? 'Your move again: ' : '';
+    if (d.to !== d.army) {
+      if (treaty && m.card !== 'swap' && !again) return `You command the ${d.army} army (Treaty).`;
+      const card = treaty ? 'the Treaty' : 'Borrowed Banners', how = treaty ? 'from now on' : 'for this one move';
+      return `${lead}${card} swapped the armies. You move the ${d.army} army ${how}; it is at the bottom of the board.`;
+    }
+    if (m.army && m.seat && m.army !== m.seat) return `${lead}${again ? 'the' : 'The'} swap is over. You move your own ${d.army} army again.`;
+    return '';
+  }
   function buildCurtain(d) {
     const m = d.move || {};
     const body = h('div', 'mo-curtain__content');
     const kicker = h('p', 'mo-kicker mo-kicker--pause', 'Clocks paused');
-    const sub = d.to !== d.army ? h('p', 'mo-curtain__sub', `You command the ${d.army} army`) : null;
+    const line = swapLine(d), sub = line ? h('p', 'mo-curtain__sub', line) : null;
     const slip = h('div', 'mo-slip');
     slip.append(h('p', 'mo-slip__move', summary(m)));
     const more = details(m);
@@ -389,6 +401,7 @@
     const el = h('div', `fl-f fl-f--${side}`);
     const body = h('div', 'fl-f__body');
     body.innerHTML = chessman(piece);
+    if (piece.toLowerCase() === 'd') body.classList.add('is-faces-right'); // the Dragon art faces right, every other chessman left
     const pick = h('p', 'mo-pick');
     el.append(h('div', 'fl-f__shadow'), h('div', 'fl-f__fx'), body, pick);
     return {el, pick};

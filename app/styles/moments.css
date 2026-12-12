@@ -249,6 +249,7 @@
 .fl-f__body { width: 100%; height: 100%; transform-origin: 50% 90%; transition: transform 70ms linear; }
 /* The chessman art faces left; the fighter is flipped by its facing, so the art turns to face the opponent. */
 .fl-f__body .chessman { transform: scaleX(-1); filter: drop-shadow(0 0 1px rgba(255, 250, 240, .65)) drop-shadow(0 6px 0 rgba(11, 32, 25, .6)); }
+.fl-f__body.is-faces-right .chessman { transform: none; }
 .fl-f__shadow { position: absolute; left: 15%; right: 15%; bottom: -6%; height: 10%; border-radius: 50%; background: rgba(11, 32, 25, .55); }
 .fl-f.is-guard .fl-f__body { transform: translateX(-6%) rotate(-8deg) scale(.94, .9); }
 .fl-f.is-guard::after { content: ""; position: absolute; right: -2%; top: 22%; width: 22%; height: 52%; border-radius: 40% 40% 50% 50% / 30% 30% 70% 70%;

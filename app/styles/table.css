@@ -217,6 +217,17 @@
   touch-action: none;
   -webkit-touch-callout: none;
 }
+/* Control aura (Borrowed Banners, Treaty): a gold glow round the board. Opacity fades it in and out; the loan
+   breathes with a small scale pulse (transform and opacity only). */
+.board::before {
+  content: ''; position: absolute; inset: -5px; border-radius: calc(var(--radius-board) + 5px); pointer-events: none;
+  box-shadow: 0 0 0 2px var(--rarity-legendary), 0 0 26px 8px rgba(231, 162, 59, .55);
+  opacity: 0; transition: opacity .9s ease;
+}
+.board.is-loan::before { opacity: 1; animation: board-aura 2.4s ease-in-out infinite alternate; }
+.board.is-treaty::before { opacity: .55; }
+@keyframes board-aura { from { transform: scale(1); } to { transform: scale(1.012); } }
+@media (prefers-reduced-motion: reduce) { .board.is-loan::before { animation: none; } }
 .board__squares, .board__pieces {
   position: absolute; inset: 0;
   display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);

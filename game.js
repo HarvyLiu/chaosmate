@@ -101,6 +101,8 @@ function targets(s,i,card,attack=false){const b=s.b,p=b[i];if(!p)return [];const
  const ort=[[1,0],[-1,0],[0,1],[0,-1]],diag=[[1,1],[-1,1],[1,-1],[-1,-1]],all=[...ort,...diag];
  if(t==='p'){
   for(const a of [-1,1]){const j=dest(a,d);if(j>=0&&(attack||b[j]&&side(b[j])!==c||j===s.ep))out.push(j);}
+  if(attack){/* law reach counts as attack, like Blunderbuss: it gives check and guards squares */if(has('lance'))for(const a of [-1,1]){const j=dest(2*a,2*d);if(j>=0&&!b[dest(a,d)])out.push(j);}
+   if(has('compass'))for(const [a,h] of [[1,0],[-1,0],[0,1],[0,-1],[1,-d],[-1,-d]]){const j=dest(a,h);if(j>=0)out.push(j);}}
   if(!attack){const j=dest(0,d);if(j>=0&&!b[j]){add(j);if(y===(d===1?1:6))add(dest(0,2*d),true);}
    if(has('boots'))for(const a of [-1,1])add(dest(a,0),true);
    if(has('retreat')||b.includes(c==='White'?'d':'D'))/* an enemy Dragon's curse is Cold Feet */add(dest(0,-d),true);if(has('leap'))add(dest(0,2*d),true);
@@ -140,7 +142,8 @@ function dragons(s,i,card,attack,out){const b=s.b,foe=side(b[i])==='White'?'d':'
  if(t!=='n'&&t!=='d')out=out.filter(j=>!(b[j]===foe&&scorch(s,j)<2));
  if(t==='r'&&card==null)for(let j=0;j<64;j++)if(b[j]===foe&&scorch(s,j)<2&&(j%8===i%8||j>>3===i>>3))out.push(j);
  return out;}
-function threat(s,j,c){return s.b.some((p,i)=>side(p)===enemy(c)&&targets(s,i,null,true).includes(j));}
+// A pawn reaches at most two files and two ranks away (Tunnel aside), so a far pawn is skipped without building its targets.
+function threat(s,j,c){const far=!lawSet(s.laws).has('tunnel');return s.b.some((p,i)=>side(p)===enemy(c)&&!(far&&(p==='p'||p==='P')&&(Math.abs(i%8-j%8)>2||Math.abs((i>>3)-(j>>3))>2))&&targets(s,i,null,true).includes(j));}
 function advance(s,i,j,prom='q'){const shot=ranged(s,i,j);if(shot){const b=s.b.slice();if(shot!=='fire')b[j]='';return {...s,b,ep:-1,turn:enemy(s.turn)};} // the mover stays
  const b=s.b.slice(),p=b[i],k=p.toLowerCase(),w=side(p)==='White';let rights=s.rights;
  if(b[j]&&side(b[j])===side(p)){b[i]=b[j];b[j]=p; // Understudy swap

@@ -410,7 +410,7 @@
           B.disc.innerHTML = chessman(seat === 'White' ? 'K' : 'k');
         }
         const army = M.s ? CM.session.armyOf(seat) : seat;
-        let armyTxt = army && army !== seat ? `commands ${army} army` : '';
+        let armyTxt = army && army !== seat ? `plays ${army} army \u00b7 ${M.s.loanMask ? 'Banners' : 'Treaty'}` : '';
         if (pos === 'top' && st.grace) armyTxt = `Reconnecting ${mmss(st.grace - Date.now())}`;
         if (B.army.textContent !== armyTxt) B.army.textContent = armyTxt;
         B.bar.classList.toggle('is-swapped', !!armyTxt);
@@ -500,6 +500,12 @@
       face.animate([{opacity: 1}, {opacity: 0}], {duration: 180, easing: CM.motion.ease.exit, fill: 'forwards'});
     }
     function status() {
+      // Control aura: Borrowed Banners breathes while its loan runs, a Treaty glows steady; it fades when the swap ends.
+      // Pass & Play holds it while the move resolves and under the curtain, so the change happens on reveal where it is seen.
+      if (M.seat || (M.phase !== 'handoff' && M.phase !== 'resolving')) {
+        el.board.classList.toggle('is-loan', !!(M.s && M.s.loanMask));
+        el.board.classList.toggle('is-treaty', !!(M.s && M.s.swapped && !M.s.loanMask));
+      }
       let t = '';
       if (M.phase === 'over') { const r = describe(M.result); t = `${r.headline}${r.detail ? ', ' + r.detail : ''}.`; }
       else if (M.seat && M.phase === 'resolving') t = 'Waiting for the server.';

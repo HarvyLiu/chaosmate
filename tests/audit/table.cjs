@@ -124,6 +124,49 @@ async function layout(w, h, mobile, shot) {
   });
 }
 
+// Borrowed Banners and Treaty: the curtain says who moves which army and when the swap ends; the bar tag names the card;
+// the board aura breathes while a loan runs, glows steady under a Treaty, and is held until reveal (never changes under the curtain).
+async function swapRun() {
+  await cdp.run(url, {width: 1280, height: 800}, async page => {
+    await toTable(page);
+    const ply = async (f, t) => {
+      await page.eval((f, t) => { CM.session.select(f); CM.session.select(t); return true; }, f, t);
+      await page.waitFor('CM.match.phase === "handoff" && document.getElementById("dialog").open', 3000);
+      const up = await page.eval(() => { const sub = document.querySelector('.mo-curtain__sub'), b = document.querySelector('[data-board]').classList;
+        return {sub: sub ? sub.textContent : '', aura: b.contains('is-loan') ? 'loan' : b.contains('is-treaty') ? 'treaty' : ''}; });
+      await page.eval(() => CM.session.reveal()); await page.waitFor('CM.match.phase === "play"', 2000); await boardFree(page);
+      const after = await page.eval(() => { const b = document.querySelector('[data-board]').classList;
+        return {aura: b.contains('is-loan') ? 'loan' : b.contains('is-treaty') ? 'treaty' : '', tags: [...document.querySelectorAll('.bar')].map(x => (x.querySelector('[class*=army]') || {}).textContent || '').join('|')}; });
+      return {...up, after};
+    };
+    for (const card of ['borrow', 'swap']) {
+      await page.eval(c => { CM.session.start(); CM.match.hands.White = [c, 'watch']; CM.match.hands.Black = ['mask', 'slip']; CM.bus.emit('reveal', {seat: 'White', newest: null}); return true; }, card);
+      await page.wait(300); await page.eval(() => CM.session.arm(0));
+      const p0 = await ply(52, 36), p1 = await ply(12, 28), p2 = await ply(51, 35);
+      if (card === 'borrow') {
+        ok(p0.sub === 'Your move again: Borrowed Banners swapped the armies. You move the Black army for this one move; it is at the bottom of the board.', 'Banners: the curtain says the same seat moves again with the Black army');
+        ok(p0.aura === '' && p0.after.aura === 'loan', 'Banners: the aura comes on at reveal, not under the curtain');
+        ok(/plays Black army \u00b7 Banners/.test(p0.after.tags) && /plays White army \u00b7 Banners/.test(p0.after.tags), 'Banners: both bar tags name the army and the card');
+        ok(p1.sub.startsWith('Borrowed Banners swapped the armies. You move the White army'), 'Banners: the other seat gets the White army ' + JSON.stringify([p0, p1, p2]));
+        ok(p2.sub === 'Your move again: the swap is over. You move your own Black army again.' && p2.aura === 'loan' && p2.after.aura === '', 'Banners: the curtain says the swap is over; the aura fades on reveal');
+        ok(p2.after.tags === '|', 'Banners: no bar tags after the loan');
+      } else {
+        ok(p0.sub.startsWith('Your move again: the Treaty swapped the armies. You move the Black army from now on') && p0.after.aura === 'treaty', 'Treaty: the curtain and a steady aura');
+        ok(p1.sub === 'You command the White army (Treaty).' && p2.sub === 'You command the Black army (Treaty).' && p2.after.aura === 'treaty', 'Treaty: a short reminder each handoff, the aura stays');
+      }
+    }
+    // Trial by Combat: the Dragon art faces right, so its fighter is not mirrored; both fighters face each other.
+    await page.eval(() => { CM.session.start(); const M = CM.match, b = Array(64).fill(''); b[63] = 'K'; b[0] = 'k'; b[35] = 'N'; b[29] = 'd';
+      M.s = {...M.s, b, turn: 'White', ep: -1, rights: '', mode: 'duel'}; M.phase = 'play'; M.held = M.selected = -1; CM.bus.emit('reveal', {seat: 'White', newest: null}); return true; });
+    await page.wait(300); await page.eval(() => { CM.session.select(35); CM.session.select(29); return true; });
+    await page.waitFor('document.querySelectorAll(".fl-f .chessman").length === 2', 4000);
+    const face = await page.eval(() => [...document.querySelectorAll('.fl-f')].map(f => { const flip = el => getComputedStyle(el).transform.startsWith('matrix(-1'); // art faces left unless is-faces-right
+      return (f.querySelector('.is-faces-right') ? 1 : 0) ^ flip(f) ^ flip(f.querySelector('.chessman')) ? 'right' : 'left'; }));
+    ok(face.join() === 'right,left', 'duel: knight and Dragon face each other ' + face.join());
+    await page.eval(() => { CM.session.start(); return true; });
+    ok(!(await page.errors()).exceptions.length, 'swap cues: no exceptions');
+  });
+}
 async function interaction() {
   await cdp.run(url, {width: 1440, height: 900}, async page => {
     await toTable(page);
@@ -489,6 +532,7 @@ async function dragonRun(w, h, mobile) {
   await layout(844, 390, true, true);
   await layout(390, 844, true, true);
   await interaction();
+  await swapRun();
   await cardRun();
   await reducedRun();
   await tableRules(1440, 900);
