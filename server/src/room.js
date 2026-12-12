@@ -293,7 +293,7 @@ export class Room extends DurableObject {
         }
       }
       // A pending end check (match.js "End check"): this alarm checks the next chunk of cards.
-      if (this.room.pending) chunked = ` chunk ${Math.min(this.chunk, this.room.pending.cards.length)}`;
+      if (this.room.pending) chunked = ` chunk ${Math.min(M.pendingBatch(this.room, this.chunk), this.room.pending.cards.length)}`;
       const t1 = performance.now();
       const r = M.alarm(this.room, {now, random: () => this.random(), chunk: this.chunk});
       rules = performance.now() - t1;

@@ -39,7 +39,7 @@
 //     then dropped()) before calling alarm().
 //
 // End check (design R1: every invocation stays under the Workers Free CPU limit). ending(s, hand)
-// is '' iff no world win fired and some card in {null} + hand has a legal move; otherwise it returns
+// is '' iff no world win fired and some card in {null} + hand has a legal action; otherwise it returns
 // the same string whatever the hand. So commit calls ending(s, first CHUNK distinct playable cards of
 // the next seat); a world win or '' is final at once. A mate/stalemate with cards left is stored as
 // room.pending = {cards, result, next, at, clocks, deferred} and each alarm checks the next CHUNK
@@ -87,12 +87,13 @@
 // before the change) is the game clock above. 'move' (Standard): m.clocks[seat] is a per-ply budget. Commit sets
 // the mover's next budget to moveSec (+5 s Pocket Watch) instead of adding increment; a duel pick gets a fresh
 // moveSec (the defender's own next budget is kept in fight.keep and restored at commit). When a Standard flag
-// falls, due-time processing plays for the running seat at the flag time: a random legal move (engine
-// randomMove, lastMove.timeout true) or a random duel pick. Only entry points that receive `random` do this
+// falls, due-time processing plays for the running seat at the flag time: a random legal action
+// (lastMove.timeout true) or a random duel pick. Only entry points that receive `random` do this
 // (hello, intent, alarm); join and dropped leave a fallen Standard flag to the alarm, which fires at once.
 
-import {cards, formats, enemy, start as newGame, legal, resolveMove, controller, ending, draw, rollWorlds,
-  side, makeDecks, duelOpens, duelRound, duelStart, applyEffects, cardReady, picks, randomMove} from './gen/engine.js';
+import {cards, formats, enemy, start as newGame, controller, ending, draw, rollWorlds, makeDecks,
+  duelOpens, duelRound, duelStart, applyEffects, cardReady, randomAction, actionLegal, resolveAction,
+  actionRecord, actionScore, inBoard, SPLIT_CROWN} from './gen/engine.js';
 import {view, redact, lobby as lobbyOf, startsIn, clockLeft, publicMove} from './view.js';
 
 export const P = 1;
@@ -115,8 +116,16 @@ export const LAW_CHUNK = 1;
 // A usable chunk size: a positive integer (fractions round down) or Infinity; anything else is CHUNK.
 const chunkOf = c => c === Infinity ? c : Math.max(1, Math.floor(c)) || CHUNK;
 const chunkIn = (s, chunk) => s && s.mode === 'chaos' ? Math.min(chunk, LAW_CHUNK) : chunk;
+// Keep a Split Crown scan in its own alarm, separate from the no-card scan and other cards.
+function endBatch(hand, max, commit = false) {
+  if (max === Infinity) return max;
+  const split = hand.indexOf(SPLIT_CROWN);
+  if (split === 0) return commit ? 0 : 1;
+  return split > 0 ? Math.min(max, split) : max;
+}
+export const pendingBatch = (room, size) => endBatch(room.pending.cards, chunkIn(room.m.s, chunkOf(size)));
 const MATE = /\u00b7 (checkmate|stalemate)$/;
-const MATERIAL = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0, d: 6}; // d: the Dragon (Here Be Dragons)
+const PLAY_ACTIONS = new Set(['move', 'cast', 'merge']);
 const MESSAGES = {
   bad_request: 'That is not possible right now.',
   not_your_turn: 'It is not your turn.',
@@ -133,7 +142,6 @@ const blankSeat = () => ({hash: null, creator: false, connected: false, ready: f
 const usedOf = m => m.used || (m.used = {White: [], Black: []});
 // session.js playable(): engine cardReady with the seat's used pile (Lost and Found needs one card).
 const playable = (id, m, seat) => cardReady(m.s, id, usedOf(m)[seat]);
-const material = (pos, army) => pos.b.reduce((sum, p) => sum + (side(p) === army ? MATERIAL[p.toLowerCase()] : 0), 0);
 const activeSeat = m => controller(m.s, m.s.turn);
 
 // ---- messages ----
@@ -386,17 +394,17 @@ function autoPlay(room, at, random) {
     return pick(room, m.fight.chooser, {t: 'duel', v: room.v, pick: Math.floor(random() * 3)}, at, random, CHUNK).out;
   }
   const seat = activeSeat(m);
-  const mv = randomMove(m.s, random, m.hands[seat].filter(id => playable(id, m, seat)));
-  if (!mv) return [];
+  const action = randomAction(m.s, random, m.hands[seat].filter(id => playable(id, m, seat)));
+  if (!action) return [];
   m.auto = true;
-  const r = move(room, seat, {t: 'move', v: room.v, from: mv.from, to: mv.to, card: mv.card, promo: mv.promo, place: mv.place}, at, random, CHUNK);
+  const r = play(room, seat, {...action, v: room.v}, at, random, CHUNK);
   delete m.auto;
   return r.out;
 }
 
 export function alarm(input, {now, random, chunk: size = CHUNK}) {
   if (!input || !input.pending) return due(input, now, random);
-  const room = clone(input), p = room.pending, chunk = chunkOf(size), n = chunkIn(room.m.s, chunk);
+  const room = clone(input), p = room.pending, chunk = chunkOf(size), n = pendingBatch(room, chunk);
   const verdict = ending(room.m.s, p.cards.slice(0, n), false);
   p.cards = p.cards.slice(n);
   let r = {room, out: []};
@@ -443,9 +451,8 @@ export function intent(input, {seat, msg, now, random, chunk: size = CHUNK}) {
   if (wasPlaying && room.state !== 'playing') return pre; // the flag fell (or grace ran out) first
   if (!SEATS.includes(seat) || !msg || typeof msg !== 'object') return {room, out: pre.out};
   if (room.pending) {
-    // Only a move that would be accepted acts now: it proves an escape. Anything else (resign,
-    // leave, a rejected move...) waits, so it can never beat a result session.js would have declared.
-    if (msg.t !== 'move' || moveError(room, seat, msg)) {
+    // An accepted action proves an escape. Other intents wait behind the end check.
+    if (!PLAY_ACTIONS.has(msg.t) || actionError(room, seat, msg)) {
       if (room.pending.deferred.filter(d => d.seat === seat).length >= DEFER_MAX) {
         const f = fail(room, seat, 'bad_request', now);
         return {room: f.room, out: [...pre.out, ...f.out]};
@@ -466,7 +473,7 @@ export function intent(input, {seat, msg, now, random, chunk: size = CHUNK}) {
 function handle(room, seat, msg, now, random, chunk) {
   switch (msg.t) {
     case 'ready': return ready(room, seat, msg.deck, now, random);
-    case 'move': return move(room, seat, msg, now, random, chunk);
+    case 'move': case 'cast': case 'merge': return play(room, seat, msg, now, random, chunk);
     case 'duel': return pick(room, seat, msg, now, random, chunk);
     case 'resign': return resign(room, seat, now);
     case 'leave': return leave(room, seat, now);
@@ -487,34 +494,25 @@ function ready(room, seat, deck, now, random) {
   return {room, out: [...lobbyOut(room), ...tryStart(room, now, random)]};
 }
 
-// The rejection code for a move intent, or null when it would be accepted. Changes nothing.
-function moveError(room, seat, msg) {
+// The rejection code for an action intent, or null when it would be accepted.
+function actionError(room, seat, msg) {
   if (room.state !== 'playing') return 'bad_request';
   if (msg.v !== room.v) return 'stale';
   const m = room.m, s = m.s;
   if (m.phase !== 'play' || seat !== activeSeat(m)) return 'not_your_turn';
-  const {from, to} = msg, card = msg.card == null ? null : msg.card, promo = msg.promo == null ? null : msg.promo;
-  const at = msg.place == null ? null : msg.place;
-  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from > 63 || to < 0 || to > 63) return 'bad_request';
-  if (card !== null && (!m.hands[seat].includes(card) || !playable(card, m, seat))) return 'illegal';
-  if (!legal(s, from, card || undefined).includes(to)) return 'illegal';
-  const promoting = s.b[from].toLowerCase() === 'p' && (to < 8 || to > 55);
-  if (promoting ? !['q', 'r', 'b', 'n'].includes(promo) : promo !== null) return 'illegal';
-  // Pick phase (Drummer Boy, Snare, a charmed queen): the square rides in the move and must be one of engine picks().
-  const options = picks(s, from, to, promo || undefined, card || undefined);
-  if (options.length ? !options.includes(at) : at !== null) return 'illegal';
-  return null;
+  if (!inBoard(msg.from) || (msg.t !== 'cast' && !inBoard(msg.to))) return 'bad_request';
+  return actionLegal(s, msg, m.hands[seat], usedOf(m)[seat]) ? null : 'illegal';
 }
 
-function move(room, seat, msg, now, random, chunk) {
-  const err = moveError(room, seat, msg);
+function play(room, seat, msg, now, random, chunk) {
+  const err = actionError(room, seat, msg);
   if (err) return fail(room, seat, err, now);
   const m = room.m, s = m.s;
   const {from, to} = msg, card = msg.card == null ? null : msg.card, promo = msg.promo == null ? null : msg.promo;
   const at = msg.place == null ? null : msg.place;
   room.v++;
   // session.js attempt(): a capture opens a duel when duelOpens (D6); the attacker's clock keeps running.
-  if (duelOpens(s, from, to, card || undefined, at == null ? undefined : at)) {
+  if (msg.t === 'move' && duelOpens(s, from, to, card || undefined, at == null ? undefined : at)) {
     const army = s.turn;
     m.phase = 'duel';
     m.fight = {
@@ -525,7 +523,7 @@ function move(room, seat, msg, now, random, chunk) {
     if (m.clock === 'move') { m.clocks[seat] = m.moveSec * 1000; m.since = now; } // Standard: a fresh budget for the pick
     return {room, out: updates(room, [{name: 'duel', detail: duelDetail(m.fight, 'choose')}], now)};
   }
-  return {room, out: commit(room, from, to, promo, card, undefined, now, random, [], chunk, at)};
+  return {room, out: commit(room, msg, undefined, now, random, [], chunk)};
 }
 
 function duelDetail(f, stage, extra) {
@@ -563,7 +561,7 @@ function pick(room, seat, msg, now, random, chunk) {
     const event = {name: 'duel', detail: duelDetail(f, 'done', {outcome, seat: null})};
     m.fight = null;
     if (f.keep != null) m.clocks[f.defender] = f.keep; // Standard: the defender's own next budget
-    return {room, out: commit(room, f.from, f.to, f.promo, f.card, outcome, now, random, [event], chunk, f.place == null ? null : f.place)};
+    return {room, out: commit(room, {...f, t: 'move'}, outcome, now, random, [event], chunk)};
   }
   f.round++; f.chooser = f.attacker;
   budget(m, f);
@@ -571,19 +569,14 @@ function pick(room, seat, msg, now, random, chunk) {
   return {room, out: updates(room, [{name: 'duel', detail: duelDetail(f, 'round')}], now)};
 }
 
-// session.js commit() + settle(): `card` is the played card id or null. room.v is already bumped.
-function commit(room, from, to, promo, card, outcome, now, random, lead = [], chunk = CHUNK, at = null) {
+// session.js commit() + settle(). room.v is already bumped.
+function commit(room, action, outcome, now, random, lead = [], chunk = CHUNK) {
   const m = room.m;
-  const s0 = m.s, army = s0.turn, seat = activeSeat(m), piece = s0.b[from];
-  // Compare only the opponent of the successful combatant, before any ownership change.
-  const lostArmy = outcome === 'defended' ? army : enemy(army);
-  const scorer = controller(s0, enemy(lostArmy)), before = material(s0, lostArmy);
-  const s = resolveMove(s0, from, to, promo || undefined, card || undefined, outcome, at == null ? undefined : at);
+  const s0 = m.s, s = resolveAction(s0, action, {outcome, random});
+  const record = actionRecord(s0, s, action, outcome), {army, seat, card} = record;
   m.s = s;
-  // Plague deaths (cards v2 2.7) score nobody: their material is added back.
-  const died = s.lastMove.effects.reduce((v, e) => v + (e.kind === 'die' && side(e.piece) === lostArmy ? MATERIAL[e.piece.toLowerCase()] : 0), 0);
-  const gain = Math.max(0, before - material(s, lostArmy) - died);
-  m.scores[scorer] += gain;
+  const {gain, scorer} = actionScore(s0, s, action, outcome);
+  if (scorer) m.scores[scorer] += gain;
   if (card) { m.hands[seat].splice(m.hands[seat].indexOf(card), 1); usedOf(m)[seat].push(card); }
   const effects = applyEffects(m, seat, s.lastMove.effects, random);
   // Standard refills the mover's next budget (plus a banked Pocket Watch); Classic adds increment and the bonus.
@@ -599,19 +592,17 @@ function commit(room, from, to, promo, card, outcome, now, random, lead = [], ch
   const next = activeSeat(m);
   // End check, chunked (see "End check" above): the first CHUNK distinct playable cards now.
   const hand = [...new Set(m.hands[next].filter(id => playable(id, m, next)))];
-  const n = s.mode === 'chaos' ? 0 : chunk;
+  const n = s.mode === 'chaos' ? 0 : endBatch(hand, chunk, true);
   const verdict = ending(s, hand.slice(0, n));
   const left = MATE.test(verdict) ? hand.slice(n) : [];
   // Name the winning seat; a Treaty on the mating ply credits the seat that moved.
   const named = verdict.replace(/^(White|Black) wins/, (_, w) => `${w === army ? seat : enemy(seat)} seat wins (${w} army)`);
   m.result = left.length ? '' : named;
   m.fight = null;
-  const promoted = outcome !== 'defended' && piece.toLowerCase() === 'p' && (to < 8 || to > 55);
   const world = card && cards[card][0] === 5 ? card : null, replaced = world ? s0.mode || null : null;
   // A room from before history has only its previous committed move available.
   const history = m.history || (m.history = m.lastMove ? [publicMove(m.lastMove, 1)] : []);
-  m.lastMove = {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
-    promo: promoted ? (promo || 'q') : null, army, seat, scorer: gain ? scorer : null,
+  m.lastMove = {...record, gain, scorer,
     world, replaced, dealt, roll, bonusMs: s.lastMove.clockBonusMs, effects, timeout};
   const move = publicMove(m.lastMove, history.length + 1);
   history.push(move);
@@ -677,7 +668,7 @@ export function debugClocks(input, {clocks, now}) {
 export function debugBoard(input, {board, now}) {
   const room = clone(input), m = room.m;
   if (m && m.phase === 'play') {
-    m.s = {...m.s, b: board.b.slice(), turn: board.turn, rights: '', ep: -1, mode: 'chaos', laws: board.laws.slice(), woken: [], loanMask: 0, swapped: false, status: undefined};
+    m.s = {...m.s, b: board.b.slice(), turn: board.turn, rights: '', ep: -1, mode: 'chaos', laws: board.laws.slice(), woken: [], loanMask: 0, swapped: false, status: undefined, splitId: undefined};
     m.running = controller(m.s, m.s.turn); m.since = now;
   }
   return {room, out: []};

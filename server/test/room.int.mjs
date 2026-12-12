@@ -13,7 +13,8 @@ import {randomBytes} from 'node:crypto';
 import net from 'node:net';
 import http from 'node:http';
 import assert from 'node:assert/strict';
-import {makeDecks, cards, ENGINE_HASH, LAWFUL} from '../src/gen/engine.js';
+import {makeDecks, cards, ENGINE_HASH, LAWFUL, legal, ending, resolveMove, castOutcomes} from '../src/gen/engine.js';
+import {deckFor, mulberry32} from './helpers/harness.mjs';
 import {CHUNK, LAW_CHUNK} from '../src/match.js';
 import {validDeck} from '../src/protocol.js';
 import {ALPHABET, CODE_COPY} from '../src/codes.js';
@@ -587,9 +588,9 @@ const CHUNK_RE = /CMTIME alarm ([\d.]+) rules ([\d.]+) chunk (\d+)/;
 // One game to fool's mate with White holding 18 cards. chunked: the server runs the chunked end check
 // (the mate then arrives through alarms, with no client frame after the move); false: END_CHUNK:0.
 // board: a debug position loaded before the mate ({b, turn, laws, from, to}), else fool's mate.
-async function cpuGame(chunked = true, board = null) {
+async function cpuGame(chunked = true, board = null, deck = CPU_DECK) {
   const r = await pair(RAPID);
-  await begin(r, CPU_DECK, starter(RAPID));
+  await begin(r, deck, starter(RAPID));
   let v = 1;
   const rtt = [];
   const ply = async (mover, other, from, to) => {
@@ -623,8 +624,9 @@ async function cpuGame(chunked = true, board = null) {
   assert.equal(o.view.clocks.White, u.view.clocks.White, 'White not charged for the pending time');
   const ob = await r.B.over();
   assert.equal(ob.view.result, o.view.result);
-  // 17 distinct cards: one chunk at commit, the rest by alarm. Pandemonium: none at commit, LAW_CHUNK per alarm.
-  const want = !chunked ? 0 : board ? Math.ceil(17 / Math.min(CHUNK, LAW_CHUNK)) : Math.ceil((17 - CHUNK) / CHUNK);
+  // Pandemonium checks no cards at commit, then LAW_CHUNK cards per alarm.
+  const hand = [...new Set(last.view.hand)];
+  const want = !chunked ? 0 : board ? Math.ceil(hand.length / Math.min(CHUNK, LAW_CHUNK)) : Math.ceil((hand.length - CHUNK) / CHUNK);
   let line = null, chunks = [];
   for (let i = 0; i < 30; i++) {
     line = logs.slice(mark).find(l => MOVE_RE.test(l));
@@ -638,7 +640,7 @@ async function cpuGame(chunked = true, board = null) {
   const [, total, rules] = line.match(MOVE_RE).map(Number);
   const alarms = chunks.map(l => l.match(CHUNK_RE)).map(m => ({total: Number(m[1]), rules: Number(m[2]), cards: Number(m[3])}));
   r.A.close(); r.B.close();
-  return {total, rules, alarms, rttMate, rttQuiet: rtt.slice().sort((x, y) => x - y)[rtt.length >> 1]};
+  return {total, rules, alarms, hand, rttMate, rttQuiet: rtt.slice().sort((x, y) => x - y)[rtt.length >> 1]};
 }
 
 const ms = x => x.toFixed(0);
@@ -673,6 +675,101 @@ it('CPU: Pandemonium worst case, laws in force and a full Rapid hand of 18, the 
   const worstTotal = Math.max(...runs.flatMap(x => [x.total, ...x.alarms.map(a => a.total)]));
   console.log(`# CPU laws (${LAW_BOARD.laws.length} laws), 5 games: mating move rules ms ${runs.map(x => ms(x.rules)).join('/')}; alarm chunks rules max per game ${runs.map(x => ms(Math.max(...x.alarms.map(a => a.rules)))).join('/')}; worst invocation rules ${worst.toFixed(1)} ms, handler incl. storage ${worstTotal.toFixed(1)} ms; move to over at the client ${runs.map(x => ms(x.rttMate)).join('/')} ms`);
   assert.ok(worst < 10, 'every invocation stays under the 10 ms CPU limit');
+});
+
+it('Split Crown survives a socket reconnect with one committed outcome and clears its pair state on rematch', async () => {
+  const white = deckFor(BLITZ, ['split']), black = deckFor(BLITZ, ['snare']);
+  function firstDraw(deck, random) {
+    const shuffled = deck.slice();
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    return shuffled.at(-1);
+  }
+  let seed = 0;
+  for (; seed < 10000; seed++) {
+    const random = mulberry32(seed);
+    const draws = [firstDraw(white, random), firstDraw(black, random)];
+    if (draws[0] === 'split' && draws[1] === 'snare') break;
+  }
+  assert.ok(seed < 10000);
+  const r = await pair(BLITZ, {seed});
+  await begin(r, white, black);
+  const [a1] = await move(r.A, r.B, 1, 'e2', 'e4');
+  assert.deepEqual(a1.view.hand, ['split']);
+  const [b1] = await move(r.B, r.A, 2, 'e7', 'e5');
+  assert.deepEqual(b1.view.hand, ['snare']);
+  await move(r.A, r.B, 3, 'g1', 'f3');
+  r.B.send({t: 'move', v: 4, from: sq('b8'), to: sq('c6'), card: 'snare', place: sq('h6')});
+  const a2 = await r.A.t('update'), b2 = await r.B.t('update');
+  assert.equal(a2.v, 5);
+  assert.ok(!a2.view.s.status?.some(x => x.kind === 'trap'));
+  assert.ok(b2.view.s.status.some(x => x.kind === 'trap' && x.at === sq('h6')));
+  await r.A.debug({seed: 74});
+  const choices = castOutcomes(a2.view.s, sq('d1'));
+  const expected = {id: 1, ...choices[Math.floor(mulberry32(74)() * choices.length)]};
+  r.A.send({t: 'cast', v: 5, from: sq('d1'), to: sq('a8'), cast: {at: 0, first: 'q', second: 'k'}});
+  const a3 = await r.A.t('update'), b3 = await r.B.t('update');
+  assert.equal(a3.v, 6); assert.equal(b3.v, 6);
+  assert.deepEqual(a3.view.lastMove.split, expected);
+  assert.deepEqual(b3.view.lastMove.split, expected);
+  assert.equal(a3.events.filter(e => e.name === 'move').length, 1);
+  assert.equal(a3.view.hand.includes('split'), false);
+  assert.ok(!a3.view.s.status.some(x => x.kind === 'trap'));
+  audit(a3, 'White'); audit(b3, 'Black');
+
+  r.A.close();
+  await r.B.next(m => m.t === 'lobby' && !m.lobby.seats.White.connected, 5000, 'White disconnected');
+  const A = connect(r.code, {token: r.tokA});
+  const w = await A.t('welcome');
+  assert.equal(w.v, 6);
+  assert.deepEqual(w.view.s, a3.view.s);
+  assert.deepEqual(w.view.history.at(-1), {
+    seq: 5, from: sq('d1'), to: expected.at, piece: 'Q', captured: '', card: 'split',
+    outcome: null, promo: null, army: 'White', seat: 'White', action: 'cast', split: expected
+  });
+  assert.deepEqual(w.view.lastMove.split, expected);
+  assert.equal(w.view.history.length, 5);
+  audit(w, 'White');
+  await move(r.B, A, 6, 'a7', 'a6');
+  A.send({t: 'merge', v: 7, from: expected.at, to: sq('d1')});
+  const merged = await A.t('update');
+  await r.B.t('update');
+  assert.equal(merged.v, 8);
+  assert.equal(merged.view.s.b[sq('d1')], 'Q');
+  assert.equal(merged.view.s.b[expected.at], '');
+  assert.deepEqual(merged.view.lastMove.split, {id: 1});
+  assert.equal(merged.view.lastMove.action, 'merge');
+  A.send({t: 'resign'});
+  await A.over(); await r.B.over();
+  const [a, b] = await begin({...r, A}, white, black);
+  for (const state of [a, b]) assert.equal(state.view.s.splitId, undefined);
+  const next = connect(r.code, {token: r.tokA});
+  assert.deepEqual((await next.t('welcome')).view.history, []);
+});
+
+it('CPU: isolated Split Crown alarm checks all 32 landing squares with seven queens and a full hand', async () => {
+  const deck = ['split', ...CPU_DECK.slice(1)];
+  assert.ok(validDeck(deck, RAPID));
+  const b = Array(64).fill('');
+  for (const [at, p] of [['h5', 'K'], ['f5', 'k'], ['h8', 'r'], ['h7', 'b'],
+    ...['a8', 'b8', 'd8', 'a7', 'b7', 'c7', 'c6'].map(at => [at, 'Q'])]) b[sq(at)] = p;
+  const board = {b, turn: 'Black', laws: [...LAWFUL].filter(id => !deck.includes(id)), from: sq('h7'), to: sq('g6')};
+  const engine = {...board, rights: '', ep: -1, mode: 'chaos'};
+  assert.ok(legal(engine, board.from).includes(board.to));
+  const mate = resolveMove(engine, board.from, board.to);
+  assert.equal(mate.b.slice(32).filter(x => !x).length, 32);
+  assert.equal(mate.b.filter(x => x === 'Q').length, 7);
+  assert.equal(castOutcomes(mate, sq('d8')).length, 0);
+  assert.equal(ending(mate, deck), 'Black wins \u00b7 checkmate');
+  const runs = [];
+  for (let i = 0; i < 5; i++) runs.push(await cpuGame(true, board, deck));
+  const cast = runs.map(run => run.alarms[run.hand.indexOf('split')]);
+  assert.ok(cast.every(x => x.cards === 1), 'each Split Crown scan has one card in its alarm');
+  const worst = Math.max(...cast.map(x => x.rules));
+  console.log(`# CPU Split Crown (32 landing squares, 7 queens, ${board.laws.length} laws): rules ${cast.map(x => ms(x.rules)).join('/')} ms, handler incl. storage ${cast.map(x => ms(x.total)).join('/')} ms, client move to mate ${runs.map(x => ms(x.rttMate)).join('/')} ms`);
+  assert.ok(worst < 10, 'every Split Crown rules scan stays under the 10 ms CPU limit in local workerd');
 });
 
 it('per-IP limits: join 10/min, create 10/h, upgrades 30/min', async () => {

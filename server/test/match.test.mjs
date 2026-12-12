@@ -956,3 +956,89 @@ test('table rules: an Unhinged room starts the slot laws; a stored old preset pl
   assert.equal(o.room.state, 'playing'); assert.equal(o.room.m.preset, 'Standard');
   assert.equal(o.room.m.s.mode, null); assert.equal(o.room.m.s.table, undefined);
 });
+
+
+test('Split Crown room authority validates phase, army control, card and version and applies Classic clocks once', () => {
+  const deck = makeDecks(BLITZ);
+  assert.ok(deck.valid(['split']));
+  assert.equal(deck.valid([['split']]), false);
+  assert.deepEqual(deck.trim(['watch', ['split']]), ['watch']);
+  const {room} = start(BLITZ);
+  room.m.s.swapped = true;
+  room.m.running = 'Black';
+  room.m.since = T0;
+  const cast = {t: 'cast', from: 59, v: room.v};
+  expectError(go(room, 'White', cast, T0 + 500), 'White', 'not_your_turn', room);
+  expectError(go(room, 'Black', cast, T0 + 500), 'Black', 'illegal', room);
+  room.m.hands.Black = ['split'];
+  expectError(go(room, 'Black', {...cast, from: 3}, T0 + 500), 'Black', 'illegal', room);
+  expectError(go(room, 'Black', mv(room, 52, 36, 'split'), T0 + 500), 'Black', 'illegal', room);
+  const fight = json(room);
+  fight.m.phase = 'duel';
+  expectError(go(fight, 'Black', cast, T0 + 500), 'Black', 'not_your_turn', fight);
+  const r = go(room, 'Black', cast, T0 + 1000, scripted(0, [0]));
+  const m = r.room.m;
+  assert.deepEqual(m.lastMove.split, {id: 1, at: 32, first: 'r', second: 'b'});
+  assert.deepEqual([m.lastMove.seat, m.lastMove.army], ['Black', 'White']);
+  assert.equal(m.clocks.Black, 181000); assert.equal(m.clocks.White, 180000);
+  assert.deepEqual(m.used.Black, ['split']);
+  assert.deepEqual(m.hands.Black, [room.m.decks.Black.at(-1)]);
+  expectError(go(r.room, 'Black', cast, T0 + 1100), 'Black', 'stale', r.room);
+  const late = go(room, 'Black', cast, T0 + 180000, () => { throw new Error('Classic must not roll a cast'); });
+  assert.equal(late.room.m.result, 'White seat wins \u00b7 time');
+  assert.deepEqual(late.room.m.hands.Black, ['split']);
+  assert.deepEqual(late.room.m.history, []);
+});
+
+test('Split Crown cast-only check escapes work through the alarm or a valid intent during a pending end check', () => {
+  const settings = {clock: 'move', moveSec: 15, deckSize: 6, preset: 'Standard'};
+  const {room} = start(settings);
+  room.m.s.b.fill(''); room.m.s.rights = ''; room.m.s.turn = 'Black'; room.m.running = 'Black';
+  Object.assign(room.m.s.b, {3: 'Q', 9: 'k', 11: 'p', 40: 'r', 49: 'r', 55: 'K', 56: 'r'});
+  room.m.hands.White = ['split']; room.m.decks.White = [];
+  const at = T0 + 1000;
+  const checked = go(room, 'Black', mv(room, 49, 48), at).room;
+  assert.equal(ending(checked.m.s), 'Black wins \u00b7 checkmate');
+  assert.deepEqual(checked.pending.cards, ['split']);
+  const escaped = R.alarm(checked, {now: at + 1}).room;
+  assert.equal(escaped.pending, undefined);
+  assert.equal(escaped.m.result, '');
+  const msg = {t: 'cast', v: checked.v, from: 3};
+  const manual = go(checked, 'White', msg, at + 500, scripted(0, [0.5]));
+  assert.equal(manual.room.pending, undefined);
+  assert.equal(manual.room.m.lastMove.timeout, false);
+  const late = go(checked, 'White', msg, checked.m.since + checked.m.clocks.White, scripted(0, [0, 0.5]));
+  assert.deepEqual(errorsIn(late.out), ['stale']);
+  assert.equal(late.room.m.lastMove.timeout, true);
+  assert.equal(late.room.m.clocks.White, 15000);
+  assert.deepEqual(late.room.m.s, manual.room.m.s);
+  assert.deepEqual(late.room.m.history, manual.room.m.history);
+  assert.equal(late.room.m.history.length, 2);
+});
+
+test('Split Crown merge-only checks stay live, and a Standard flag beats a late merge', () => {
+  const settings = {clock: 'move', moveSec: 15, deckSize: 6, preset: 'Standard'};
+  const {room} = start(settings);
+  room.m.s.b.fill(''); room.m.s.rights = ''; room.m.s.turn = 'Black'; room.m.running = 'Black';
+  Object.assign(room.m.s.b, {0: 'B', 3: 'k', 9: 'b', 28: 'n', 40: 'r', 48: 'r', 54: 'N', 55: 'K', 56: 'r'});
+  room.m.s.splitId = 1;
+  room.m.s.status = [{kind: 'split-link', id: 1, at: 0}, {kind: 'split-link', id: 1, at: 54},
+    {kind: 'sick', at: 28, owner: 'Black', plies: 2}, {kind: 'shield', at: 9, owner: 'Black', plies: 4}];
+  room.m.hands.White = ['split']; room.m.decks.White = [];
+  const opening = go(room, 'Black', mv(room, 28, 45), T0 + 1000);
+  assert.deepEqual(errorsIn(opening.out), []);
+  const checked = opening.room;
+  assert.equal(checked.pending, undefined);
+  assert.equal(checked.m.result, '');
+  const merge = {t: 'merge', v: checked.v, from: 0, to: 54};
+  expectError(go(checked, 'White', {...merge, from: 54, to: 0}, T0 + 1400), 'White', 'illegal', checked);
+  const manual = go(checked, 'White', merge, T0 + 1500);
+  const late = go(checked, 'White', merge, checked.m.since + checked.m.clocks.White, scripted(0, [0]));
+  assert.deepEqual(errorsIn(late.out), ['stale']);
+  assert.equal(late.room.m.lastMove.timeout, true);
+  assert.deepEqual(late.room.m.s, manual.room.m.s);
+  assert.deepEqual(late.room.m.hands.White, ['split']);
+  assert.equal(late.room.m.clocks.White, 15000);
+  assert.equal(late.room.m.s.b[54], 'Q');
+  assert.equal(late.room.m.history.length, 2);
+});

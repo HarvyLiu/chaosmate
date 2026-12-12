@@ -7,7 +7,7 @@
 // Clocks run in 'play', 'promote' and 'place'; they pause in 'resolving', 'handoff', 'duel' and 'over'.
 // Time control (docs/design/time-control.md): M.clock 'game' (Classic) spends a game clock with increment and loses
 // on time; 'move' (Standard) gives each ply a fresh M.moveSec budget (Pocket Watch adds 5 s to the mover's next
-// one), and a budget that runs out plays a random legal move (engine randomMove), marked lastMove.timeout.
+// one), and a budget that runs out plays a random legal action, marked lastMove.timeout.
 // start() returns false unless both seats' decks are full (CM.decks.ready).
 // Table rules (docs/design/table-rules.md): Chaos starts with its world in force (Random drawn here) and emits
 // 'world' {id, opening: true} right after 'start'; Unhinged starts the engine with table 'unhinged'.
@@ -20,7 +20,6 @@
 // Events of a match stop as soon as start() or quit() replaces it, even mid-dispatch.
 (function () {
   const SEATS = ['White', 'Black'];
-  const MATERIAL = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0, d: 6}; // d: the Dragon (Here Be Dragons)
   const emit = (name, detail) => CM.bus.emit(name, detail);
   const newGame = start; // engine start(); local names below avoid the engine's globals.
   const blank = () => ({
@@ -45,7 +44,6 @@
   // locked(); Lost and Found needs a used card. `seat` defaults to the seat to move.
   const playable = (id, seat) => cardReady(M.s, id, M.used[seat || activeSeat()] || []);
   const armed = () => M.s && M.held >= 0 ? M.hands[activeSeat()][M.held] : undefined;
-  const material = (pos, army) => pos.b.reduce((sum, p) => sum + (side(p) === army ? MATERIAL[p.toLowerCase()] : 0), 0);
   const running = () => M.phase === 'play' || M.phase === 'promote' || M.phase === 'place';
 
   function movable(sq) {
@@ -83,27 +81,23 @@
     return true;
   }
   // Standard: the budget ran out, so the move is finished at random: in 'place' a random square, in 'promote' a
-  // queen (and a random square if Drummer Boy is armed), in 'play' engine randomMove (no card unless only a card
-  // moves). Returns false only when nothing can move (ending() would already have ended the game).
+  // queen (and a random square if needed), in 'play' a random legal action (no card unless a card is required).
   function timeout() {
     last = null; // the budget is spent: attempt()'s pause() must not charge it again
-    let from, to, promo, at;
-    if (M.phase === 'place') ({from, to, promo} = M.placing);
-    else if (M.phase === 'promote') { ({from, to} = M.promotion); promo = 'q'; }
-    else {
-      const seat = activeSeat(), pick = randomMove(M.s, random, M.hands[seat].filter(id => playable(id)));
-      if (!pick) return false;
-      ({from, to, promo} = pick);
-      if (pick.place != null) at = pick.place;
-      M.held = pick.card ? M.hands[seat].indexOf(pick.card) : -1;
+    const seat = activeSeat();
+    let action;
+    if (M.phase === 'place' || M.phase === 'promote') {
+      const {from, to, promo = 'q'} = M.placing || M.promotion, card = armed() || null;
+      const choices = picks(M.s, from, to, promo || undefined, card || undefined);
+      action = {t: 'move', from, to, promo, card, place: choices.length ? choices[Math.floor(random() * choices.length)] : null};
+    } else {
+      action = randomAction(M.s, random, M.hands[seat].filter(id => playable(id)));
+      if (action) M.held = M.hands[seat].indexOf(actionCard(action));
     }
-    if (at == null) {
-      const squares = picks(M.s, from, to, promo || undefined, armed() || undefined);
-      if (squares.length) at = squares[Math.floor(random() * squares.length)];
-    }
+    if (!action) return false;
     M.selected = -1;
     timedOut = true;
-    attempt(from, to, promo || undefined, at);
+    attempt(action);
     return true;
   }
   // Stop the clock. Returns true if the final charge ended the match on time.
@@ -200,7 +194,7 @@
   // square), 'convert' (a charmed queen's neighbour) or 'fuse' (Here Be Dragons: the bishop to lose); every other move goes on.
   function proceed(from, to, promo) {
     const card = armed(), squares = picks(M.s, from, to, promo || undefined, card || undefined);
-    if (!squares.length) return attempt(from, to, promo);
+    if (!squares.length) return attempt(moveIntent(from, to, promo));
     const kind = card === 'drummer' ? 'place' : card === 'snare' ? 'snare' : card === 'dragon' ? 'fuse' : 'convert';
     M.phase = 'place';
     M.placing = {from, to, promo: promo || null, squares, kind};
@@ -219,17 +213,28 @@
     sq = Number(sq);
     if (!squares.includes(sq)) return false;
     M.placing = null;
-    attempt(from, to, promo || undefined, sq);
+    attempt(moveIntent(from, to, promo, sq));
     return true;
   }
 
-  // A move either opens a duel (Trial by Combat, only when engine duelOpens: D6) or commits. The clock stops here.
-  function attempt(from, to, promo, at) {
-    if (link) return onlineAttempt(from, to, promo, at);
-    if (pause()) return;
+  function moveIntent(from, to, promo = null, place = null) {
+    return {t: 'move', from, to, card: armed() || null, promo, place};
+  }
+  // Direct action entry point for the board and future Solo. The wire carries selections only.
+  function submit(action) {
+    if (!action || M.phase !== 'play' || (link && activeSeat() !== M.seat) || charge()) return false;
+    const {t, from, to, card = null, promo = null, place = null} = action;
+    const intent = t === 'cast' ? {t, from} : t === 'merge' ? {t, from, to} : {t, from, to, card, promo, place};
+    const seat = activeSeat();
+    return actionLegal(M.s, intent, M.hands[seat], M.used[seat]) && attempt(intent);
+  }
+  // Only an ordinary move can open a duel. The clock stops before a local action commits.
+  function attempt(action) {
+    if (link) return onlineAttempt(action);
+    if (pause()) return false;
     M.promotion = null; M.placing = null;
-    const card = armed();
-    if (duelOpens(M.s, from, to, card, at)) {
+    const {t, from, to, promo, card, place: at} = action;
+    if (t === 'move' && duelOpens(M.s, from, to, card, at == null ? undefined : at)) {
       timedOut = false; // only a move that commits at once is marked as a timeout
       const army = M.s.turn, attacker = activeSeat();
       M.phase = 'duel';
@@ -239,9 +244,10 @@
         ...duelStart(M.s, from, to), choices: [], last: null, hit: null, end: null, live: duelLive
       };
       emit('duel', duelDetail('choose'));
-      return;
+      return true;
     }
-    commit(from, to, promo, undefined, at);
+    commit(action);
+    return true;
   }
   function duelDetail(stage, extra) {
     const f = M.fight;
@@ -284,25 +290,23 @@
     M.fight = null;
     const g = generation;
     emit('duel', detail);
-    if (g === generation) commit(f.from, f.to, f.promo || undefined, outcome, f.place == null ? undefined : f.place);
+    if (g === generation) commit({t: 'move', from: f.from, to: f.to, promo: f.promo, card: f.card, place: f.place}, outcome);
     return true;
   }
   // 'live' (default) or 'picks' for local duels; online is always picks. Takes effect at the next duel.
   function duelMode(mode) { if (mode === 'live' || mode === 'picks') duelLive = mode === 'live'; return duelLive ? 'live' : 'picks'; }
 
-  function commit(from, to, promo, outcome, at) {
-    const s0 = M.s, army = s0.turn, seat = activeSeat(), card = armed() || null, piece = s0.b[from];
-    // Compare only the opponent of the successful combatant, before any ownership change.
-    // Relocations, friendly sacrifices and respawns score zero.
-    const lostArmy = outcome === 'defended' ? army : enemy(army);
-    const scorer = controller(s0, enemy(lostArmy)), before = material(s0, lostArmy);
-    const s = resolveMove(s0, from, to, promo || undefined, card || undefined, outcome, at);
+  function commit(action, outcome) {
+    const s0 = M.s, s = resolveAction(s0, action, {outcome, random});
+    const record = actionRecord(s0, s, action, outcome), {army, seat, card} = record;
     M.s = s;
-    // Plague deaths (cards v2 2.7) score nobody: their material is added back.
-    const died = s.lastMove.effects.reduce((v, e) => v + (e.kind === 'die' && side(e.piece) === lostArmy ? MATERIAL[e.piece.toLowerCase()] : 0), 0);
-    const gain = Math.max(0, before - material(s, lostArmy) - died);
-    M.scores[scorer] += gain;
-    if (card) { M.hands[seat].splice(M.held, 1); M.used[seat].push(card); }
+    const {gain, scorer} = actionScore(s0, s, action, outcome);
+    if (scorer) M.scores[scorer] += gain;
+    if (card) {
+      const hand = M.hands[seat];
+      hand.splice(hand[M.held] === card ? M.held : hand.indexOf(card), 1);
+      M.used[seat].push(card);
+    }
     const effects = applyEffects(M, seat, s.lastMove.effects, random);
     // Standard refills the mover's next budget (plus a banked Pocket Watch); Classic adds increment and the bonus.
     M.clocks[seat] = M.clock === 'move' ? M.moveSec * 1000 + s.lastMove.clockBonusMs
@@ -319,13 +323,10 @@
     M.result = verdict.replace(/^(White|Black) wins/, (_, w) => `${w === army ? seat : enemy(seat)} seat wins (${w} army)`);
     M.selected = M.held = -1; M.promotion = null; M.placing = null; M.fight = null; last = null;
     M.phase = 'resolving';
-    const promoted = outcome !== 'defended' && piece.toLowerCase() === 'p' && (to < 8 || to > 55);
     const world = card && cards[card][0] === 5 ? card : null, replaced = world ? s0.mode || null : null;
-    M.lastMove = {from, to, piece, captured: s.lastMove.captured, gain, card, outcome: outcome || null,
-      promo: promoted ? (promo || 'q') : null, army, seat, scorer: gain ? scorer : null,
+    M.lastMove = {...record, gain, scorer,
       world, replaced, dealt, roll, bonusMs: s.lastMove.clockBonusMs, effects, timeout: wasTimeout};
-    const move = {seq: M.history.length + 1, from, to, piece, captured: s.lastMove.captured, card,
-      outcome: outcome || null, promo: M.lastMove.promo, army, seat};
+    const move = publicMove(record, M.history.length + 1);
     M.history.push(move);
     const g = generation;
     dispatching = true;
@@ -484,9 +485,8 @@
         else if (e.name === 'over' && (moved || animating)) continue; // settle() ends the match after the move animates
         else {
           if (e.name === 'move' && e.detail) {
-            const {from, to, piece, captured, card, outcome, promo, army, seat} = e.detail;
             const seq = e.detail.seq || M.history.length + 1;
-            if (!M.history.length || seq > M.history.at(-1).seq) M.history.push({seq, from, to, piece, captured, card, outcome, promo, army, seat});
+            if (!M.history.length || seq > M.history.at(-1).seq) M.history.push(publicMove(e.detail, seq));
           }
           emit(e.name, e.detail);
         }
@@ -505,10 +505,11 @@
     emit('select', {sq: -1});
     return true;
   }
-  function onlineAttempt(from, to, promo, at) {
-    const card = armed() || null;
+  function onlineAttempt(action) {
+    const {t, ...fields} = action;
     M.promotion = null; M.placing = null; M.phase = 'resolving'; awaiting = true; // no optimistic board change
-    link.send({t: 'move', v: version, from, to, card, promo: promo || null, place: at == null ? null : at});
+    link.send({t, v: version, ...fields});
+    return true;
   }
   function onlineDuel(n, seat) {
     if (M.phase !== 'duel' || ![0, 1, 2].includes(n) || !M.fight || awaiting) return false;
@@ -551,7 +552,7 @@
     ? CM.t(banner ? 'rules.duel.banner' : 'rules.duel.preview', {format: CM.t(M.seat || !duelLive ? 'rules.duel.picks' : 'rules.duel.live')})
     : CM.t(id === 'potion' ? 'rules.potion.preview' : 'rules.dragon.preview');
   CM.session = {
-    start: begin, select, arm, promote, place, reveal, duelChoose, duelEnd, duelMode, resign, tick, quit, settle,
+    start: begin, select, submit, arm, promote, place, reveal, duelChoose, duelEnd, duelMode, resign, tick, quit, settle,
     activeSeat, armyOf, playable, targets: moveTargets, movable, armed,
     attach, detach, receive, fromView
   };

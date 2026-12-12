@@ -27,7 +27,7 @@ function pair({settings = SETTINGS, decks, rng, chunk = R.CHUNK}) {
 
 function compare(p, label, sessionEvents, roomEvents) {
   const S = p.sess.match, m = p.room.m;
-  for (const k of ['s', 'hands', 'decks', 'used', 'scores', 'result', 'lastMove']) {
+  for (const k of ['s', 'hands', 'decks', 'used', 'scores', 'result', 'lastMove', 'history']) {
     assert.deepStrictEqual(json(m[k]), json(S[k]), `${label}: ${k}`);
   }
   assert.equal(m.phase, S.phase, `${label}: phase`);
@@ -53,6 +53,7 @@ function step(p, a0) {
   const mark = p.sess.events.length;
   // session.js, driven the way the table drives it
   if (a.pick != null) assert.equal(S.duelChoose(a.pick, SM.fight.chooser), true, label + ' duelChoose');
+  else if (a.t) assert.equal(S.submit(a), true, label + ' submit');
   else {
     if (a.card) assert.equal(S.arm(SM.hands[S.activeSeat()].indexOf(a.card)), true, label + ' arm');
     S.select(a.from);
@@ -69,6 +70,7 @@ function step(p, a0) {
   const m = p.room.m;
   const seat = a.pick != null ? m.fight.chooser : controller(m.s, m.s.turn);
   const msg = a.pick != null ? {t: 'duel', v: p.room.v, pick: a.pick}
+    : a.t ? {...a, v: p.room.v}
     : {t: 'move', v: p.room.v, from: a.from, to: a.to, card: a.card || null,
       promo: promoting(m.s, a.from, a.to) ? a.promo || 'q' : null, place: a.place == null ? null : a.place};
   p.now += 10;
@@ -378,4 +380,117 @@ test('Status cards: a plague death scores nobody (session and server agree)', ()
   step(p, mv(57, 42));
   assert.equal(p.room.m.s.b[0], '', 'the a8 rook died');
   assert.deepEqual(p.room.m.scores, {White: 0, Black: 0});
+});
+
+
+test('Split Crown parity: both armies, controller loan, distinct IDs, merge, public history and one draw/roll', () => {
+  const p = pair({decks: decks(), rng: () => scripted(SKIP, [0, die(2), 0.7])});
+  inject(p, st => {
+    st.s.b.fill('');
+    Object.assign(st.s.b, {0: 'k', 9: 'q', 54: 'Q', 63: 'K'});
+    st.s.loanMask = 3;
+    st.s.mode = 'duel';
+    st.hands = {White: ['split'], Black: ['split', 'race']};
+    st.decks = {White: [], Black: ['watch']};
+  });
+  const castEvents = step(p, {t: 'cast', from: 54});
+  assert.deepEqual(castEvents.map(e => e.name), ['move', 'draw']);
+  assert.deepEqual(p.room.m.lastMove.roll, {die: 2, sides: 6, woke: 'race'});
+  assert.deepEqual(p.room.m.lastMove.split, {id: 1, at: 32, first: 'r', second: 'b'});
+  assert.equal(p.room.m.lastMove.seat, 'Black');
+  assert.deepEqual(p.room.m.used.Black, ['split']);
+  assert.deepEqual(p.room.m.hands.Black, ['race', 'watch']);
+  assert.equal(p.room.m.running, 'White');
+  step(p, {t: 'cast', from: 9});
+  assert.deepEqual(p.room.m.lastMove.split, {id: 2, at: 22, first: 'n', second: 'b'});
+  step(p, {t: 'merge', from: 32, to: 54});
+  assert.equal(p.room.m.s.b[54], 'Q');
+  assert.equal(p.room.m.s.splitId, 2);
+  assert.deepEqual(p.room.m.s.status, [{kind: 'split-link', at: 9, id: 2}, {kind: 'split-link', at: 22, id: 2}]);
+  assert.deepEqual(p.room.m.history.map(row => [row.seq, row.action, row.army, row.seat, row.split.id]),
+    [[1, 'cast', 'White', 'Black', 1], [2, 'cast', 'Black', 'White', 2], [3, 'merge', 'White', 'White', 1]]);
+  assert.deepEqual(p.room.m.scores, {White: 0, Black: 0});
+});
+
+test('Split Crown in Pass & Play uses the clock deadline before a submission and ignores arm/selection on a Standard flag', () => {
+  const settings = {clock: 'move', moveSec: 15, deckSize: 6, preset: 'Standard'};
+  let t = 0;
+  const local = loadSession({settings, decks: {White: deckFor(settings), Black: deckFor(settings)}});
+  const {S, match: m} = local;
+  S.start({random: scripted(10, [0, 0.5, 0, 0]), now: () => t});
+  m.s = start();
+  m.s.b.fill(''); m.s.rights = '';
+  Object.assign(m.s.b, {3: 'Q', 9: 'k', 11: 'p', 40: 'r', 48: 'r', 55: 'K', 56: 'r'});
+  m.hands.White = ['split', 'watch']; m.decks.White = [];
+  assert.equal(S.arm(1), true);
+  t = 15000;
+  assert.equal(S.submit({t: 'cast', from: 3}), false, 'the deadline action won');
+  assert.deepEqual(json(m.lastMove.split), {id: 1, at: 52, first: 'r', second: 'b'});
+  assert.equal(m.lastMove.timeout, true);
+  assert.equal(m.clocks.White, 15000);
+  assert.deepEqual(json(m.hands.White), ['watch']);
+  assert.equal(m.history.length, 1);
+
+  t = 0;
+  S.start({random: scripted(10, [0, 0]), now: () => t});
+  m.s.b.fill(''); m.s.rights = '';
+  Object.assign(m.s.b, {0: 'B', 3: 'k', 9: 'b', 40: 'r', 45: 'n', 48: 'r', 54: 'N', 55: 'K', 56: 'r'});
+  m.s.status = [{kind: 'split-link', id: 1, at: 0}, {kind: 'split-link', id: 1, at: 54},
+    {kind: 'sick', owner: 'Black', at: 45, plies: 1}, {kind: 'shield', owner: 'Black', at: 9, plies: 3}];
+  m.hands.White = ['split']; m.decks.White = [];
+  S.arm(0);
+  t = 15000;
+  assert.equal(S.tick(t), true);
+  assert.equal(m.lastMove.action, 'merge');
+  assert.equal(m.lastMove.timeout, true);
+  assert.equal(m.s.b[54], 'Q');
+  assert.deepEqual(json(m.hands.White), ['split']);
+  assert.equal(m.clocks.White, 15000);
+});
+
+test('Split Crown in Pass & Play charges Classic time, adds one increment, and loses on the flag', () => {
+  const settings = {clock: 'game', format: 'Blitz', preset: 'Standard'};
+  let t = 0;
+  const {S, match: m} = loadSession({settings, decks: {White: deckFor(settings), Black: deckFor(settings)}});
+  S.start({random: scripted(18, [0]), now: () => t});
+  m.hands.White = ['split'];
+  t = 1300;
+  assert.equal(S.submit({t: 'cast', from: 59}), true);
+  assert.equal(m.clocks.White, 180700);
+  assert.equal(m.clocks.Black, 180000);
+  S.settle(); S.reveal();
+  m.hands.Black = ['split'];
+  t += 180000;
+  assert.equal(S.submit({t: 'cast', from: 3}), false);
+  assert.equal(m.result, 'White seat wins \u00b7 time');
+  assert.deepEqual(json(m.hands.Black), ['split']);
+  assert.equal(m.history.length, 1);
+});
+
+test('Split Crown Online session sends typed intents and uses the saved outcome and history on reconnect', () => {
+  const p = pair({decks: decks(), rng: () => scripted(SKIP, [0.25])});
+  inject(p, st => {
+    st.hands.White = ['split'];
+    st.s.status = [{kind: 'trap', at: 20, owner: 'Black', seat: 'Black'}];
+  });
+  const {S, match: m} = p.sess;
+  const sent = [];
+  S.attach({seat: 'White', now: () => 0, send: msg => sent.push(json(msg))});
+  S.receive(R.welcome(p.room, 'White', p.now));
+  const before = json(m.s);
+  assert.ok(S.submit({t: 'cast', from: 59, random: () => 0.99, cast: {at: 30, first: 'n', second: 'r'}}));
+  assert.deepEqual(sent, [{t: 'cast', from: 59, v: p.room.v}]);
+  assert.deepEqual(json(m.s), before);
+  const r = R.intent(p.room, {seat: 'White', msg: sent[0], now: p.now, random: p.random});
+  S.receive(r.out.find(o => o.to === 'White').msg);
+  assert.equal(m.history.length, 1);
+  assert.equal(m.lastMove.action, 'cast');
+  assert.equal(m.s.status.some(x => x.kind === 'trap'), false);
+  const history = json(m.history);
+  S.detach();
+  S.attach({seat: 'White', now: () => 0, send: msg => sent.push(json(msg))});
+  S.receive(R.welcome(json(r.room), 'White', p.now + 20));
+  assert.deepEqual(json(m.history), history);
+  assert.deepEqual(json(m.lastMove.split), history[0].split);
+  assert.deepEqual(json(m.s.status), [{kind: 'split-link', at: 59, id: 1}, {kind: 'split-link', at: history[0].to, id: 1}]);
 });

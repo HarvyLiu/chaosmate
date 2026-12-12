@@ -112,6 +112,19 @@ test('parseFrame: card is null or an own key of cards', () => {
   for (const card of Object.keys(cards)) assert.equal(frame({...okMove, card}).msg.card, card);
 });
 
+test('parseFrame: Split Crown intents carry only squares and version', () => {
+  const cast = {t: 'cast', v: 4, from: 59};
+  const merge = {t: 'merge', v: 5, from: 59, to: 35};
+  assert.deepEqual(frame({...cast, to: 30, cast: {at: 30, first: 'q', second: 'k'}}).msg, cast);
+  assert.deepEqual(frame({...merge, card: 'split', place: 12}).msg, merge);
+  for (const [action, fields] of [[cast, ['v', 'from']], [merge, ['v', 'from', 'to']]]) {
+    for (const key of fields) {
+      for (const bad of [...badInts, 2 ** 32, undefined]) assert.equal(frame({...action, [key]: bad}).ok, false);
+    }
+  }
+  assert.deepEqual(frame({t: 'ready', deck: ['split']}).msg.deck, ['split']);
+});
+
 test('parseFrame: promo is null or one of q r b n', () => {
   for (const promo of ['Q', 'R', 'k', 'p', 'queen', '', 'qq', 0, 1, true, [], {}, '__proto__']) {
     assert.equal(frame({...okMove, promo}).ok, false, JSON.stringify(promo));

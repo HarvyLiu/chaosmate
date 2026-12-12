@@ -1,10 +1,12 @@
 'use strict';
 const test=require('node:test'), assert=require('node:assert/strict');
 const src=require('node:fs').readFileSync(require.resolve('../game.js'),'utf8');
-const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomMove,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}')();
+const {actionLegal,legalActions,resolveAction,castOutcomes,splitPartner,mergeLegal,actionScore}=
+ new Function(src+';return {actionLegal,legalActions,resolveAction,castOutcomes,splitPartner,mergeLegal,actionScore}')();
+const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomAction,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomAction,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}')();
 function board(extra){const s=start();s.rights='';s.b.fill('');Object.assign(s.b,{0:'k',63:'K'},extra);return s;}
 function move(s,i,j,card,p,outcome){assert.ok(legal(s,i,card).includes(j),`${card||'chess'}: ${i} → ${j}`);return resolveMove(s,i,j,p,card,outcome);}
-test('44 distinct cards',()=>assert.equal(Object.keys(cards).length,44));
+test('44 cards in the visible catalogue at the foundations gate',()=>assert.equal(Object.keys(cards).length,44));
 for(const [card,p,i,j,extra] of [
  ['relay','N',35,27],['slip','B',35,36],['vault','R',35,19,{27:'P'}],['ram','P',35,27,{27:'p'}],
  ['echo','N',35,17],['anchor','B',35,51],['escort','P',54,45],['ferryman','N',33,38],
@@ -153,17 +155,17 @@ test('4 ending() skips cards that cannot add a move beyond the no-card scan, wit
 // ---- Standard time control (docs/design/time-control.md) ----
 test('tc options: two clock kinds, budgets and deck sizes; Classic formats unchanged',()=>{assert.deepEqual(CLOCKS,['move','game']);assert.deepEqual(MOVE_SECS,[15,30,45,60,90]);assert.deepEqual(DECK_SIZES,[6,10,15,20,25]);
  assert.deepEqual(formats,{Bullet:[60,0,6],Blitz:[180,2,10],Rapid:[600,5,18]});});
-test('tc randomMove: always a legal no-card move, seeded-deterministic, roughly uniform',()=>{const s=start(),seen=new Map(),stream=rng(11);
- for(let k=0;k<2000;k++){const m=randomMove(s,stream);assert.equal(m.card,null);assert.equal(m.promo,null);assert.equal(m.place,null);assert.ok(legal(s,m.from).includes(m.to));const key=m.from+'-'+m.to;seen.set(key,(seen.get(key)||0)+1);}
+test('tc randomAction: always a legal no-card move, seeded-deterministic, roughly uniform',()=>{const s=start(),seen=new Map(),stream=rng(11);
+ for(let k=0;k<2000;k++){const m=randomAction(s,stream);assert.equal(m.card,null);assert.equal(m.promo,null);assert.equal(m.place,null);assert.ok(legal(s,m.from).includes(m.to));const key=m.from+'-'+m.to;seen.set(key,(seen.get(key)||0)+1);}
  assert.equal(seen.size,20,'all 20 opening moves occur');for(const n of seen.values())assert.ok(n>40&&n<170,'each about 100 of 2000');
- assert.deepEqual(randomMove(s,rng(7)),randomMove(s,rng(7)));
- let r=start();const game=rng(50);for(let ply=0;ply<60;ply++){const m=randomMove(r,game);if(!m)break;assert.ok(legal(r,m.from).includes(m.to));r=resolveMove(r,m.from,m.to,m.promo||undefined);}});
-test('tc randomMove: a promotion becomes a queen',()=>{const s=board({63:'',55:'K',9:'P'});let found=false;const stream=rng(3);
- for(let k=0;k<50;k++){const m=randomMove(s,stream);if(m.from===9){assert.equal(m.promo,'q');found=true;}}assert.ok(found);});
-test('tc randomMove: hand cards only when no plain move exists; drummer gets a placement; null when nothing moves',()=>{
- const s=board({63:'',55:'K',48:'r',40:'r',56:'r',27:'N'});assert.equal(ending(s),'Black wins · checkmate');assert.equal(randomMove(s,rng(1)),null,'no card, no move');
- const m=randomMove(s,rng(2),['drummer']);assert.equal(m.card,'drummer');assert.ok(legal(s,m.from,'drummer').includes(m.to));assert.ok(placements(s,m.from,m.to).includes(m.place));
- const t=start();assert.equal(randomMove(t,rng(3),['boots']).card,null,'a plain move wins over cards');});
+ assert.deepEqual(randomAction(s,rng(7)),randomAction(s,rng(7)));
+ let r=start();const game=rng(50);for(let ply=0;ply<60;ply++){const m=randomAction(r,game);if(!m)break;assert.ok(legal(r,m.from).includes(m.to));r=resolveMove(r,m.from,m.to,m.promo||undefined);}});
+test('tc randomAction: a promotion becomes a queen',()=>{const s=board({63:'',55:'K',9:'P'});let found=false;const stream=rng(3);
+ for(let k=0;k<50;k++){const m=randomAction(s,stream);if(m.from===9){assert.equal(m.promo,'q');found=true;}}assert.ok(found);});
+test('tc randomAction: hand cards only when no plain move exists; drummer gets a placement; null when nothing moves',()=>{
+ const s=board({63:'',55:'K',48:'r',40:'r',56:'r',27:'N'});assert.equal(ending(s),'Black wins · checkmate');assert.equal(randomAction(s,rng(1)),null,'no card, no move');
+ const m=randomAction(s,rng(2),['drummer']);assert.equal(m.card,'drummer');assert.ok(legal(s,m.from,'drummer').includes(m.to));assert.ok(placements(s,m.from,m.to).includes(m.place));
+ const t=start();assert.equal(randomAction(t,rng(3),['boots']).card,null,'a plain move wins over cards');});
 // ---- Table rules: Chaos and Unhinged presets (docs/design/table-rules.md) ----
 const playAll=(s,line)=>line.reduce((n,[i,j,c])=>move(n,i,j,c),s);
 test('tr start() with no options is the ordinary opening; an unknown or non-world mode is ignored',()=>{
@@ -307,7 +309,7 @@ test('cv2 changeling: a defended duel swaps from the board after the repel, or n
 test('cv2 changeling: never adds a move, so the mate scan skips it (ordinary chess unchanged)',()=>{const s=start();
  for(let i=0;i<64;i++)for(const j of legal(s,i,'changeling'))assert.ok(legal(s,i).includes(j));
  const mate=board({54:'P',55:'P',56:'r'});assert.equal(ending(mate,['changeling']),'Black wins · checkmate');
- const m=randomMove(board({52:'P',15:'n'}),pick(0),['changeling']);assert.equal(m.card,null,'a timeout plays no card while a plain move exists');});
+ const m=randomAction(board({52:'P',15:'n'}),pick(0),['changeling']);assert.equal(m.card,null,'a timeout plays no card while a plain move exists');});
 test('cv2 changeling under a Treaty: the moving army trades, the seat that played it is the other one',()=>{const s=board({52:'P',15:'n'});s.swapped=true;
  assert.equal(controller(s,'White'),'Black');const n=move(s,52,44,'changeling');assert.deepEqual(n.lastMove.effects,[{kind:'trade',army:'White'}]);
  const r=applyEffects({s:n,hands:{White:[],Black:[]},decks:{White:[],Black:[]},used:{White:[],Black:['changeling']}},'Black',n.lastMove.effects,pick(0));
@@ -550,8 +552,8 @@ test('dr: a fused sick knight is cured, and the plague never spreads to a Dragon
 test('dr: ordinary chess has no Dragon, no curse and no fireball',()=>{const s=start();assert.ok(!s.b.some(p=>p&&p.toLowerCase()==='d'));
  assert.deepEqual(legal(s,sq('e2')).sort((a,b)=>a-b),[sq('e4'),sq('e3')].sort((a,b)=>a-b));assert.equal(s.status,undefined);
  const n=move(s,sq('g1'),sq('f3'));assert.equal(n.status,undefined);assert.equal(n.b[sq('f3')],'N');});
-test('dr: randomMove picks a bishop when the card needs one',()=>{const s=knights({[sq('f1')]:'B'});
- for(let k=0;k<20;k++){const r=randomMove(s,Math.random,['dragon']);if(r.card==='dragon')assert.ok([sq('c1'),sq('f1')].includes(r.place));}});
+test('dr: randomAction picks a bishop when the card needs one',()=>{const s=knights({[sq('f1')]:'B'});
+ for(let k=0;k<20;k++){const r=randomAction(s,Math.random,['dragon']);if(r.card==='dragon')assert.ok([sq('c1'),sq('f1')].includes(r.place));}});
 test('dr review: the card makes a plain knight jump; no law move, no Understudy swap with a bishop',()=>{
  const s=board({[sq('b7')]:'B',[sq('d2')]:'N',[sq('e3')]:'B',[sq('g4')]:'N'});s.mode='chaos';s.laws=['understudy','relay','echo','ferryman'];
  const jumps=['b1','b3','c4','e4','f1','f3'].map(sq).filter(j=>!s.b[j]).sort((a,b)=>a-b);assert.deepEqual(legal(s,sq('d2'),'dragon').sort((a,b)=>a-b),jumps);
@@ -568,3 +570,284 @@ test('law reach: a Long Lunch or Broken Compass pawn attacks the squares it can 
  const c=board({63:'',[sq('h1')]:'K',0:'',[sq('d4')]:'k',[sq('e3')]:'P'});c.turn='Black';c.mode='chaos';c.laws=['compass'];
  assert.ok(!legal(c,sq('d4')).includes(sq('d3')),'a compass pawn attacks beside itself');assert.ok(!legal(c,sq('d4')).includes(sq('e4'))&&legal(c,sq('d4')).includes(sq('c4')));
  c.laws=[];assert.ok(legal(c,sq('d4')).includes(sq('d3')),'ordinary chess: no reach sideways');});
+
+
+function splitBoard(pieces, extra={}){
+ const s=board({0:'',63:''});
+ for(const [name,piece] of Object.entries(pieces))s.b[sq(name)]=piece;
+ return Object.assign(s,extra);
+}
+const cast=name=>({t:'cast',from:sq(name)});
+const merge=(from,to)=>({t:'merge',from:sq(from),to:sq(to)});
+const splitMove=(from,to,card=null,place=null)=>({t:'move',from:sq(from),to:sq(to),card,place});
+const marks=(id,...names)=>names.map(name=>({kind:'split-link',id,at:sq(name)}));
+const trap=(name,owner='Black')=>({kind:'trap',at:sq(name),owner,seat:owner});
+const sick=(name,plies=1)=>({kind:'sick',at:sq(name),owner:'Black',plies});
+
+test('Split Crown casts only from a ready hand, on either commanded army, and samples each combination once',()=>{
+ for(const [army,queen,other,home] of [['White','b5','g4','a1'],['Black','g4','b5','a8']]){
+  const s=splitBoard({h1:'K',h8:'k',b5:'Q',g4:'q'},{turn:army,swapped:true,ep:sq('e3'),mode:'duel'});
+  const action=cast(queen), pool=castOutcomes(s,action.from), original=structuredClone(s);
+  assert.equal(pool.length,30*6);
+  assert.equal(new Set(pool.map(out=>JSON.stringify(out))).size,pool.length);
+  assert.ok(pool.every(x=>x.first!==x.second&&!s.b[x.at]&&(army==='White'?x.at>=32:x.at<32)));
+  assert.ok(!actionLegal(s,action,[])&&!actionLegal(s,cast(other),['split']));
+  assert.deepEqual([...legalActions(s,['split','split'])].filter(x=>x.t==='cast'),[action]);
+  const chosen=pool.find(x=>x.at===sq(home)&&x.second==='r'), i=pool.indexOf(chosen);
+  let calls=0;
+  const n=resolveAction(s,action,{random:()=>{calls++;return (i+0.5)/pool.length;}});
+  assert.deepEqual(n.lastMove.split,{id:1,...chosen});
+  assert.equal(calls,1);assert.equal(n.lastMove.mover,controller(s,army));
+  assert.equal(n.ep,-1);assert.equal(n.rights,'');assert.equal(n.mode,'duel');
+  assert.equal(n.b[sq(home)],army==='White'?'R':'r');
+  assert.equal(n.lastMove.credit,null);assert.deepEqual(s,original);
+  assert.deepEqual(resolveAction(s,action,{random:rng(70)}),resolveAction(s,action,{random:rng(70)}));
+ }
+ const full=start();
+ for(let at=32;at<64;at++)if(!full.b[at])full.b[at]='P';
+ assert.deepEqual(castOutcomes(full,sq('d1')),[]);
+ assert.ok(!actionLegal(full,cast('d1'),['split']));
+ const queens=splitBoard({e1:'K',e8:'k',a3:'Q',h6:'Q'});
+ assert.deepEqual([...legalActions(queens,['split','split'])].filter(x=>x.t==='cast'),[cast('h6'),cast('a3')]);
+});
+
+test('Split Crown blocks a check as the only card/action, with one timeout entry per queen',()=>{
+ const s=splitBoard({b7:'k',d7:'p',d8:'Q',a1:'r',a2:'r',a3:'r',h2:'K'});
+ assert.equal(ending(s),'Black wins \u00b7 checkmate');
+ assert.equal(ending(s,['split']),'');
+ assert.deepEqual([...legalActions(s,['split'])],[cast('d8')]);
+ assert.deepEqual(randomAction(s,pick(0.99),['split']),cast('d8'));
+ const pool=castOutcomes(s,sq('d8'));
+ assert.equal(pool.length,36);
+ assert.deepEqual([...new Set(pool.map(x=>x.at))],['b2','c2','d2','e2','f2','g2'].map(sq));
+ assert.ok(pool.every(x=>{const n=resolveAction(s,cast('d8'),{cast:x});return !threat(n,sq('h2'),'White');}));
+});
+
+test('Split Crown separates reactive checkmate and stalemate from world wins',()=>{
+ const s=splitBoard({a1:'K',c2:'k',b3:'q',h8:'Q',g8:'n',g7:'r',h7:'p'},
+  {status:['g8','g7','h7'].map(name=>({kind:'shield',at:sq(name),owner:'Black',plies:3}))});
+ assert.equal(ending(s),'Draw \u00b7 stalemate');
+ assert.equal(ending(s,['split']),'');
+ assert.deepEqual([...legalActions(s,['split'])],[cast('h8')]);
+ const race=splitBoard({a1:'k',h1:'K',h8:'Q'},{mode:'race'});
+ assert.equal(ending(race,['split']),'Black wins \u00b7 Crown Run');
+ const crossing=splitBoard({b7:'K',h8:'k',b8:'r',c7:'b'},{mode:'race',status:marks(1,'b8','c7')});
+ const step=splitMove('b7','b8');
+ assert.ok(actionLegal(crossing,step));
+ assert.equal(ending(resolveAction(crossing,step)),'White wins \u00b7 Crown Run');
+ const hill=splitBoard({d4:'K',h8:'k',h7:'q'},{mode:'hill',turn:'Black',status:[sick('f4')]});
+ hill.b[sq('f4')]='r';
+ const n=resolveAction(hill,cast('h7'),{cast:{at:sq('c7'),first:'n',second:'b'}});
+ assert.equal(ending(n,['split']),'White wins \u00b7 Claim the Throne');
+});
+
+test('Split Crown offers the safe merge direction without a card, including as the only check escape',()=>{
+ const s=splitBoard({d8:'k',a8:'B',b7:'b',a1:'r',a2:'r',a3:'r',g2:'N',h2:'K',f3:'n'},
+  {status:[...marks(8,'a8','g2'),sick('f3'),{kind:'shield',at:sq('b7'),owner:'Black',plies:3}]});
+ const action=merge('a8','g2');
+ assert.ok(threat(s,sq('h2'),'White'));
+ assert.deepEqual([...legalActions(s)],[action]);
+ assert.ok(actionLegal(s,action));
+ assert.ok(!mergeLegal(s,sq('g2'),sq('a8')));
+ assert.deepEqual(randomAction(s,pick(0),['split']),action);
+ assert.equal(ending(s),'');
+ const n=resolveAction(s,action);
+ assert.equal(n.b[sq('g2')],'Q');assert.equal(n.b[sq('f3')],'');
+ assert.equal(splitPartner(n,sq('g2')),-1);
+ assert.deepEqual(actionScore(s,n,action),{gain:0,scorer:null});
+});
+
+test('Split Crown gives Understudy swaps and merges distinct actions and leaves a second pair intact',()=>{
+ const s=splitBoard({a1:'R',e1:'K',h1:'R',h8:'k',c3:'N',d3:'B',g4:'R',f4:'N'},
+  {table:'unhinged',laws:['understudy'],rights:'KQ',ep:sq('f3'),splitId:2,
+   status:[...marks(1,'c3','d3'),...marks(2,'f4','g4'),trap('d3'),sick('c3'),{kind:'shield',at:sq('d3'),owner:'White',plies:3}]});
+ const action=merge('c3','d3'), swap=splitMove('c3','d3'), options=[...legalActions(s)];
+ assert.ok(options.some(x=>x.t==='move'&&x.from===swap.from&&x.to===swap.to));
+ assert.ok(options.some(x=>x.t==='merge'&&x.from===action.from&&x.to===action.to));
+ // Use a clean swap to test that the link travels with both pieces.
+ const clean={...s,status:[...marks(1,'c3','d3'),...marks(2,'f4','g4')]};
+ const moved=resolveAction(clean,swap);
+ assert.deepEqual(moved.b.slice(sq('c3'),sq('d3')+1),['B','N']);
+ assert.equal(splitPartner(moved,sq('c3')),sq('d3'));
+ assert.equal(splitPartner(moved,sq('g4')),sq('f4'));
+ const first={...s,status:[...s.status,{kind:'follower',at:sq('c3'),owner:'White',plies:4}]};
+ const n=resolveAction(first,action);
+ assert.deepEqual([n.b[action.from],n.b[action.to],n.ep,n.rights,n.splitId],['','Q',-1,'KQ',2]);
+ assert.deepEqual(n.status,[...marks(2,'f4','g4'),trap('d3')]);
+ assert.deepEqual(n.lastMove.split,{id:1});
+ const legalMerges=options.filter(x=>x.t==='merge');
+ assert.equal(legalMerges.length,4);
+ const bases=options.filter(x=>x.t==='move');
+ for(const [i,expected] of legalMerges.entries()){
+  assert.deepEqual(randomAction(s,pick((bases.length+i+0.5)/(bases.length+legalMerges.length))),expected);
+ }
+});
+
+test('Split Crown ends a queen charm, keeps followers, gains new infections, and skips Snare placement effects',()=>{
+ const s=splitBoard({e1:'K',h1:'R',h8:'k',d4:'Q',e4:'p',a3:'N'},
+  {rights:'K',mode:'chaos',laws:['bridge'],splitId:5,status:[
+   {kind:'charm',at:sq('d4'),owner:'White',plies:4},{kind:'follower',at:sq('a3'),owner:'White',plies:3},
+   sick('e4',4),trap('e3')]});
+ const n=resolveAction(s,cast('d4'),{cast:{at:sq('e3'),first:'n',second:'r'}});
+ assert.deepEqual(n.status.filter(x=>x.kind==='sick').map(x=>[x.at,x.plies]),
+  [['e4',3],['d4',6],['e3',6]].map(([name,plies])=>[sq(name),plies]));
+ assert.equal(n.status.find(x=>x.kind==='follower').plies,2);
+ assert.ok(!n.status.some(x=>x.kind==='charm'));
+ assert.ok(n.status.some(x=>x.kind==='trap'));assert.deepEqual(n.lastMove.effects,[]);
+ assert.deepEqual([n.rights,n.splitId,lawFate(s,'split'),n.laws],['K',6,null,['bridge']]);
+ assert.ok(cardReady(s,'split')&&!LAWFUL.has('split'));
+});
+
+test('Red Cloak rules out both Split Crown actions while its capture is legal',()=>{
+ const s=splitBoard({h1:'K',h8:'k',b1:'Q',c3:'N',d3:'B',f5:'r'},{status:[
+  ...marks(1,'c3','d3'),{kind:'taunt',at:sq('f5'),owner:'Black',plies:1}]});
+ assert.ok(legal(s,sq('d3')).includes(sq('f5')));
+ assert.equal(castOutcomes(s,sq('b1')).length,0);
+ assert.ok(!mergeLegal(s,sq('c3'),sq('d3')));
+});
+
+test('Split Crown resolves winner and defender links before calculating king safety and combat credit',()=>{
+ const action=splitMove('d4','f5');
+ const s=splitBoard({h1:'K',h8:'k',d4:'N',f5:'r'},{mode:'duel',status:marks(1,'d4','f5')});
+ assert.ok(!mergeLegal(s,sq('d4'),sq('f5')));
+ assert.ok(duelOpens(s,action.from,action.to));
+ for(const [outcome,scorer,gain] of [['capture won','White',5],['defended','Black',3]]){
+  const n=resolveAction(s,action,{outcome});
+  assert.deepEqual([n.b[action.from],n.b[action.to]],['','']);
+  assert.deepEqual(n.lastMove.effects.filter(e=>e.kind==='linked-loss').map(e=>e.piece),[outcome==='defended'?'r':'N']);
+  assert.deepEqual(actionScore(s,n,action,outcome),{scorer,gain});
+ }
+ const t=splitBoard({h1:'K',a8:'k',h8:'r',h3:'R',d4:'N',f5:'b',b4:'n'},
+  {mode:'duel',status:[...marks(1,'d4','h3'),...marks(2,'f5','b4')]});
+ assert.ok(actionLegal(t,action));assert.ok(!duelOpens(t,action.from,action.to),'losing would remove the h3 blocker');
+ const n=resolveAction(t,action);
+ assert.equal(n.b[sq('h3')],'R');assert.equal(n.b[sq('b4')],'');
+ assert.deepEqual(actionScore(t,n,action),{gain:3,scorer:'White'});
+ t.status=marks(3,'f5','h3');
+ assert.ok(!actionLegal(t,action),'winning would remove the h3 blocker');
+});
+
+test('Split Crown handles king captures and ranged shots directly, including corner rook rights',()=>{
+ const s=splitBoard({h1:'K',h8:'k',h3:'r',a8:'r'},{mode:'duel',rights:'q',status:[
+  ...marks(1,'h3','a8'),{kind:'gun',at:sq('h1'),owner:'White',plies:4}]});
+ const shot=splitMove('h1','h3');
+ assert.ok(actionLegal(s,shot)&&!duelOpens(s,shot.from,shot.to));
+ const n=resolveAction(s,shot);
+ assert.deepEqual([n.b[shot.from],n.b[shot.to],n.b[sq('a8')],n.rights],['K','','','']);
+ assert.deepEqual(actionScore(s,n,shot),{gain:5,scorer:'White'});
+ s.b[sq('h2')]=s.b[shot.to];s.b[shot.to]='';s.status=marks(1,'h2','a8');
+ const step=splitMove('h1','h2');
+ assert.ok(actionLegal(s,step)&&!duelOpens(s,step.from,step.to));
+ assert.equal(resolveAction(s,step).b[sq('h2')],'K');
+});
+
+test('Split Crown resolves due plague deaths together before Snare and spreads only from survivors',()=>{
+ const action=splitMove('d4','f5');
+ const s=splitBoard({h1:'K',a8:'k',h8:'r',h3:'R',d4:'N',f6:'p'},
+  {status:[...marks(1,'d4','h3'),sick('d4'),sick('h3'),trap('f5')]});
+ const n=resolveAction(s,action);
+ assert.deepEqual(n.lastMove.effects.map(x=>x.kind),['die','die']);
+ assert.equal(n.b[sq('f5')],'');assert.equal(n.b[sq('h3')],'');
+ assert.ok(n.status.some(x=>x.kind==='trap')&&!n.status.some(x=>x.kind==='sick'));
+ s.status=[...marks(1,'d4','h3'),trap('f5')];
+ const held=resolveAction(s,action);
+ assert.equal(held.lastMove.effects[0].result,'held');
+ assert.equal(splitPartner(held,sq('f5')),sq('h3'));
+ assert.ok(held.status.some(x=>x.kind==='trap'));
+ s.b[sq('h8')]='';s.b[sq('h3')]='r';
+ const sprung=resolveAction(s,action);
+ assert.deepEqual(sprung.lastMove.effects.map(x=>x.result||x.kind),['sprung','linked-loss']);
+ assert.equal(sprung.b[sq('h3')],'');assert.deepEqual(actionScore(s,sprung,action),{gain:0,scorer:null});
+});
+
+test('Split Crown links follow Love Potion conversion, defection, and the controller of the army',()=>{
+ const s=splitBoard({h1:'K',h8:'k',b4:'Q',c5:'n',d4:'B'},{swapped:true,loanMask:2,status:[
+  ...marks(1,'c5','d4'),{kind:'charm',at:sq('b4'),owner:'White',plies:7}]});
+ const c=splitMove('b4','b5',null,sq('c5'));
+ assert.ok(actionLegal(s,c));
+ const n=resolveAction(s,c);
+ assert.equal(n.b[sq('c5')],'N');assert.equal(splitPartner(n,sq('c5')),sq('d4'));
+ assert.deepEqual(actionScore(s,n,c),{gain:3,scorer:'Black'});
+ const p=resolveAction(n,splitMove('h8','g8'));
+ assert.ok(mergeLegal(p,sq('d4'),sq('c5')));
+ const d=resolveAction(p,splitMove('b5','b8'));
+ assert.equal(d.b[sq('c5')],'n');assert.equal(splitPartner(d,sq('c5')),sq('d4'));
+ assert.ok(!mergeLegal({...d,turn:'White'},sq('d4'),sq('c5')));
+});
+
+test('Split Crown links follow the surviving pieces in Changeling swaps',()=>{
+ const s=splitBoard({h1:'K',h8:'k',d4:'B',e6:'r',a5:'b',b7:'n',c7:'b'},
+  {status:[...marks(1,'d4','e6'),...marks(2,'b7','c7'),sick('b7')]});
+ const action=splitMove('d4','c3','changeling');
+ assert.ok(actionLegal(s,action,['changeling']));
+ const n=resolveAction(s,action);
+ assert.deepEqual(n.lastMove.effects.map(e=>e.kind),['die','linked-loss','trade']);
+ assert.deepEqual(swapPairs(n,'White'),[['c3','e6'],['c3','a5']].map(pair=>pair.map(sq)));
+ applyEffects({s:n},'White',n.lastMove.effects,pick(0.99));
+ assert.equal(n.b[sq('a5')],'B');assert.equal(splitPartner(n,sq('a5')),sq('e6'));
+});
+
+test('Split Crown settles capture before Dragon fusion, then removes all linked sacrifices together',()=>{
+ const s=splitBoard({h1:'K',h8:'k',d4:'N',c3:'N',b2:'B',a2:'R',f5:'r',b7:'n'},
+  {mode:'duel',status:[...marks(1,'d4','a2'),...marks(2,'b2','b7')]});
+ const action=splitMove('d4','f5','dragon');
+ assert.ok(actionLegal(s,action,['dragon']));
+ const n=resolveAction(s,action,{outcome:'capture won'});
+ assert.equal(n.b[sq('f5')],'D');assert.equal(splitPartner(n,sq('f5')),sq('a2'));
+ assert.equal(n.b[sq('b7')],'');assert.deepEqual(actionScore(s,n,action),{gain:5,scorer:'White'});
+ assert.ok(mergeLegal({...n,turn:'White'},sq('f5'),sq('a2')));
+ const repelled=resolveAction(s,action,{outcome:'defended'});
+ assert.equal(repelled.b[sq('a2')],'');assert.equal(repelled.b[sq('b2')],'B');
+ assert.deepEqual(actionScore(s,repelled,action,'defended'),{gain:3,scorer:'Black'});
+ s.status=marks(3,'d4','b2');
+ assert.equal(resolveAction(s,action).b[sq('f5')],'','the transformed knight shares its sacrifice partner’s fate');
+ s.status=marks(4,'b2','c3');
+ assert.equal(resolveAction(s,action).lastMove.effects.some(x=>x.kind==='linked-loss'),false,'both lost as direct sacrifices');
+ s.status=marks(5,'b2','f5');
+ assert.ok(!actionLegal(s,action,['dragon']),'the capture takes the sole bishop first');
+ s.b[sq('a3')]='B';
+ assert.deepEqual(picks(s,action.from,action.to,undefined,'dragon'),[sq('a3')]);
+ assert.ok(actionLegal(s,{...action,place:sq('a3')},['dragon']));
+});
+
+test('Split Crown lets a Dragon sacrifice remove a linked checker as the only escape',()=>{
+ const s=splitBoard({h8:'k',h2:'K',a1:'r',a2:'r',a3:'r',b8:'B',a7:'p',c7:'p',d5:'N',f6:'N'},
+  {status:[...marks(1,'b8','a2'),...['a7','c7'].map(name=>({kind:'shield',at:sq(name),owner:'Black',plies:3}))]});
+ assert.equal(ending(s),'Black wins \u00b7 checkmate');
+ assert.equal(ending(s,['dragon']),'');
+ const action=splitMove('d5','f4','dragon');
+ assert.ok(actionLegal(s,action,['dragon']));
+ const n=resolveAction(s,action);
+ assert.equal(n.b[sq('a2')],'');assert.equal(n.b[sq('f4')],'D');
+ assert.deepEqual(actionScore(s,n,action),{gain:0,scorer:null});
+});
+
+test('Split Crown safety scan agrees with full settlement across seeded mixed positions',()=>{
+ const random=rng(741);
+ for(let i=0;i<32;i++){
+  const s=splitBoard({a1:'K',h8:'k',c4:'Q',c5:'q'});
+  s.turn=i%2?'Black':'White';
+  s.laws=i%3?['bridge','lance','orbit','holiday']:[];
+  const empty=s.b.map((p,at)=>p?-1:at).filter(at=>at>=0);
+  s.status=[];
+  const pair=[];
+  for(let j=0;j<16;j++){
+   const [at]=empty.splice(Math.floor(random()*empty.length),1);
+   const types='rnbpRNBP', piece=types[Math.floor(random()*(j<2?3:types.length))];
+   s.b[at]=j===1?piece.toUpperCase():piece;
+   if(j<2)pair.push({kind:'split-link',id:1,at});
+   if('rn'.includes(piece.toLowerCase())&&j%3===0)s.status.push({kind:'sick',at,owner:'Black',plies:j%2?2:1});
+  }
+  s.splitId=1;s.status.push(...pair,trap(i%2?'g6':'g3',i%2?'White':'Black'));
+  const action=cast(i%2?'c5':'c4'),king=sq(i%2?'h8':'a1');
+  const outcomes=castOutcomes(s,action.from),expected=[];
+  const lo=i%2?0:32;
+  for(let at=lo;at<lo+32;at++)if(!s.b[at]){
+   for(const first of 'rbn')for(const second of 'rbn')if(first!==second){
+    const cast={at,first,second};
+    if(!threat(resolveAction(s,action,{cast}),king,s.turn))expected.push(cast);
+   }
+  }
+  assert.deepEqual(outcomes,expected,`seed 741, position ${i}`);
+ }
+});

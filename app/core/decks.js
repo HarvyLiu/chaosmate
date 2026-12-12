@@ -39,10 +39,12 @@
   const cap = id => cards[id][0] >= 4 ? 1 : 2; // Legendary, Chaos and Jester: one copy
   const key = seat => [cfg().preset, standard() ? 'Deck' + size() : cfg().format, WORLDS, seat].join('|');
   // Full Table: every card. Chaos: no world cards (the opening world holds all game; Jester stays). Unhinged: no Pandemonium.
-  function pool() {
+  function allowed(id) {
     const {preset} = cfg();
-    return Object.keys(cards).filter(k => preset === 'Chaos' ? cards[k][0] !== 5 : preset === 'Unhinged' ? k !== 'chaos' : true);
+    return typeof id === 'string' && Object.hasOwn(cards, id) &&
+      (preset === 'Chaos' ? cards[id][0] !== 5 : preset !== 'Unhinged' || id !== 'chaos');
   }
+  const pool = () => Object.keys(cards).filter(allowed);
   function quotas() {
     const n = size(), tier = n <= 6 ? 'Bullet' : n <= 10 ? 'Blitz' : 'Rapid';
     let q = LIMITS[tier].slice();
@@ -54,7 +56,7 @@
   const copies = (list, id) => list.filter(k => k === id).length;
   const used = (list, r) => list.filter(k => cards[k][0] === r).length;
   function reason(list, id) {
-    if (!cards[id] || !pool().includes(id)) return 'Outside preset';
+    if (!allowed(id)) return 'Outside preset';
     if (copies(list, id) >= cap(id)) return 'Copy limit';
     const r = cards[id][0];
     if (used(list, r) >= quotas()[r]) return `${ranks[r]} limit`;

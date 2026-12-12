@@ -20,6 +20,9 @@
 //   lobby(room)              the public lobby object of section 2.
 // Pure functions: no I/O, no clock reads, inputs are never mutated.
 
+import {publicMove} from './gen/engine.js';
+export {publicMove};
+
 const SEATS = ['White', 'Black'];
 const PUBLIC = new Set(['start', 'move', 'world', 'duel', 'over']);
 const copy = x => x == null ? x : JSON.parse(JSON.stringify(x));
@@ -51,11 +54,6 @@ export function clockLeft(m, seat, now) {
 export function startsIn(m, now) {
   if (!m || !m.running) return 0;
   return Math.max(0, m.since - now);
-}
-
-// History records contain only committed move notation and the acting participant.
-export function publicMove({from, to, piece, captured, card, outcome, promo, army, seat}, seq) {
-  return {seq, from, to, piece, captured, card, outcome, promo, army, seat};
 }
 
 export function view(room, seat, now, includeHistory = false) {
