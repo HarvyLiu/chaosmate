@@ -295,8 +295,8 @@ Design `docs/design/cards-v2.md` sections 1 and 2.8. Run as main session (Opus: 
 - **Follow-up (found by the review, not this stage; fixed in the section below):** `advance()` sets `ep` after a Leap Year jump that lands on the end rank and promotes, so an en passant capture could remove the new queen (needs a white pawn on rank 1, e.g. via Cold Feet). Fix: no `ep` when the destination is an end rank.
 - **Deploy (user's yes):** pushed 635cfaa (with stage 1, 2fccf12); Vercel served the new `game.js` on the second check; `wrangler deploy` gave version 0c75b15f-1bfb-4ef0-8631-920d60bf832a. Not checked in production: an online game where Changeling is played.
 
-## Leap Year promotion en passant fix (2026-12-12; engine, needs server redeploy)
+## Leap Year promotion en passant fix (built and deployed 2026-12-12)
 - **Bug:** a pawn's two-square jump onto the end rank (Leap Year as a card or law) promoted and still set `ep` to the passed square, so a pawn on its own back rank (via Cold Feet) could capture en passant there and remove the new queen.
 - **Fix:** `advance()` in `game.js` sets `ep` only when the destination is not an end rank. Test in `tests/engine.cjs` (written first, failed with ep 53): Black f3-f1 under Leap Year as a card and as a law promotes, leaves `ep` -1 and gives the g1 pawn no capture onto f2; an ordinary double step still sets `ep`. **game.js changed: new engine hash, so the server must be redeployed with the client.**
 - **Checks (all pass):** engine 103, fighter 13, smoke and reduced 18 each (flow 346, online-flow 133), title 183, table 141, hand 306, moments 348, collection 102, fx 38, help 284, server `npm test` 100, `test:int` 20/20, online e2e 4469 (alone).
-- **Not done yet:** commit, push and `wrangler deploy` (waiting for the user's yes).
+- **Deploy (user's yes):** pushed c35a3f0; Vercel served the new `game.js` on the second check; `wrangler deploy` gave version 1ff5966e-8ec4-4cc2-bed5-0a8158d69a28. Production check from Node with Origin https://chaosmate.vercel.app: hash `b58166c5` gets `welcome`, the stage 2 hash `83a937ef` gets `error outdated` and close 4001.
