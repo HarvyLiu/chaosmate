@@ -358,11 +358,12 @@
       const card = CM.session.armed();
       const casting = card === SPLIT_CROWN && myTurn() && M.phase === 'play';
       const casts = casting ? CM.session.castTargets() : [];
-      const partner = !placing && sel >= 0 ? splitPartner(s, sel) : -1;
+      const partner = !placing && !casting && sel >= 0 ? splitPartner(s, sel) : -1;
       const merge = partner >= 0 && myTurn() ? CM.session.mergeTarget() : -1;
       const partnerHint = merge < 0 ? 'table.split.blocked' : all.includes(merge) ? 'table.split.ready-choice' : 'table.split.ready';
       const splitHint = partner < 0 ? '' : CM.t(partnerHint, {sq: square(partner)});
-      st.splitHint = casting ? CM.t(casts.length ? 'table.split.choose' : 'table.split.no-queen') : splitHint;
+      st.splitHint = casting ? CM.t(sel >= 0 ? 'table.split.choose-landing' :
+        casts.length ? 'table.split.choose' : 'table.split.no-queen') : splitHint;
       const duel = !placing && myTurn() && (card && cards[card][0] === 5 ? card === 'duel' : s.mode === 'duel');
       const fightTargets = new Map();
       const duelState = s.mode === 'duel' ? s : {...s, mode: 'duel'};
@@ -382,7 +383,7 @@
         t.toggle('is-sel', i === sel);
         t.toggle('is-dot', target && !p);
         // Love Potion's picks are occupied squares: they take the corner diamond, as a card capture does.
-        t.toggle('is-cap', cast || (target && !!p) || (!!placing && cardOnly.includes(i) && !!p));
+        t.toggle('is-cap', (cast && sel < 0) || (target && !!p) || (!!placing && cardOnly.includes(i) && !!p));
         t.toggle('is-card', cast || cardOnly.includes(i));
         t.toggle('is-check', check && i === kingAt);
         t.toggle('is-movable', movable || (M.phase === 'play' && !casting && myTurn() && splitPartner(s, i) >= 0));
@@ -397,7 +398,8 @@
         if (marker) marker.hidden = !fightTargets.has(i);
         const who = p ? CM.t('table.sq.piece', {sq: square(i), ownerSeat: side(p), kindPiece: p}) : CM.t('table.sq.empty', {sq: square(i)});
         const hint = placing && cardOnly.includes(i) ? CM.t(HINT[pk] || HINT.place) : target ? CM.t(fightTargets.get(i) || (cardOnly.includes(i) ? 'table.sq.hint.card' : 'table.sq.hint.legal')) : '';
-        const splitLabel = cast ? CM.t('table.split.cast') : i === partner ? CM.t(merge < 0 ? 'table.split.partner' : target ? 'table.split.either' : 'table.split.merge') : '';
+        const splitLabel = cast ? CM.t(sel < 0 ? 'table.split.cast' : 'table.split.landing') :
+          i === partner ? CM.t(merge < 0 ? 'table.split.partner' : target ? 'table.split.either' : 'table.split.merge') : '';
         const label = [who, i === sel ? CM.t('table.sq.selected') : '', splitLabel, i === merge ? '' : hint, ...(words[i] || [])].filter(Boolean).join(CM.t('table.sep'));
         if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
         if (i === sel) b.setAttribute('aria-pressed', 'true');

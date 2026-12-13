@@ -500,7 +500,7 @@ function actionError(room, seat, msg) {
   if (msg.v !== room.v) return 'stale';
   const m = room.m, s = m.s;
   if (m.phase !== 'play' || seat !== activeSeat(m)) return 'not_your_turn';
-  if (!inBoard(msg.from) || ((msg.t !== 'cast' || msg.to !== undefined) && !inBoard(msg.to))) return 'bad_request';
+  if (!inBoard(msg.from) || !inBoard(msg.to)) return 'bad_request';
   return actionLegal(s, msg, m.hands[seat], usedOf(m)[seat]) ? null : 'illegal';
 }
 

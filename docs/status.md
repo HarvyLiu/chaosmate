@@ -1,5 +1,14 @@
 # Chaosmate status
 
+## Current milestone — Split Crown second-click UI (2026-12-13)
+
+- Built the [approved chosen landing flow](design/pre-solo.md#split-crown) for Pass & Play and Online in the Balanced main session with zero subagents. Arm Split Crown, select an eligible queen in the army you command, then select an empty marked square in that army's home half. The authority rolls distinct rook, bishop, or knight types for the queen's square and the chosen square in that order.
+- The queen stays selected in the normal play phase. Tapping her again returns to queen choice. Back or Escape clears both the selection and the armed card. Standard timeouts still sample the normal action pool, and Classic still flags on time. Cast intents now require both squares. The saved outcome, pair IDs, merge, public history, turn costs, and private Snare handling use the existing match paths.
+- Updated the English and Traditional Chinese card copy, board prompts, accessible labels, and engine-backed inspector demo. Imported seven scoped Traditional Chinese rows through the sheet tool. The focused Chrome audit covered touch, keyboard, cancellation, rejected squares, and both army orientations in both languages. Reviewed the table and help screenshots at 390 × 844 and the table at 844 × 390. Both Online clients saw the chosen landing and resolved pair. Reload restored the same history and marks before the ordered merge.
+- Engine build `0c18f174` passed 180 engine and fighter tests, 118 server unit tests, and 6,320 two-browser Online checks. All 39 local script and stylesheet references resolved. Chrome passed Smoke and reduced Smoke (18 each), Title (183), Table (218), Hand (322), Moments (385), Collection (102), FX (62), board FX (80), Help (361), strict i18n (62), and i18n DOM (260). The Moments samples reached Continue during handoff and missed its brief disabled state during resolving.
+- The isolated local Wrangler run passed all 22 room cases. The Split Crown alarm scanned 32 landing squares with seven queens and nine laws in up to 1 ms of rules time and 2 ms including storage. The general benchmark measured 8 ms worst-case chunked rules time and 23 ms unchunked.
+- Physical-phone playtesting remains open. The Solo brief goes through its own design approval after local playtesting.
+
 ## Dragon burn range follow-up (2026-12-13)
 
 - The user confirmed that Here Be Dragons can burn an enemy pawn anywhere on the board. Pass & Play and Online use the same targets. A burn spends a move and awards the pawn's point while the Dragon stays on its square. The existing king-safety, Tin Soldier, and status-card restrictions apply. The existing burn effect and move record carry the result.
@@ -7,7 +16,7 @@
 - Engine `2a1ba8e5` passed 180 engine and fighter tests, 118 server unit tests, all 22 local room cases, and 6,312 two-browser Online checks. Smoke and reduced Smoke passed 18 each, FX passed 62, Help passed 361, strict i18n passed 62, and i18n DOM passed 260. Reviewed the demo in both languages at 390 × 844 and checked the revised English rule in Collection and inspect at 1440 × 900.
 - Continue at the Split Crown second-click UI approval gate. This is a local follow-up to the match foundations.
 
-## Current milestone — Split Crown chosen landing foundations (2026-12-13)
+## Split Crown chosen landing foundations (2026-12-13)
 
 - Built the [approved chosen landing rule](design/pre-solo.md#split-crown) in the main session in Balanced mode. Pass & Play and Online share the same legality for a selected home-half square. For that square, the authority samples the six ordered pairs of distinct rook, bishop, and knight types. Standard timeouts keep one entry per eligible queen, then sample a legal square and roll the types. End checks still scan for a cast escape without enumerating every type pair.
 - The cast wire accepts `from`, `to`, and the match version. The board's existing one-click cast still works at this checkpoint through the omitted-`to` path. Require `to` when the board begins submitting the second click. The existing resolved cast, pair IDs, and public history fields carry the chosen landing, so stored rooms use the same format. The Online handshake checks the engine hash for the client and Worker. Verified phase, turn, card and version checks, occupied and unsafe squares, both clocks, the deadline race, private Snare redaction, reconnect and rematch.

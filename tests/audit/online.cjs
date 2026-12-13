@@ -744,11 +744,24 @@ async function splitCrown() {
     await synced(p1, p2, 'before Split Crown');
     await boardFree(p1);
     await pressCard(p1, 'split');
-    await press(p1, `[data-sq="${sq('d1')}"].is-card`);
+    const queen = `[data-sq="${sq('d1')}"].is-card`;
+    const landing = `[data-sq="${sq('d3')}"].is-card.is-target`;
+    await press(p1, queen);
+    ok(await p1.eval(sel => CM.match.phase === 'play' && CM.match.history.length === 2 &&
+      !!document.querySelector(sel), landing), 'the first Online click only offers legal landings');
+    ok(await p2.eval('CM.match.history.length === 2 && !document.querySelector(".sq.is-card")'), 'the other seat sees no cast targets or history yet');
+    await press(p1, `[data-sq="${sq('d6')}"]`);
+    ok(await p1.eval(sel => CM.match.history.length === 2 && !!document.querySelector(sel), landing), 'a wrong-half landing leaves Online selection active');
+    await p1.key('Escape');
+    ok(await p1.eval('!CM.session.armed() && CM.match.selected === -1 && CM.match.hands.White.includes("split")'), 'Escape cancels Online selection without spending the card');
+    await pressCard(p1, 'split');
+    await press(p1, queen);
+    await press(p1, landing);
     await p2.waitFor('CM.match.history.at(-1)?.action === "cast"', 6000);
     await synced(p1, p2, 'after Split Crown');
     const cast = await p2.eval(() => CM.match.history.at(-1));
-    ok(cast.from === sq('d1') && cast.to === cast.split.at && cast.card === 'split', 'cast history stores the public outcome');
+    ok(cast.from === sq('d1') && cast.to === sq('d3') && cast.to === cast.split.at && cast.card === 'split' &&
+      cast.split.first !== cast.split.second, 'cast history stores the chosen landing and distinct rolled pieces');
     const checkPair = p => p.eval(id => {
       const marks = [...document.querySelectorAll('.pc .st-split')];
       return marks.length === 2 && marks.every(n => n.textContent === String(id)) &&

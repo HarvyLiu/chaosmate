@@ -254,7 +254,7 @@
       [['random', 'help.label.random', 'help.split.fine.1.text'], ['capture', 'help.split.label.fate', 'help.split.fine.2.text'],
         ['warn', 'help.split.label.merge', 'help.split.fine.3.text'], ['check', 'help.label.safe', 'help.split.fine.4.text']],
       {crop: 'b1:g5', board: 'Ka1 Qd1 kg5', steps: [
-        {say: 'help.split.say.1'}, {play: true}, {pick: 'd1'}, {cast: 'd1-c2'}, {say: 'help.split.say.2'},
+        {play: true}, {say: 'help.split.say.1'}, {pick: 'd1'}, {cast: 'd1-c2'}, {say: 'help.split.say.2'},
         {reply: 'g5-g4'}, {say: 'help.split.say.3'}, {pick: 'd1', mergeTo: 'c2'}, {merge: 'd1-c2'}, {say: 'help.split.say.4'}]}),
     // Hand
     post: H('hand', 'help.post.why',
@@ -370,16 +370,18 @@
     let state = s, pov = 'White';
     for (const st of demo.steps) {
       if (st.say != null) { const say = CM.t(st.say); captions.push(say); events.push({t: 'say', text: say}); if (say.length > 90) err(`caption over 90 characters: ${say}`); } // i18n-ok: audit message
-      else if (st.play) events.push({t: 'play', card: id});
+      else if (st.play) events.push({t: 'play', card: id,
+        targets: id === SPLIT_CROWN ? Array.from(actionBases(state, id), action => nameOf(action.from)) : []});
       else if (st.pick) {
         const i = sqOf(st.pick);
         if (i < 0 || !state.b[i]) { err(`pick ${st.pick} has no piece`); continue; } // i18n-ok: audit message
-        const targets = st.mergeTo ? [st.mergeTo] : legal(state, i, st.plain ? undefined : st.card || (data[id].kind === KIND.worlds ? undefined : id)).map(nameOf);
+        const targets = st.mergeTo ? [st.mergeTo] : (id === SPLIT_CROWN ? castSquares(state, i) :
+          legal(state, i, st.plain ? undefined : st.card || (data[id].kind === KIND.worlds ? undefined : id))).map(nameOf);
         events.push({t: 'pick', sq: st.pick, targets});
       } else if (st.cast || st.merge) {
         const [a, b] = (st.cast || st.merge).split('-'), from = sqOf(a), to = sqOf(b);
         const action = {t: st.cast ? 'cast' : 'merge', from, to};
-        const cast = st.cast && castOutcomes(state, from).find(x => x.at === to && x.first === 'r' && x.second === 'n');
+        const cast = st.cast && castOutcomes(state, from, to).find(x => x.first === 'r' && x.second === 'n');
         if (!inCrop(crop, from) || !inCrop(crop, to) || (st.cast && !cast) || !actionLegal(state, action, [id])) {
           err(`invalid ${action.t} at ${a}-${b}`); // i18n-ok: audit message
           continue;
@@ -609,11 +611,11 @@
       for (const ev of sim.events) {
         if (n++ >= upto) break;
         if (ev.t === 'say') { ctx.say(ev.text); await ctx.wait(1250); }
-        else if (ev.t === 'play') await ctx.play(ev.card);
+        else if (ev.t === 'play') { await ctx.play(ev.card); ctx.marks(ev.targets); }
         else if (ev.t === 'pick') { ctx.clear(); ctx.select(ev.sq); ctx.marks(ev.targets); await ctx.wait(900); }
         else if (ev.t === 'move') {
           ctx.clear(); ctx.select(ev.from);
-          if (ev.action === 'cast') ctx.marks([ev.from]); else ctx.path(ev.from, ev.to);
+          if (ev.action === 'cast') ctx.marks([ev.to]); else ctx.path(ev.from, ev.to);
           await ctx.wait(450); ctx.clear();
           ctx.badges(cur.filter(x => x.kind === 'trap' || (x.kind === 'scorch' && (ev.stay || (x.at !== sqOf(ev.from) && x.at !== sqOf(ev.to))))));
           if (ev.banner) await ctx.banner(ev.banner);

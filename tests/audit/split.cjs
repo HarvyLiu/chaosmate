@@ -45,14 +45,23 @@ async function check(size, lang) {
     assert.ok(await page.eval(() => {
       const d = document.querySelector('.cm-inspect');
       const bounds = d.getBoundingClientRect();
+      const fine = [...d.querySelectorAll('.ch__fine li')].map(x => x.textContent).join(' ');
       return d.querySelector('.inspect__name').textContent === CM.cardName('split') &&
         d.querySelector('.ch__kind').textContent === CM.t('kind.Board') &&
-        [...d.querySelectorAll('.ch__fine li')].some(x => x.textContent.includes(CM.t('help.split.fine.3.text'))) &&
+        d.textContent.includes(CM.cardText('split')) &&
+        fine.includes(CM.t('help.split.fine.1.text')) && fine.includes(CM.t('help.split.fine.3.text')) &&
         bounds.left >= -1 && bounds.right <= innerWidth + 1 && bounds.bottom <= innerHeight + 1 &&
         [...d.querySelectorAll('.cm-dialog__actions button')].every(b => b.getBoundingClientRect().height >= 40);
     }), 'Split Crown inspector fits with its localized rule and actions');
     await page.wait(400);
     await page.screenshot(path.join(shots, `split-inspect-${prefix}.png`));
+    if (size.width === 390) {
+      await page.eval(() => document.querySelector('.cm-inspect .ch__stage').scrollIntoView({block: 'center'}));
+      await page.waitFor('document.querySelectorAll(".cm-inspect .mb__mark").length > 1', 5000);
+      assert.equal(await page.eval('document.querySelector(".cm-inspect [data-say]").textContent'),
+        await page.eval('CM.t("help.split.say.1")'), 'the animated demo shows the localized landing step and multiple targets');
+      await page.screenshot(path.join(shots, `split-demo-${prefix}.png`));
+    }
     await tap(page, '.cm-inspect .btn--primary');
     await page.waitFor('!document.querySelector("dialog[open]") && document.querySelector("[data-rule-details]").dataset.ruleId === "split"', 2000);
     assert.ok(await page.eval(() => {
@@ -65,7 +74,44 @@ async function check(size, lang) {
     await tap(page, sq('e4'));
     assert.equal(await page.eval('CM.match.history.length'), 0, 'the opposing queen cannot be cast on');
     await tap(page, sq('d1'));
+    assert.ok(await page.eval((queen, landing) => {
+      const q = document.querySelector(queen), l = document.querySelector(landing);
+      const targets = [...document.querySelectorAll('.sq.is-card.is-target')];
+      return CM.match.phase === 'play' && CM.match.history.length === 0 && CM.session.armed() === 'split' &&
+        !document.querySelector('[data-board]').classList.contains('is-flipped') &&
+        q.classList.contains('is-sel') && q.getAttribute('aria-pressed') === 'true' && l.matches('.is-card.is-target') &&
+        l.getAttribute('aria-label').includes(CM.t('table.split.landing')) &&
+        targets.length === 29 && targets.every(n => Number(n.dataset.sq) >= 32 && !CM.match.s.b[n.dataset.sq]) &&
+        document.querySelector('[data-obj-text]').textContent === CM.t('table.split.choose-landing') &&
+        document.querySelector('[data-status]').textContent === CM.t('table.split.choose-landing');
+    }, sq('d1'), sq('c2')), 'the first tap leaves the queen in place and marks only legal home-half landings');
+    await page.screenshot(path.join(shots, `split-landing-${prefix}.png`));
+    for (const name of ['a1', 'c5']) await tap(page, sq(name));
+    assert.ok(await page.eval(sel => document.querySelector(sel).matches('.is-sel') && CM.match.history.length === 0, sq('d1')), 'an occupied or out-of-half square cannot cast');
+    await tap(page, sq('d1'));
+    assert.ok(await page.eval(sel => document.querySelector(sel).matches('.is-card.is-target:not(.is-sel)') &&
+      document.querySelectorAll('.sq.is-card').length === 1, sq('d1')), 'tapping the selected queen returns to queen choice');
+    await tap(page, sq('d1'));
+    await tap(page, '[data-rule-details]');
+    assert.ok(await page.eval(() => !CM.session.armed() && CM.match.selected === -1 &&
+      CM.match.hands.White.includes('split') && !document.querySelector('.sq.is-card, .sq.is-sel')), 'Back cancels the cast and keeps the card');
+    await tap(page, '[data-hand-open]');
+    await page.waitFor('!!document.querySelector(".hand__slot")', 2000);
+    await page.wait(350);
+    await tap(page, '.hand__slot');
+    await page.waitFor('!!document.querySelector(".cm-inspect[open]")', 2000);
+    await page.wait(350);
+    await tap(page, '.cm-inspect .btn--primary');
+    await page.waitFor('!document.querySelector("dialog[open]")', 2000);
+    await tap(page, sq('d1'));
+    await tap(page, sq('c2'));
     await page.waitFor('CM.match.phase === "handoff" && document.querySelectorAll(".pc .st-split").length === 2', 3000);
+    assert.ok(await page.eval(() => {
+      const m = CM.match.history.at(-1);
+      return square(m.from) === 'd1' && square(m.to) === 'c2' && m.split.at === m.to &&
+        m.split.first !== m.split.second && CM.match.s.b[m.from] === m.split.first.toUpperCase() &&
+        CM.match.s.b[m.to] === m.split.second.toUpperCase();
+    }), 'the authority puts the two distinct rolled pieces on the ordered squares');
     await page.eval(() => CM.session.reveal());
     await page.waitFor('!document.querySelector("dialog[open]")', 3000);
     const effects = size.width > size.height ? '.tbl-control--landscape[data-effects-open]' : '.tbl-control--portrait[data-effects-open]';
@@ -88,10 +134,34 @@ async function check(size, lang) {
     await setBoard(page, {army: 'Black', pieces: {h8: 'k', d8: 'q', a1: 'K'}, hand: ['split']});
     await page.eval(sel => { CM.session.arm(0); document.querySelector(sel).focus(); }, sq('d8'));
     await page.key('Enter');
-    assert.ok(await page.eval(() => CM.match.history.at(-1)?.action === 'cast' && CM.match.history.at(-1)?.army === 'Black'), 'Black casts from the keyboard');
+    await page.key('ArrowUp');
+    assert.ok(await page.eval(sel => document.querySelector('[data-board]').classList.contains('is-flipped') &&
+      document.activeElement.matches(sel + '.is-card.is-target') && CM.match.history.length === 0, sq('d7')),
+    'arrow navigation reaches a legal landing in the flipped army home half');
+    if (size.width === 390) await page.screenshot(path.join(shots, `split-black-landing-${prefix}.png`));
+    await page.key('Escape');
+    assert.ok(await page.eval(() => !CM.session.armed() && CM.match.selected === -1 &&
+      CM.match.hands.Black.includes('split') && !document.querySelector('.sq.is-card')), 'Escape cancels the landing choice');
+    await page.eval(sel => { CM.session.arm(0); document.querySelector(sel).focus(); }, sq('d8'));
+    await page.key('Enter');
+    await page.key('ArrowUp');
+    await page.key('Space');
+    assert.ok(await page.eval(() => {
+      const m = CM.match.history.at(-1);
+      return m?.action === 'cast' && m.army === 'Black' && square(m.to) === 'd7';
+    }), 'Black casts from the keyboard');
     await page.waitFor('CM.match.phase === "handoff" && document.querySelector("dialog[open]")', 4000);
     await page.eval(() => CM.session.reveal());
     await page.waitFor('!document.querySelector("dialog[open]")', 3000);
+
+    await setBoard(page, {pieces: {h2: 'K', d8: 'Q', b7: 'k', d7: 'p', a1: 'r', a2: 'r', a3: 'r'}, hand: ['split']});
+    await page.eval('CM.session.arm(0)');
+    await tap(page, sq('d8'));
+    await tap(page, sq('b3'));
+    assert.ok(await page.eval((unsafe, safe) => CM.match.history.length === 0 &&
+      !document.querySelector(unsafe).matches('.is-card, .is-target') &&
+      document.querySelector(safe).matches('.is-card.is-target') &&
+      document.querySelectorAll('.sq.is-card').length === 6, sq('b3'), sq('b2')), 'only landings that block check are marked and accepted');
 
     const amb = {pieces: {a1: 'K', h8: 'k', b2: 'R', c2: 'N'}, statuses: [['b2', 3], ['c2', 3]], laws: ['understudy']};
     for (const choice of ['swap', 'merge']) {

@@ -52,7 +52,7 @@
   }
   function castTargets() {
     if (M.phase !== 'play' || armed() !== SPLIT_CROWN || !playable(SPLIT_CROWN)) return [];
-    return Array.from(actionBases(M.s, SPLIT_CROWN), action => action.from);
+    return M.selected < 0 ? Array.from(actionBases(M.s, SPLIT_CROWN), action => action.from) : castSquares(M.s, M.selected);
   }
   function moveTargets() {
     if (!M.s || M.selected < 0) return {all: [], cardOnly: []};
@@ -151,8 +151,16 @@
     if (link && activeSeat() !== M.seat) return false;
     if (M.phase !== 'play') return false;
     sq = Number(sq);
-    if (armed() === SPLIT_CROWN) return submit({t: 'cast', from: sq});
     if (charge()) return false;
+    if (armed() === SPLIT_CROWN) {
+      // Both picks stay in play so a Standard timeout still chooses from all legal actions.
+      if (M.selected === sq && sq >= 0) M.selected = -1;
+      else if (!castTargets().includes(sq)) return false;
+      else if (M.selected >= 0) return submit({t: 'cast', from: M.selected, to: sq});
+      else M.selected = sq;
+      emit('select', {sq: M.selected});
+      return true;
+    }
     const ordinary = M.selected >= 0 && moveTargets().all.includes(sq);
     if (sq >= 0 && sq === mergeTarget() && choice !== 'swap') {
       const from = M.selected;
@@ -183,12 +191,11 @@
     if (index < 0 || index === M.held) next = -1;
     else if (index < hand.length && playable(hand[index])) next = index;
     else return false;
+    const previous = M.selected, wasCasting = armed() === SPLIT_CROWN;
     M.held = next;
+    if (previous >= 0 && (wasCasting || !movable(previous))) M.selected = -1;
     emit('arm', {index: next, id: next >= 0 ? hand[next] : null});
-    if (M.selected >= 0 && !movable(M.selected)) {
-      M.selected = -1;
-      emit('select', {sq: -1});
-    }
+    if (M.selected !== previous) emit('select', {sq: M.selected});
     return true;
   }
 

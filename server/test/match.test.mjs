@@ -971,6 +971,7 @@ test('Split Crown room authority validates phase, army control, card and version
   expectError(go(room, 'White', cast, T0 + 500), 'White', 'not_your_turn', room);
   expectError(go(room, 'Black', cast, T0 + 500), 'Black', 'illegal', room);
   room.m.hands.Black = ['split'];
+  expectError(go(room, 'Black', {t: 'cast', from: 59, v: room.v}, T0 + 500), 'Black', 'bad_request', room);
   expectError(go(room, 'Black', {...cast, from: 3}, T0 + 500), 'Black', 'illegal', room);
   expectError(go(room, 'Black', {...cast, to: 27}, T0 + 500), 'Black', 'illegal', room);
   expectError(go(room, 'Black', {...cast, to: 51}, T0 + 500), 'Black', 'illegal', room);

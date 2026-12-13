@@ -47,7 +47,7 @@ const cards={
  plague:[6,'Plague Rat','Infect your pawn, knight or rook and move it. Neighbours catch it; the sick die in 3 turns.'],
  dragon:[6,'Here Be Dragons','Lose a bishop. Fuse two knights. The Dragon burns any enemy pawn. Enemy pawns get Cold Feet.'],
  chaos:[5,'Pandemonium','How to win: checkmate. Every move card played from now on becomes a law for both sides.'],
- split:[6,'Split Crown','Split your queen into two random, linked pieces. Lose one, lose both. Merging takes a turn.']};
+ split:[6,'Split Crown','Split your queen into two random pieces. Place the second in your half. Lose one, lose both.']};
 const SPLIT_CROWN='split';
 // Pandemonium: cards that only generate moves become laws; effect cards, control cards, worlds and Jester cards never do.
 const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&cards[k][0]!==6&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket','tin','cloak','duckling','blunder','snare'].includes(k)));
@@ -443,12 +443,15 @@ function resolveSplit(s,{t,from,to},cast){
 function resolveAction(s,action,{outcome,cast,random=Math.random}={}){
  if(action.t==='move')return resolveMove(s,action.from,action.to,action.promo||undefined,action.card||undefined,outcome,action.place??undefined);
  if(action.t!=='cast'&&action.t!=='merge')return null;
- if(action.t==='cast'&&!cast){
-  const pool=castOutcomes(s,action.from,action.to);
-  if(!pool.length)return null;
-  cast=pool[Math.floor(random()*pool.length)];
+ if(action.t==='cast'){
+  if(!inBoard(action.to))return null;
+  if(!cast){
+   const pool=castOutcomes(s,action.from,action.to);
+   if(!pool.length)return null;
+   cast=pool[Math.floor(random()*pool.length)];
+  }
+  if(cast.at!==action.to)return null;
  }
- if(action.t==='cast'&&action.to!==undefined&&cast.at!==action.to)return null;
  return resolveSplit(s,action,cast);
 }
 const promotionAt=(s,from,to)=>isPawn(s.b[from])&&endRank(to);
@@ -456,7 +459,7 @@ const actionCard=action=>action.t==='cast'?SPLIT_CROWN:action.t==='move'?action.
 function actionLegal(s,action,hand=[],used=[]){
  const {t,from,to,promo=null,place=null}=action,card=actionCard(action);
  if(!inBoard(from)||card!==null&&(!hand.includes(card)||!cardReady(s,card,used)))return false;
- if(t==='cast')return to===undefined?s.b[from]===armyPiece('q',s.turn)&&castLandings(s,true).length>0:castSquares(s,from).includes(to);
+ if(t==='cast')return inBoard(to)&&castSquares(s,from).includes(to);
  if(t==='merge')return mergeLegal(s,from,to);
  if(t!=='move'||!inBoard(to)||!legal(s,from,card??undefined).includes(to))return false;
  if(promotionAt(s,from,to)?!['q','r','b','n'].includes(promo):promo!==null)return false;
