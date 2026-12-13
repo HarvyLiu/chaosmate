@@ -9,21 +9,48 @@ const gameSrc = require('node:fs').readFileSync(require.resolve('../game.js'), '
 const {duelRound} = new Function(gameSrc + ';return {duelRound}')();
 
 test('Solo fighter reacts to a delayed visible pose and ignores same-tick opponent input', () => {
-  const a = init(6, 6), b = init(6, 6);
-  const chooseA = CM.fighter.computerInput(0, () => .65), chooseB = CM.fighter.computerInput(0, () => .65);
-  for (const s of [a, b]) { s.f[0].x = 430; s.f[1].x = 570; }
-  b.f[1].act = 'special';
-  for (let t = 0; t < 14; t++) {
-    a.t = b.t = t;
-    a.f[1].prev = KEY.A | KEY.B;
-    assert.equal(chooseA(a), 0);
-    assert.equal(chooseB(b), 0);
+  for (const [difficulty, delay] of [['normal', 14], ['easy', 26]]) {
+    const a = init(6, 6), b = init(6, 6);
+    const chooseA = CM.fighter.computerInput(0, () => .65, difficulty);
+    const chooseB = CM.fighter.computerInput(0, () => .65, difficulty);
+    for (const s of [a, b]) { s.f[0].x = 430; s.f[1].x = 570; }
+    b.f[1].act = 'special';
+    for (let t = 0; t < delay; t++) {
+      a.t = b.t = t;
+      a.f[1].prev = KEY.A | KEY.B;
+      assert.equal(chooseA(a), 0);
+      assert.equal(chooseB(b), 0);
+    }
+    a.t = b.t = delay;
+    a.f[1].act = 'special'; b.f[1].act = 'idle';
+    assert.equal(chooseA(a), KEY.A);
+    assert.equal(chooseB(b), KEY.D);
+    assert.equal(chooseB(b), KEY.D, 'hit stop repeats the commitment');
   }
-  a.t = b.t = 14;
-  a.f[1].act = 'special'; b.f[1].act = 'idle';
-  assert.equal(chooseA(a), KEY.A);
-  assert.equal(chooseB(b), KEY.D);
-  assert.equal(chooseB(b), KEY.D, 'hit stop repeats the commitment');
+});
+
+test('Easy starts both attacks later and leaves longer recovery as either fighter', () => {
+  for (const index of [0, 1]) for (const [kind, roll] of [['strike', .65], ['special', .4]]) {
+    const timings = ['normal', 'easy'].map(difficulty => {
+      const state = init(100, 100), starts = [];
+      const choose = CM.fighter.computerInput(index, () => roll, difficulty);
+      while (state.t < 260) {
+        state.f[0].x = 430;
+        state.f[1].x = 570;
+        const inputs = [0, 0], before = state.t;
+        inputs[index] = choose(state);
+        step(state, inputs);
+        if (state.t !== before && state.f[index].act === kind && state.f[index].at === 0) starts.push(state.t);
+      }
+      assert.ok(starts.length >= 3, `${difficulty} ${kind} as fighter ${index}`);
+      return starts;
+    });
+    const [normal, easy] = timings;
+    assert.deepEqual([normal[0], easy[0]], [15, 27]);
+    const {start, active, rec} = FIGHT[kind];
+    assert.ok(easy.slice(1).every((tick, i) => tick - easy[i] >= start + active + rec + 18));
+    assert.ok(easy[1] - easy[0] > normal[1] - normal[0]);
+  }
 });
 
 test('Solo fighter closes distance, guards briefly and leaves gaps as either fighter', () => {

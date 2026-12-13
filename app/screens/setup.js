@@ -24,7 +24,8 @@
   let offs = [], starting = false; // starting: Start was pressed; ignore further presses
   let mode = 'pass'; // last chosen mode, kept for this page load only
   const SIDES = [...SEATS, 'Random']; // i18n-ok: side IDs
-  let soloSide = 'White';
+  const DIFFICULTIES = ['easy', 'normal'];
+  let soloSide = 'White', soloDifficulty = 'easy';
   const online = () => !!(CM.config && CM.config.server()); // no room server configured (production today): Online stays locked
 
   function build() {
@@ -59,6 +60,12 @@
             `<h2 class="setup__label" id="setup-side-label">${T('setup.solo.side')}</h2>` +
             '<div class="segmented setup__seg" role="group" aria-labelledby="setup-side-label">' +
               SIDES.map(side => `<button type="button" data-side="${side}" aria-pressed="false"><span class="setup__seg-main">${side === 'Random' ? T('setup.world.random') : CM.esc(CM.seatName(side))}</span></button>`).join('') + // i18n-ok: side ID
+            '</div>' +
+          '</section>' +
+          '<section class="setup__section" aria-labelledby="setup-difficulty-label" data-solo-difficulty hidden>' +
+            `<h2 class="setup__label" id="setup-difficulty-label">${T('setup.solo.difficulty')}</h2>` +
+            '<div class="segmented setup__seg setup__seg--kind" role="group" aria-labelledby="setup-difficulty-label">' +
+              DIFFICULTIES.map(id => `<button type="button" data-difficulty="${id}" aria-pressed="false"><span class="setup__seg-main">${T('setup.solo.difficulty.' + id)}</span></button>`).join('') +
             '</div>' +
           '</section>' +
           '<section class="setup__section" aria-labelledby="setup-time-label">' +
@@ -175,6 +182,8 @@
     el.classList.toggle('is-online', isOnline);
     el.querySelector('[data-solo-sides]').hidden = !isSolo;
     for (const b of el.querySelectorAll('[data-side]')) b.setAttribute('aria-pressed', String(soloSide === b.dataset.side));
+    el.querySelector('[data-solo-difficulty]').hidden = !isSolo;
+    for (const b of el.querySelectorAll('[data-difficulty]')) b.setAttribute('aria-pressed', String(soloDifficulty === b.dataset.difficulty));
     const blackSlot = el.querySelector('.deck-slot[data-seat="Black"]');
     blackSlot.hidden = ownDeck;
     el.querySelector('.deck-slot[data-seat="White"] [data-seat-name]').textContent = ownDeck ? CM.t('setup.deck.yours') : CM.seatName('White');
@@ -220,6 +229,7 @@
         mode = b.dataset.mode; update(el);
       }));
       el.querySelectorAll('[data-side]').forEach(b => b.addEventListener('click', () => { soloSide = b.dataset.side; update(el); }));
+      el.querySelectorAll('[data-difficulty]').forEach(b => b.addEventListener('click', () => { soloDifficulty = b.dataset.difficulty; update(el); }));
       el.querySelector('[data-join]').addEventListener('click', () => { if (mode === 'online' && online()) CM.shell.go('online', {mode: 'join'}); });
       el.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => CM.shell.go('collection', {seat: b.dataset.edit, back: 'setup', solo: mode === 'solo'})));
       const start = el.querySelector('[data-start]');
@@ -231,7 +241,7 @@
           return;
         }
         starting = true; start.disabled = true; // a double-click must not start two matches
-        const started = mode === 'solo' ? CM.session.startSolo({side: soloSide}) : CM.session.start();
+        const started = mode === 'solo' ? CM.session.startSolo({side: soloSide, difficulty: soloDifficulty}) : CM.session.start();
         if (started) { CM.shell.go('table'); return; }
         starting = false; update(el);
         CM.shell.toast(CM.t('setup.toast.start'));

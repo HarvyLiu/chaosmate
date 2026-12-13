@@ -45,11 +45,11 @@ async function trace(page) {
 }
 
 async function stage(page, config) {
-  check(await page.eval(({seat, pieces, world, turn, swapped, hands, piles, status, woken, clock}) => {
+  check(await page.eval(({seat, difficulty = 'normal', pieces, world, turn, swapped, hands, piles, status, woken, clock}) => {
     const {session: S, match: M, settings} = CM;
     settings.set({clock: clock || 'move', format: 'Bullet', preset: 'Standard', moveSec: 15});
     window.holdComputer = true;
-    if (!S.startSolo({side: seat, random: () => .63})) return false;
+    if (!S.startSolo({side: seat, difficulty, random: () => .63})) return false;
     M.s.b.fill('');
     M.s.rights = '';
     for (let i = 0; i < 64; i++) M.s.b[i] = pieces[square(i)] || '';
@@ -72,13 +72,46 @@ async function action(page, intent, computer = true) {
   check(await page.eval((a, cpu) => cpu ? CM.session.submitComputer(CM.session.soloToken(), a) : CM.session.submit(a), intent, computer), 'typed intent accepted');
 }
 
+async function difficultySetup(page, touch, lang) {
+  const group = '[data-solo-difficulty]';
+  await press(page, '[data-go="setup"]', touch);
+  await page.waitFor('document.querySelector("[data-solo-difficulty]")');
+  check(await page.eval(selector => document.querySelector(selector).hidden, group), 'difficulty is hidden in Pass & Play');
+  await press(page, '[data-mode="solo"]', touch);
+  await page.eval(selector => document.querySelector(selector).scrollIntoView({block: 'nearest'}), group);
+  const labels = lang === 'zh-TW' ? ['難度', '簡單', '普通'] : ['Difficulty', 'Easy', 'Normal'];
+  check(await page.eval((selector, labels) => {
+    const section = document.querySelector(selector), group = section.querySelector('[role="group"]');
+    const label = document.getElementById(group.getAttribute('aria-labelledby'));
+    const buttons = [...group.querySelectorAll('button')];
+    const width = group.getBoundingClientRect().width;
+    return !section.hidden && label?.textContent === labels[0] && buttons.length === 2 &&
+      buttons.every((button, index) => {
+        const r = button.getBoundingClientRect();
+        return button.textContent.trim() === labels[index + 1] && button.ariaPressed === String(index === 0) &&
+          r.left >= 0 && r.right <= innerWidth && r.height >= 36 && r.width >= width * .45 &&
+          button.scrollWidth <= button.clientWidth;
+      });
+  }, group, labels), `${lang} ${touch ? '390 px' : 'desktop'} labels, selection and bounds`);
+  await press(page, '[data-difficulty="normal"]', touch);
+  check(await page.eval(() => document.querySelector('[data-difficulty="easy"]').ariaPressed === 'false' &&
+    document.querySelector('[data-difficulty="normal"]').ariaPressed === 'true'), 'Normal can be selected');
+  await press(page, '[data-difficulty="easy"]', touch);
+  if (!touch) await page.eval(() => window.scrollTo(0, 0));
+  await page.wait(350); // Let the existing selection glide and Setup transition finish before the screenshot.
+  await snap(page, `difficulty-${touch ? '390' : 'desktop'}-${lang}`);
+  check(page.clean(), JSON.stringify(page.errors()));
+}
+
 async function setup(page, touch) {
+  const difficulty = touch ? 'easy' : 'normal';
   await trace(page);
   await press(page, '[data-go="setup"]', touch);
   await press(page, '[data-mode="solo"]', touch);
   check(await page.eval(() => document.querySelector('[data-side="White"]').ariaPressed === 'true' &&
     document.querySelector('.deck-slot[data-seat="Black"]').hidden &&
     document.querySelector('[data-edit="White"]').ariaLabel === CM.t('setup.solo.edit')), 'Solo defaults to White and shows one named draft');
+  if (!touch) await press(page, '[data-difficulty="normal"]');
   if (touch) {
     await press(page, '[data-side="Black"]', true);
     await snap(page, 'setup-390-zh');
@@ -93,8 +126,11 @@ async function setup(page, touch) {
   }
   await press(page, '[data-start]', touch);
   await page.waitFor('document.querySelector("dialog.mo-solo-intro[open]")');
-  check(await page.eval(seat => CM.match.phase === 'opening' && CM.session.playerSeat() === seat && CM.match.seat === null &&
-    document.querySelector('#dialog-title').textContent === CM.t('solo.assigned', {assignedSeat: seat}), touch ? 'Black' : 'White'), 'side reveal precedes running clocks and stays local');
+  const side = touch ? 'Black' : 'White';
+  check(await page.eval((seat, difficulty) => CM.match.phase === 'opening' && CM.session.playerSeat() === seat &&
+    CM.match.seat === null && CM.match.soloDifficulty === difficulty &&
+    document.querySelector('#dialog-title').textContent === CM.t('solo.assigned', {assignedSeat: seat}), side, difficulty),
+  'side and difficulty apply before running clocks and stay local');
   if (touch) {
     await page.waitFor('getComputedStyle(document.getElementById("dialog")).opacity === "1"');
     await snap(page, 'assigned-390-zh');
@@ -165,7 +201,8 @@ async function privacyAndControllers(page) {
 
 async function fight(page, touch) {
   const seat = touch ? 'Black' : 'White', flipped = touch;
-  await stage(page, {seat, swapped: flipped, world: 'duel', pieces: {e1: 'K', e8: 'k', e4: 'P', d5: 'p'}, piles: {White: [], Black: []}});
+  await stage(page, {seat, difficulty: touch ? 'easy' : 'normal', swapped: flipped, world: 'duel',
+    pieces: {e1: 'K', e8: 'k', e4: 'P', d5: 'p'}, piles: {White: [], Black: []}});
   await enter(page, touch);
   await page.eval(() => {
     const step = CM.fighter.step;
@@ -190,7 +227,7 @@ async function fight(page, touch) {
       getComputedStyle(pads[0]).display === (isTouch ? 'flex' : 'none') &&
       [...pads[0].querySelectorAll('.fl-btn')].every(b => b.ariaLabel);
   }, seat, touch), 'live fighter maps attacker and defender by seat with one localized control set');
-  await page.waitFor('fightInputs.length > 20');
+  await page.waitFor('fightInputs.length > 30');
   if (touch) await snap(page, 'fighter-390-zh');
   const clocks = await page.eval('JSON.stringify(CM.match.clocks)');
   await press(page, '.fl-pause', touch);
@@ -217,7 +254,7 @@ async function fight(page, touch) {
     await page.send('Input.dispatchKeyEvent', {type: 'keyUp', code: 'KeyD', key: 'd', windowsVirtualKeyCode: 68});
     await page.send('Input.dispatchKeyEvent', {type: 'keyUp', code: 'ArrowRight', key: 'ArrowRight', windowsVirtualKeyCode: 39});
   }
-  check(await page.eval(isTouch => fightInputs.filter(([t]) => t < 14).every(([, a, b]) => (isTouch ? b : a) === 0) &&
+  check(await page.eval(isTouch => fightInputs.find(([, a, b]) => isTouch ? b : a)?.[0] === (isTouch ? 26 : 14) &&
     fightInputs.some(([, a, b]) => isTouch ? a & CM.fighter.KEY.R : b & CM.fighter.KEY.L), touch), 'CPU observes reaction delay and only the human fighter receives mapped input');
   check(await page.eval('JSON.stringify(CM.match.clocks)') === clocks, 'board clocks stay paused across fight and pause');
   await page.waitFor(`!!document.querySelector("${next}:not(:disabled)") && CM.match.phase === "resolving"`, 34000);
@@ -274,23 +311,27 @@ async function worlds(page, touch) {
     document.querySelector('#dialog-title').textContent === CM.t('result.player.wins', {player: CM.t('solo.computer')})), 'computer wins Crown Run on arrival and is named in the result');
 }
 
-async function rematch(page) {
+async function rematch(page, difficulty) {
   await page.eval(() => CM.shell.go('setup'));
   await press(page, '[data-side="Random"]');
+  await press(page, `[data-difficulty="${difficulty}"]`);
   await page.eval(() => {
     window.sideCoin = .8;
     const startSolo = CM.session.startSolo;
     let seed = 734;
-    CM.session.startSolo = options => startSolo({...options, random: () => {
-      if (sideCoin == null) return (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
-      const value = sideCoin; sideCoin = null; return value;
-    }});
+    CM.session.startSolo = options => {
+      CM.session.startSolo = startSolo;
+      return startSolo({...options, random: () => {
+        if (sideCoin == null) return (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+        const value = sideCoin; sideCoin = null; return value;
+      }});
+    };
   });
   await press(page, '[data-start]');
   await enter(page);
-  const first = await page.eval(() => ({seat: CM.match.humanSeat, human: CM.match.decks.Black.slice().sort(),
+  const first = await page.eval(() => ({seat: CM.match.humanSeat, difficulty: CM.match.soloDifficulty, human: CM.match.decks.Black.slice().sort(),
     computer: CM.match.decks.White.slice().sort(), token: CM.session.soloToken()}));
-  check(first.seat === 'Black', 'Random assigns the initial side before play');
+  check(first.seat === 'Black' && first.difficulty === difficulty, 'Random assigns the initial side and chosen difficulty before play');
   await press(page, '[data-menu]');
   await press(page, '.mo-menu__btn--danger');
   await press(page, '.cm-dialog__actions .btn--danger');
@@ -300,10 +341,10 @@ async function rematch(page) {
   await page.eval('sideCoin = .2');
   await press(page, '.mo-over-dialog .btn--primary');
   await page.waitFor('document.querySelector(".mo-solo-intro[open]")');
-  check(await page.eval(before => CM.match.humanSeat === 'White' &&
+  check(await page.eval(before => CM.match.humanSeat === 'White' && CM.match.soloDifficulty === before.difficulty &&
     JSON.stringify(CM.match.decks.White.slice().sort()) === JSON.stringify(before.human) &&
     JSON.stringify(CM.match.decks.Black.slice().sort()) !== JSON.stringify(before.computer) &&
-    CM.decks.valid(CM.match.decks.Black) && !CM.session.readySolo(before.token), first), 'Random rerolls on rematch with the original human draft and a fresh legal opponent deck');
+    CM.decks.valid(CM.match.decks.Black) && !CM.session.readySolo(before.token), first), 'Random rerolls on rematch with the chosen difficulty and original human draft');
 }
 
 async function clockExpiry(page) {
@@ -414,6 +455,7 @@ async function fullMatch(preset, side, seed) {
     }, seed);
     await press(page, '[data-go="setup"]');
     await press(page, '[data-mode="solo"]');
+    await press(page, '[data-difficulty="normal"]');
     await press(page, `[data-side="${side}"]`);
     await press(page, '[data-cards="6"]');
     await press(page, `[data-preset="${preset}"]`);
@@ -447,14 +489,21 @@ async function fullMatch(preset, side, seed) {
     return;
   }
   for (const touch of [false, true]) {
-    const options = touch ? {width: 390, height: 844, mobile: true, touch, reducedMotion: true, lang: 'zh-TW'} : {width: 1440, height: 900};
-    await cdp.run(url, {...options, fileAccess: false}, async page => {
+    const options = touch ? {width: 390, height: 844, mobile: true, touch, reducedMotion: true} : {width: 1440, height: 900};
+    for (const lang of ['en', 'zh-TW']) {
+      await cdp.run(url, {...options, lang}, page => difficultySetup(page, touch, lang));
+    }
+    if (process.argv.includes('--setup')) continue;
+    await cdp.run(url, {...options, fileAccess: false, lang: touch ? 'zh-TW' : 'en'}, async page => {
       await setup(page, touch);
       if (touch) await snap(page, 'table-390-zh');
       else await privacyAndControllers(page);
       await fight(page, touch);
       await worlds(page, touch);
-      if (!touch) { await clockExpiry(page); await rematch(page); }
+      if (!touch) {
+        await clockExpiry(page);
+        for (const difficulty of ['easy', 'normal']) await rematch(page, difficulty);
+      }
       await cardFollowup(page, touch);
       await randomDeck(page, touch);
       check(page.exceptions.length === 0 && page.console.length === 0, JSON.stringify(page.errors()));

@@ -3,6 +3,7 @@
 globalThis.CM = globalThis.CM || {};
 (function () {
   const WIN = 10000;
+  const EASY_CARD_COST = .9;
   const SHORTLIST = 8;
   const WORK_LIMIT = 24000;
   const EMPTY = [];
@@ -94,10 +95,10 @@ globalThis.CM = globalThis.CM || {};
     return {s, ...info};
   }
 
-  function cardValue(action, node, after, seat) {
+  function cardValue(action, node, after, seat, extraCost = 0) {
     const card = actionCard(action);
     if (!card) return 0;
-    let value = -.32;
+    let value = -.32 - extraCost;
     if (card === 'watch') value += .39;
     if (card === 'post' && node.deckCount[seat]) value += .35;
     if (card === 'pickpocket' && node.handCount[enemy(seat)]) value += .45;
@@ -157,6 +158,18 @@ globalThis.CM = globalThis.CM || {};
     return t === 'move' && duelOpens(s, from, to, card, place ?? undefined);
   }
 
+  function* immediateValue(root, action, after, seat) {
+    const score = positionValue(after.s, seat);
+    const card = cardValue(action, root, after, seat, EASY_CARD_COST);
+    // Check whether the game can continue without evaluating the next player's moves.
+    for (const next of options(after, seat)) {
+      if (next) return score + card;
+      yield;
+    }
+    const terminal = terminalValue(after, seat, score);
+    return Math.abs(terminal) === WIN ? terminal : terminal + card;
+  }
+
   function* lookAhead(root, action, seat, seed) {
     const values = [], duel = isDuel(root.s, action);
     for (const {after: node, weight} of outcomes(root, action, seat, seed, duel)) {
@@ -193,6 +206,7 @@ globalThis.CM = globalThis.CM || {};
 
   function* search(snapshot, seed, progress) {
     const {seat, hand, used, handCount, deckCount} = snapshot, roll = rng(seed);
+    const easy = snapshot.difficulty === 'easy';
     const s = engineState(snapshot);
     const root = {s, hand, used, handCount, deckCount}, shortlist = [];
     let checking = null;
@@ -205,20 +219,24 @@ globalThis.CM = globalThis.CM || {};
       const tie = roll(), sampleSeed = Math.floor(roll() * 2 ** 32);
       const values = [], duel = isDuel(s, action);
       let check = false;
-      for (const {after, weight} of outcomes(root, action, seat, sampleSeed, duel, false)) {
-        check ||= threat(after.s, kingSquare(after.s, after.s.turn), after.s.turn);
+      for (const {after, weight} of outcomes(root, action, seat, sampleSeed, duel, easy)) {
+        if (!easy) check ||= threat(after.s, kingSquare(after.s, after.s.turn), after.s.turn);
         const objective = objectiveValue(s, after.s, seat);
-        values.push([objective ?? positionValue(after.s, seat) + cardValue(action, root, after, seat), weight]);
+        const value = objective ?? (easy ? yield* immediateValue(root, action, after, seat)
+          : positionValue(after.s, seat) + cardValue(action, root, after, seat));
+        values.push([value, weight]);
         yield;
       }
       const value = combined(values, seat, seat, duel);
       // A single sampled cast outcome cannot establish a guaranteed win.
-      if (value === WIN && action.t !== 'cast') { progress.action = action; return; }
+      const wins = easy ? values.every(([score]) => score === WIN) : value === WIN && action.t !== 'cast';
+      if (wins) { progress.action = action; return; }
       const item = {action, score: value, tie, seed: sampleSeed, route: `${action.t}/${action.from}/${action.to}`};
       keepRoot(shortlist, item);
       if (check && (!checking || value > checking.score)) checking = item;
       progress.action = shortlist[0].action;
     }
+    if (easy) return;
     if (checking && !shortlist.includes(checking)) shortlist[shortlist.length - 1] = checking;
 
     let best = -Infinity, bestTie = -Infinity;

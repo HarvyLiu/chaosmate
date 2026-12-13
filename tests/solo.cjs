@@ -22,8 +22,8 @@ function app() {
   const {session: S, match: M, settings, decks, solo, soloPlanner, bus} = ctx.CM;
   const engine = vm.runInContext('({start, legalActions, actionLegal, ending, resolveAction, randomAction, controller, cards})', ctx);
   let clock = 0;
-  function begin(side = 'Black', random = rng(49372)) {
-    assert.ok(S.startSolo({side, random, now: () => clock}));
+  function begin(side = 'Black', random = rng(49372), difficulty = 'normal') {
+    assert.ok(S.startSolo({side, difficulty, random, now: () => clock}));
     assert.ok(S.readySolo(S.soloToken()));
   }
   function board(pieces, flags = {}) {
@@ -48,7 +48,7 @@ function app() {
 }
 
 for (const [preset, side, seed] of [['Standard', 'White', 2], ['Chaos', 'Black', 65], ['Unhinged', 'Black', 9]]) {
-  test(`complete Solo match from the initial position under ${preset}`, t => {
+  test(`complete Normal Solo match from the initial position under ${preset}`, t => {
     const {S, M, settings, engine, fighter, begin, settle, computer, decision} = app();
     settings.set({preset, world: 'race', deckSize: 6});
     begin(side, rng(seed));
@@ -82,6 +82,11 @@ test('Solo assigns White, Black and Random, waits for presentation, and preserve
   const stored = JSON.stringify({[decks.key('White')]: human, [decks.key('Black')]: savedBlack});
   storage.set('cmDecks', stored);
   decks.reload();
+  assert.ok(S.startSolo());
+  assert.equal(M.soloDifficulty, 'easy');
+  S.quit();
+  assert.equal(M.soloDifficulty, null);
+  assert.equal(S.rematchSolo(), false);
   for (const seat of ['White', 'Black']) {
     begin(seat);
     assert.equal(S.playerSeat(), seat);
@@ -92,20 +97,24 @@ test('Solo assigns White, Black and Random, waits for presentation, and preserve
     assert.deepEqual(plain(M.decks[seat]).sort(), human.slice().sort());
     assert.equal(storage.get('cmDecks'), stored);
     S.quit();
+    assert.equal(M.soloDifficulty, null);
   }
   const samples = [0, .499999, .5, .999999];
   for (const [i, value] of samples.entries()) {
+    const difficulty = i % 2 ? 'normal' : 'easy';
     const stream = rng(48092);
     let next = value;
     const random = () => { const v = next ?? stream(); next = null; return v; };
-    assert.ok(S.startSolo({side: 'Random', random, now: () => 2000}));
+    assert.ok(S.startSolo({side: 'Random', difficulty, random, now: () => 2000}));
     const opening = S.soloToken(), seat = i < 2 ? 'White' : 'Black';
     assert.equal(M.phase, 'opening');
     assert.equal(S.playerSeat(), seat);
+    assert.equal(M.soloDifficulty, difficulty);
     assert.equal(S.computerPosition(), null);
     assert.equal(S.tick(), false);
     assert.ok(S.readySolo(opening));
     assert.equal(S.activeSeat(), 'White');
+    if (seat === 'Black') assert.equal(S.computerPosition().snapshot.difficulty, difficulty);
     assert.equal(M.clocks.White, 30000);
     const first = plain(M.decks[seat === 'White' ? 'Black' : 'White']).sort();
     assert.ok(S.resign());
@@ -115,8 +124,10 @@ test('Solo assigns White, Black and Random, waits for presentation, and preserve
     assert.ok(S.rematchSolo());
     const other = seat === 'White' ? 'Black' : 'White';
     assert.equal(S.playerSeat(), other);
+    assert.equal(M.soloDifficulty, difficulty);
     assert.equal(S.readySolo(opening), false);
     assert.ok(S.readySolo(S.soloToken()));
+    if (other === 'Black') assert.equal(S.computerPosition().snapshot.difficulty, difficulty);
     assert.deepEqual(plain(M.decks[other]).sort(), human.slice().sort());
     assert.notDeepEqual(plain(M.decks[seat]).sort(), first);
     assert.equal(M.deckSize, 20);
@@ -158,9 +169,9 @@ test('1,536 random full decks across all 24 configurations obey pool, rank and c
   assert.equal(storage.has('cmDecks'), false);
 });
 
-test('the planner and session resolve a complete card-only Drummer Boy defense', () => {
+test('Easy and the session resolve a complete card-only Drummer Boy defense', () => {
   const {S, M, engine, begin, board, bus, computer, decision} = app();
-  begin();
+  begin('Black', undefined, 'easy');
   board({a8: 'k', h2: 'K', a1: 'r', a2: 'r', a3: 'r', d5: 'N'});
   M.hands.White = ['drummer'];
   assert.match(engine.ending(M.s), /checkmate/);
@@ -188,7 +199,7 @@ test('the planner and session resolve a complete card-only Drummer Boy defense',
 test('cast-only and ordered merge-only defenses round-trip with one authority cast roll', () => {
   const {S, M, engine, begin, board, computer, decision, settle} = app();
   let calls = 0;
-  begin('Black', () => { calls++; return .99; });
+  begin('Black', () => { calls++; return .99; }, 'easy');
   board({b7: 'k', d7: 'p', e7: 'p', d8: 'Q', a1: 'r', a2: 'r', a3: 'r', h2: 'K'});
   M.hands.White = ['split']; M.decks.White = [];
   assert.match(engine.ending(M.s), /checkmate/);
@@ -342,6 +353,42 @@ test('the planner takes public wins, avoids a visible mating reply, and weighs a
   assert.notDeepEqual(decision().action, move('d4', 'd5'));
 });
 
+test('Easy scores the immediate position and saves Pocket Watch where Normal spends it', () => {
+  const {M, engine, begin, board, decision} = app();
+  for (const difficulty of ['easy', 'normal']) {
+    begin('Black', undefined, difficulty);
+    board({a1: 'K', c2: 'q', c3: 'k', b8: 'R', a8: 'b'});
+    const action = decision(84).action;
+    assert.deepEqual(action, difficulty === 'easy' ? move('b8', 'a8') : move('b8', 'c8'));
+    const next = engine.resolveAction(M.s, action);
+    const matingReply = [...engine.legalActions(next)].find(reply => engine.ending(engine.resolveAction(next, reply)) === 'Black wins · checkmate');
+    assert.deepEqual(matingReply && plain(matingReply), difficulty === 'easy' ? move('c2', 'b2') : undefined);
+
+    board({e1: 'K', e8: 'k', d2: 'P', e2: 'P'});
+    M.hands.White = ['watch'];
+    assert.deepEqual(decision(84).action, move('e2', 'e4', difficulty === 'easy' ? null : 'watch'));
+  }
+});
+
+test('Easy takes immediate checkmate and recognizes both public objectives', () => {
+  const {M, begin, board, decision, computer, settle} = app();
+  for (const [pieces, mode, result] of [
+    [{b6: 'K', a8: 'k', h2: 'R'}, null, /checkmate/],
+    [{b7: 'K', h8: 'k'}, 'race', /Crown Run/]
+  ]) {
+    begin('Black', undefined, 'easy');
+    board(pieces, {mode});
+    assert.ok(computer(decision().action));
+    assert.ok(settle());
+    assert.match(M.result, result);
+  }
+  begin('White', undefined, 'easy');
+  board({d4: 'K', h8: 'k', h7: 'r'}, {mode: 'hill', turn: 'Black'});
+  assert.ok(computer(decision().action));
+  assert.ok(settle());
+  assert.equal(M.result, '', 'the computer checks the king before it can win on the throne');
+});
+
 test('the Solo session holds the clock through a defended duel and evaluates the actual next position', () => {
   const {S, M, begin, board, advance, computer, settle} = app();
   begin();
@@ -398,6 +445,7 @@ test('phase, Classic flags, Standard deadlines, reentrant clock, quit and stale 
   assert.equal(M.phase, 'idle');
   assert.equal(M.history.length, 0);
   assert.ok(S.start());
+  assert.equal(M.soloDifficulty, null);
   assert.ok(S.submit(move('e2', 'e4')));
   assert.equal(S.settle(oldSettle), false);
   assert.equal(M.phase, 'resolving');
@@ -435,13 +483,14 @@ test('opening and move presentation release each Solo ply once, after the associ
 
 test('silent worker returns a complete fallback; failures, deadline and route exit report their actual paths', async () => {
   const {S, M, solo, begin, advance, bus, board, engine} = app();
-  begin();
+  begin('Black', undefined, 'easy');
   let sent = null, terminated = 0;
   const silent = () => ({postMessage(data) { sent = data; }, terminate() { terminated++; }});
   const request = solo.playTurn({createWorker: silent, minThink: 0, maxThink: 25});
   assert.equal(solo.playTurn(), request);
   const fallback = await request;
   assert.equal(sent.snapshot.seat, 'White');
+  assert.equal(sent.snapshot.difficulty, 'easy');
   assert.equal(Object.hasOwn(sent, 'token'), false);
   assert.equal(fallback.source, 'fallback'); assert.equal(fallback.reason, 'deadline');
   assert.equal(terminated, 1); assert.equal(fallback.committed, true);

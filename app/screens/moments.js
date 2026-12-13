@@ -522,7 +522,7 @@
     const D = duel = {handle, stage: '', seat: d.seat, d, live, flip, A, B, badgeN, round, prompt, gestureButtons, passTitle, passGo, passKicker, passHint,
       line, sub, next, views: {choose, pass, result, fight}, stage$: stage, F: [FA, FB], call, callText, pauseBtn, body,
       lockUntil: 0, pending: null, max: (d.max || d.h).slice(), sim: null, held: [0, 0], pad: [0, 0], raf: 0, paused: false, acting: false, queue: [],
-      humanIndex, cpu: humanIndex === null ? null : CM.fighter.computerInput(1 - humanIndex)};
+      humanIndex, cpu: humanIndex === null ? null : CM.fighter.computerInput(1 - humanIndex, Math.random, CM.match.soloDifficulty)};
     if (live) {
       if (humanSide !== 'b') foot.prepend(touchPad('a', D));
       if (humanSide !== 'a') foot.append(touchPad('b', D));

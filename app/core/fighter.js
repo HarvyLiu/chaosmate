@@ -97,11 +97,12 @@
     if (s.over) for (const f of s.f) if (f.hp <= 0 || (s.end === 'time' && f === (s.over === 'defended' ? a : b))) f.act = 'ko';
     return s;
   }
-  // Solo's input uses an opponent pose from 14 simulation ticks ago (233 ms at 60 Hz).
+  // Solo reads an older visible pose: 14 ticks on Normal and 26 ticks on Easy.
   // Attacks are single presses. Walking, guarding and their gaps are short commitments.
-  function computerInput(index, random = Math.random) {
-    const delay = 14, poses = new Array(delay);
-    let sensedTick = -1, until = delay, input = 0;
+  function computerInput(index, random = Math.random, difficulty = 'normal') {
+    const easy = difficulty === 'easy';
+    const delay = easy ? 26 : 14, poses = new Array(delay);
+    let sensedTick = -1, until = delay, recoverUntil = 0, input = 0;
     return ({t, f}) => {
       if (t === sensedTick) return input; // hit stop repeats the scene without a new observation
       sensedTick = t;
@@ -109,6 +110,7 @@
       const seen = poses[slot];
       poses[slot] = {x: other.x, y: other.y, dir: other.dir, act: other.act, at: other.at, hp: other.hp, max: other.max};
       if (!seen || t < until) return input;
+      if (t < recoverUntil) { input = 0; return input; }
 
       const dx = seen.x - me.x, gap = Math.abs(dx), walk = dx < 0 ? KEY.L : KEY.R;
       const reach = FIGHT.strike.reach + FIGHT.BODY;
@@ -124,6 +126,10 @@
       else if (roll < .48) input = KEY.B;
       else if (gap > reach) input = walk;
       else if (roll < .85) input = KEY.A;
+      if (easy && (input === KEY.A || input === KEY.B)) {
+        const {start, active, rec} = input === KEY.A ? FIGHT.strike : FIGHT.special;
+        recoverUntil = t + start + active + rec + 18;
+      }
       return input;
     };
   }

@@ -29,9 +29,15 @@ async function prepare(page) {
       const {session: S, match: M, settings, decks, bus} = CM;
       settings.set({clock: 'move', preset: 'Standard', deckSize: 25, moveSec: 15});
       const launched = new Promise(resolve => { record = {options, resolve}; });
-      S.startSolo({side: 'Black', random: () => .517});
+      S.startSolo({side: 'Black', difficulty: options.difficulty || 'normal', random: () => .517});
       const at = name => (8 - Number(name[1])) * 8 + 'abcdefgh'.indexOf(name[0]);
-      if (fixture !== 'opening') {
+      if (fixture === 'tactic') {
+        const pieces = {a1: 'K', c2: 'q', c3: 'k', b8: 'R', a8: 'b'};
+        M.s.b.fill('');
+        M.s.rights = '';
+        for (const [name, piece] of Object.entries(pieces)) M.s.b[at(name)] = piece;
+      }
+      if (fixture === 'full-hand' || fixture === 'dense-laws') {
         const pool = ['drummer', 'snare', 'split', 'changeling', 'duckling', 'dragon', 'post', 'watch', 'pickpocket', ...decks.pool()];
         for (let i = 0; i < 2; i++) for (const id of pool) {
           if (!decks.reason(M.hands.White, id)) M.hands.White.push(id);
@@ -72,7 +78,7 @@ async function prepare(page) {
       const {hand, used, state} = snapshot;
       const result = await record.job;
       const shown = await painted;
-      return {...result, fixture, responseMs: shown - record.start, count: options.count ? [...legalActions(state, hand, used.White)].length : null,
+      return {...result, fixture, difficulty: snapshot.difficulty, responseMs: shown - record.start, count: options.count ? [...legalActions(state, hand, used.White)].length : null,
         legal: !!result.action && actionLegal(state, result.action, hand, used.White), history: M.history.length};
     };
   });
@@ -112,6 +118,21 @@ async function bench(page, method, fixture) {
   assert.ok(page.clean(), JSON.stringify(page.errors()));
 }
 
+async function difficultyDecisions(page, source, yielding = false) {
+  await prepare(page);
+  const actions = [];
+  for (const [difficulty, destination] of [['easy', 0], ['normal', 2]]) {
+    const result = await page.eval((difficulty, yielding) => runSoloFixture('tactic', {difficulty, yielding}), difficulty, yielding);
+    verify(result);
+    assert.equal(result.difficulty, difficulty);
+    assert.equal(result.source, source, JSON.stringify(result));
+    assert.deepEqual(result.action, {t: 'move', from: 1, to: destination, card: null, promo: null, place: null});
+    actions.push(result.action);
+    console.log(`${source} ${difficulty} tactical decision in ${ms(result.responseMs)} ms`);
+  }
+  return actions;
+}
+
 (async () => {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -130,7 +151,14 @@ async function bench(page, method, fixture) {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}/index.html`;
+  const fileURL = pathToFileURL(path.join(root, 'index.html')).href;
   try {
+    const worker = await cdp.run(url, {}, page => difficultyDecisions(page, 'worker'));
+    const yielding = await cdp.run(url, {width: 390, height: 844, mobile: true, touch: true},
+      page => difficultyDecisions(page, 'local', true));
+    const file = await cdp.run(fileURL, {fileAccess: false}, page => difficultyDecisions(page, 'local'));
+    assert.deepEqual(yielding, worker);
+    assert.deepEqual(file, worker);
     for (const fixture of fixtures) await cdp.run(url, {}, page => bench(page, 'worker', fixture));
     for (const fixture of fixtures) {
       await cdp.run(url, {width: 390, height: 844, mobile: true, touch: true}, page => bench(page, 'yielding', fixture));
@@ -143,15 +171,14 @@ async function bench(page, method, fixture) {
       assert.equal(error.reason, 'worker-error');
       console.log(`HTTP worker startup error: ${error.source} in ${ms(error.responseMs)} ms`);
     });
-    await cdp.run(pathToFileURL(path.join(root, 'index.html')).href, {fileAccess: false}, async page => {
+    await cdp.run(fileURL, {fileAccess: false}, async page => {
       await prepare(page);
-      const warm = await page.eval(() => runSoloFixture('opening'));
-      const dense = await page.eval(() => runSoloFixture('dense-laws'));
-      for (const result of [warm, dense]) {
+      for (const difficulty of ['easy', 'normal']) for (const fixture of ['opening', 'dense-laws']) {
+        const result = await page.eval((fixture, difficulty) => runSoloFixture(fixture, {difficulty}), fixture, difficulty);
         verify(result);
         assert.ok(['local', 'fallback'].includes(result.source), JSON.stringify(result));
         assert.equal(result.reason, 'worker-unavailable');
-        console.log(`file launch ${result.fixture}: ${result.source} in ${ms(result.responseMs)} ms, max slice ${ms(result.worstSlice)} ms`);
+        console.log(`file launch ${difficulty} ${fixture}: ${result.source} in ${ms(result.responseMs)} ms, max slice ${ms(result.worstSlice)} ms`);
       }
     });
   } finally { await new Promise(resolve => server.close(resolve)); }

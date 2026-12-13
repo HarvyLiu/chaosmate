@@ -28,7 +28,7 @@
     clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, used: {White: [], Black: []}, phase: 'idle',
     selected: -1, held: -1, result: '', lastMove: null, history: [], names: {}, fresh: {White: false, Black: false},
     fight: null, promotion: null, placing: null, format: null, preset: null, clock: null, moveSec: null, deckSize: null,
-    mode: 'local', humanSeat: null
+    mode: 'local', humanSeat: null, soloDifficulty: null
   });
   const M = CM.match = blank();
   let random = Math.random, now = () => performance.now(), last = null, duelLive = true;
@@ -141,11 +141,11 @@
     return startLocal(CM.settings, decks);
   }
 
-  function startSolo({side = 'White', random: rng = Math.random, now: time = () => performance.now()} = {}) {
-    if (link || !['White', 'Black', 'Random'].includes(side)) return false;
+  function startSolo({side = 'White', difficulty = 'easy', random: rng = Math.random, now: time = () => performance.now()} = {}) {
+    if (link || !['White', 'Black', 'Random'].includes(side) || !['easy', 'normal'].includes(difficulty)) return false;
     const settings = CM.settings.values(), human = CM.decks.get('White');
     if (human.length !== CM.decks.size(settings) || !CM.decks.valid(human, settings)) return false;
-    return beginSolo({side, settings, human, rng, time});
+    return beginSolo({side, difficulty, settings, human, rng, time});
   }
 
   function rematchSolo() {
@@ -168,6 +168,7 @@
     Object.assign(M, blank());
     M.humanSeat = humanSeat;
     M.mode = humanSeat ? 'solo' : 'local';
+    M.soloDifficulty = setup?.difficulty ?? null;
     M.format = settings.format; M.preset = settings.preset;
     M.clock = settings.clock === 'move' ? 'move' : 'game';
     M.moveSec = M.clock === 'move' ? settings.moveSec : null;
@@ -326,7 +327,7 @@
     return {
       token,
       snapshot: {
-        seat,
+        seat, difficulty: M.soloDifficulty,
         state: {b: s.b.slice(), turn: s.turn, rights: s.rights, ep: s.ep, mode: s.mode,
           woken: s.woken.slice(), table: s.table, laws: s.laws?.slice(), loanMask: s.loanMask,
           swapped: s.swapped, splitId: s.splitId, ...(status.length && {status})},
