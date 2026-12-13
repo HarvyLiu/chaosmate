@@ -1,6 +1,13 @@
 # Chaosmate status
 
-## Current milestone — Match rules follow-up (2026-12-13)
+## Current milestone — Production match rules follow-up (2026-12-13)
+
+- With the user's approval, pushed `a12eb50` to GitHub `main`. Vercel reported Ready after a two-second build and assigned the production alias. All 12 checked public files matched the commit. The deployment's 30-minute query returned zero error or fatal records. [Production site](https://chaosmate.vercel.app) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/BQ59AXRaNeNSfqpS8urVh4g7xVcj)
+- After verifying the site, deployed the matching engine `27019df0` to Cloudflare Worker version `483ab99e-52e1-497c-a757-c3a02876173a`. Cloudflare confirmed the new version receives 100% of production traffic. [Production Worker](https://chaosmate.chaosmate-play.workers.dev)
+- Two production Chrome clients verified that both Classic clocks stayed full before White opened, then synced e2–e4. Black reloaded, recovered the pending draw offer, and accepted it. Both clients displayed the agreed draw in their selected language and the test room closed. In Traditional Chinese at 390 px with emulated touch, the shipped Solo browser worker opened as White while the Classic clocks were stopped.
+- Next action is a physical-phone playtest of the Classic opening, Solo as Black, and an Online draw offer across reconnect. The tutorial design follows the playtest.
+
+## Match rules follow-up build (2026-12-13)
 
 - Built the approved follow-up in a fresh Balanced main session with zero subagents. All modes automatically draw on the third settled occurrence. The authority includes legal en passant, castling, controls, Worlds, Laws, live marks, linked squares, hands, used cards, and ordered decks. An existing Online room seeds the tally from its first available authoritative position. Mate, stalemate, and World objectives take precedence, including when room alarms finish the end check. [Build brief and acceptance checks](design/match-rule-follow-up.md)
 - Pass & Play and Online show Request draw below Resign. Pass & Play names the responding seat on the shared screen. Online retains the offer on reconnect and ties the response to its offer ID. The responding seat's committed move expires the offer. Responses respect clocks and wait for pending ending checks. The table keeps any move or fight presentation in progress.
@@ -9,7 +16,6 @@
 - Traditional Chinese copy was imported with the review sheet. Consulted the computer-use skill and used the project's Chrome audit to inspect DOM text and the existing felt menu at 390 px, including the draw confirmation and result. The compact landscape menu keeps Request draw under Resign with tighter spacing and the same 44 px button targets. Physical devices, Safari, and Firefox remain untested.
 - Engine `27019df0` passed 208 engine, fighter, and Solo tests, 127 server unit tests, and 22 local Wrangler room cases. Two-browser Online passed 6,391 checks, including a final 957-check Classic rerun. Solo Chrome passed 127 checks and the Table audit passed 219. Both smoke runs passed 18 checks, with 362 local flow checks and 133 Online flow checks in each. Strict i18n passed 62 checks, the full i18n DOM audit passed 270, and the final layout rerun passed 94 screen checks. All 41 local entry paths resolved.
 - The Moments audit passed 385 checks after the landscape menu adjustment. Its legacy samples reached handoff before reading the transient duel result. Solo Chrome verified that Continue held the board and clock while the result settled.
-- Next action is review the local build. Release requires separate approval for a matching site and Worker deployment. The production Solo playtest below is the current deployed build.
 
 ## Production Solo playtest (2026-12-13)
 
