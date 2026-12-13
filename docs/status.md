@@ -1,6 +1,13 @@
 # Chaosmate status
 
-## Current milestone — Easy Solo review (2026-12-13)
+## Current milestone — Production Solo playtest (2026-12-13)
+
+- The user approved pushing and deploying the verified Easy Solo and playtest fixes before opening a fresh session. GitHub `main` is at `4241a98`. Vercel reported the production build Ready in three seconds with the production alias assigned. Eleven files served by the alias matched that commit, including the engine, Solo worker and planner, Setup, fighter, and both languages. [Production site](https://chaosmate.vercel.app) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/FyjJiU3mJFt6fE22QSBFdKEeBeAU)
+- After the site was live, deployed Cloudflare Worker version `ceb42b20-a6fc-43dc-95c7-b2112465fa62` with matching engine `d88f3a22`. The release includes the Love Potion and Blunderbuss rules fixes, opponent card reveals, and Random Deck, as well as the difficulty selector and Easy opponent.
+- Cloudflare reports 100% of traffic on the new version. Two production browsers started an Online room, synced e2–e4, and confirmed the room closed after resignation and leave. Production Chrome used the shipped Solo worker on Easy in English at desktop size and on Normal in Traditional Chinese with emulated touch at 390 px. The Vercel CLI found zero error or fatal records in the deployment's 30-minute query.
+- Next action in the fresh session is physical-phone playtesting on the production site. Check Easy and Normal with the same deck, a Random-side rematch, and Trial by Combat as both attacker and defender. Gather findings before starting another build stage.
+
+## Easy Solo review (2026-12-13)
 
 - Built the approved difficulty follow-up in a fresh Balanced main session with zero subagents. Solo Setup defaults to Easy and lets the player choose Normal. Setup remembers the selection during the page load, like the side choice. Rematches keep the match's difficulty, including when Random assigns a different side. Quitting clears the difficulty from the match. The Setup row reuses the existing two-option control and its three Traditional Chinese strings were imported through the review sheet tool. [Approved difficulty design](design/solo.md#approved-difficulty-follow-up)
 - Easy ranks the immediate results of legal actions, checks for immediate game endings, and adds a 0.9-point cost to spending a card. The shared legal action scan still finds card-only defenses. Easy sees Crown Run and Claim the Throne outcomes and evaluates every public Split Crown outcome for the chosen landing. Normal keeps the seeded reply search. Both pass the difficulty in the same detached snapshot to the worker and yielding planner and continue through session validation and the same watchdog and clock handling.
