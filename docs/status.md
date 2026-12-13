@@ -1,5 +1,11 @@
 # Chaosmate status
 
+## Production release — Split Crown and Dragon fixes (2026-12-13)
+
+- Pushed `ba5865e` to GitHub `main` with approval. Verified that [the production site](https://chaosmate.vercel.app) serves the committed engine, board controls, card help, and both languages. Deployed the matching engine `0c18f174` to Cloudflare Worker version `2568fc01-c37b-4626-846e-50725d3634a9`.
+- A production Online smoke room committed Split Crown from d1 to b3. Both seats received the same two distinct pieces. Reconnect restored the saved history and pair marks, then the smoke room was closed.
+- The [Solo design brief](design/solo.md) is the next approval gate. Refresh the draft to use the finished typed move, cast, and merge intents before approval. Physical-phone playtesting remains open.
+
 ## Current milestone — Split Crown second-click UI (2026-12-13)
 
 - Built the [approved chosen landing flow](design/pre-solo.md#split-crown) for Pass & Play and Online in the Balanced main session with zero subagents. Arm Split Crown, select an eligible queen in the army you command, then select an empty marked square in that army's home half. The authority rolls distinct rook, bishop, or knight types for the queen's square and the chosen square in that order.
