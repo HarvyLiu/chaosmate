@@ -17,13 +17,14 @@
     return `<strong>${CM.esc(CM.cardName(id))}:</strong> ${CM.esc(CM.cardText(id))}`;
   }
   const ARROW = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
-  const LOCK = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0z"/></svg>';
   const CHECK = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   const GLOBE = '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="24" cy="24" r="16"/><path d="M8 24h32M24 8c-6 5-6 27 0 32M24 8c6 5 6 27 0 32"/></svg>';
   const piece = p => typeof chessman === 'function' ? chessman(p) : '';
   const clockLabel = f => `${formats[f][0] / 60}+${formats[f][1]}`;
   let offs = [], starting = false; // starting: Start was pressed; ignore further presses
   let mode = 'pass'; // last chosen mode, kept for this page load only
+  const SIDES = [...SEATS, 'Random']; // i18n-ok: side IDs
+  let soloSide = 'White';
   const online = () => !!(CM.config && CM.config.server()); // no room server configured (production today): Online stays locked
 
   function build() {
@@ -48,10 +49,16 @@
                 `<span class="mode-tile__icon">${GLOBE}</span>` +
                 `<span class="mode-tile__text"><span class="mode-tile__name">${T('setup.mode.online')}</span><span class="mode-tile__sub" data-online-sub>${T('setup.mode.codes')}</span></span>` +
                 `<span class="mode-tile__badge mode-tile__badge--on" hidden>${CHECK}</span></button>` +
-              `<button type="button" class="mode-tile is-locked" disabled data-mode="solo" aria-label="${T('setup.mode.solo.aria')}">` +
+              '<button type="button" class="mode-tile" aria-pressed="false" data-mode="solo">' +
                 `<span class="mode-tile__icon">${piece('N')}</span>` +
                 `<span class="mode-tile__text"><span class="mode-tile__name">${T('setup.mode.solo')}</span><span class="mode-tile__sub">${T('setup.mode.solo.sub')}</span></span>` +
-                `<span class="mode-tile__badge mode-tile__badge--soon">${LOCK}${T('setup.mode.soon')}</span></button>` +
+                `<span class="mode-tile__badge mode-tile__badge--on" hidden>${CHECK}</span></button>` +
+            '</div>' +
+          '</section>' +
+          '<section class="setup__section" aria-labelledby="setup-side-label" data-solo-sides hidden>' +
+            `<h2 class="setup__label" id="setup-side-label">${T('setup.solo.side')}</h2>` +
+            '<div class="segmented setup__seg" role="group" aria-labelledby="setup-side-label">' +
+              SIDES.map(side => `<button type="button" data-side="${side}" aria-pressed="false"><span class="setup__seg-main">${side === 'Random' ? T('setup.world.random') : CM.esc(CM.seatName(side))}</span></button>`).join('') + // i18n-ok: side ID
             '</div>' +
           '</section>' +
           '<section class="setup__section" aria-labelledby="setup-time-label">' +
@@ -153,8 +160,8 @@
 
     const live = online();
     if (!live && mode === 'online') mode = 'pass';
-    const isOnline = mode === 'online';
-    for (const b of el.querySelectorAll('[data-mode="pass"], [data-mode="online"]')) {
+    const isOnline = mode === 'online', isSolo = mode === 'solo', ownDeck = isOnline || isSolo;
+    for (const b of el.querySelectorAll('[data-mode]')) {
       const on = b.dataset.mode === mode;
       b.setAttribute('aria-pressed', String(on));
       b.classList.toggle('is-selected', on);
@@ -166,14 +173,18 @@
     tile.setAttribute('aria-label', CM.t(live ? 'setup.mode.online.aria' : 'setup.mode.online.off'));
     el.querySelector('[data-online-sub]').textContent = CM.t(live ? 'setup.mode.codes' : 'setup.mode.unavailable');
     el.classList.toggle('is-online', isOnline);
+    el.querySelector('[data-solo-sides]').hidden = !isSolo;
+    for (const b of el.querySelectorAll('[data-side]')) b.setAttribute('aria-pressed', String(soloSide === b.dataset.side));
     const blackSlot = el.querySelector('.deck-slot[data-seat="Black"]');
-    blackSlot.hidden = isOnline;
-    el.querySelector('.deck-slot[data-seat="White"] [data-seat-name]').textContent = isOnline ? CM.t('setup.deck.yours') : CM.seatName('White');
+    blackSlot.hidden = ownDeck;
+    el.querySelector('.deck-slot[data-seat="White"] [data-seat-name]').textContent = ownDeck ? CM.t('setup.deck.yours') : CM.seatName('White');
+    el.querySelector('.deck-slot[data-seat="White"] .deck-slot__piece').hidden = isSolo;
+    el.querySelector('[data-edit="White"]').setAttribute('aria-label', isSolo ? CM.t('setup.solo.edit') : CM.t('setup.edit.aria', {editSeat: 'White'}));
     el.querySelector('[data-start]').textContent = CM.t(isOnline ? 'setup.create' : 'setup.start');
     el.querySelector('[data-join]').hidden = !isOnline;
 
     const size = CM.decks.size(), short = [];
-    for (const seat of isOnline ? ['White'] : SEATS) {
+    for (const seat of ownDeck ? ['White'] : SEATS) {
       const slot = el.querySelector(`.deck-slot[data-seat="${seat}"]`);
       const n = CM.decks.get(seat).length, missing = size - n;
       slot.classList.toggle('is-ready', missing <= 0);
@@ -187,7 +198,7 @@
     start.disabled = starting || short.length > 0;
     el.querySelector('[data-reason]').textContent = !short.length ? ''
       : short.length === 2 ? CM.t('setup.reason.both')
-      : isOnline ? CM.t('setup.reason.you', {n: shortBy('White')})
+      : ownDeck ? CM.t('setup.reason.you', {n: shortBy('White')})
       : CM.t('setup.reason.seat', {shortSeat: short[0], n: shortBy(short[0])});
   }
 
@@ -204,12 +215,13 @@
       el.querySelectorAll('[data-format]').forEach(b => b.addEventListener('click', () => S.set({format: b.dataset.format})));
       el.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => S.set({preset: b.dataset.preset})));
       el.querySelectorAll('[data-world]').forEach(b => b.addEventListener('click', () => S.set({world: b.dataset.world})));
-      el.querySelectorAll('[data-mode="pass"], [data-mode="online"]').forEach(b => b.addEventListener('click', () => {
+      el.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
         if (b.disabled || mode === b.dataset.mode) return;
         mode = b.dataset.mode; update(el);
       }));
+      el.querySelectorAll('[data-side]').forEach(b => b.addEventListener('click', () => { soloSide = b.dataset.side; update(el); }));
       el.querySelector('[data-join]').addEventListener('click', () => { if (mode === 'online' && online()) CM.shell.go('online', {mode: 'join'}); });
-      el.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => CM.shell.go('collection', {seat: b.dataset.edit, back: 'setup'})));
+      el.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => CM.shell.go('collection', {seat: b.dataset.edit, back: 'setup', solo: mode === 'solo'})));
       const start = el.querySelector('[data-start]');
       start.addEventListener('click', () => {
         if (starting) return;
@@ -219,7 +231,8 @@
           return;
         }
         starting = true; start.disabled = true; // a double-click must not start two matches
-        if (CM.session.start()) { CM.shell.go('table'); return; }
+        const started = mode === 'solo' ? CM.session.startSolo({side: soloSide}) : CM.session.start();
+        if (started) { CM.shell.go('table'); return; }
         starting = false; update(el);
         CM.shell.toast(CM.t('setup.toast.start'));
       });

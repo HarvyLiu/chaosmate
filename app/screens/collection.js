@@ -152,7 +152,7 @@
     for (const b of E.seats) b.setAttribute('aria-pressed', String(b.dataset.seat === seat));
     const rules = S.presetName(S.preset);
     E.summary.textContent = CM.t('collection.summary', {kind: S.kindName(), rules, size});
-    E.name.textContent = CM.t('collection.deck.name', {ownerSeat: seat});
+    E.name.textContent = st.solo ? CM.t('setup.deck.yours') : CM.t('collection.deck.name', {ownerSeat: seat});
     E.fmt.textContent = S.clock === 'move' ? CM.t('collection.fmt.standard', {size, rules}) : CM.t('collection.fmt.classic', {format: S.kindName(), rules});
     E.n.textContent = String(list.length);
     E.size.textContent = `/ ${size}`;
@@ -168,7 +168,7 @@
     E.status.textContent = status;
     E.status.classList.toggle('is-ready', missing === 0);
     E.handleStatus.textContent = missing === 0 ? CM.t('collection.ready') : CM.t('collection.togo', {n: missing});
-    E.handle.setAttribute('aria-label', CM.t('collection.handle.aria', {ownerSeat: seat, have: list.length, size, status}));
+    E.handle.setAttribute('aria-label', CM.t(st.solo ? 'collection.solo.handle' : 'collection.handle.aria', {ownerSeat: seat, have: list.length, size, status}));
     quotas.forEach((max, r) => {
       const used = list.filter(id => cards[id][0] === r).length, row = E.quotas[r];
       row.num.textContent = max ? `${used}/${max}` : '\u2014';
@@ -379,9 +379,9 @@
   function inspect(id, opener) {
     const actions = [];
     const why = CM.decks.reason(CM.decks.get(st.seat), id);
-    if (!why) actions.push({label: CM.t('collection.add.to', {ownerSeat: st.seat}), kind: 'primary', onClick: () => { if (st) add(id); }});
+    if (!why) actions.push({label: CM.t(st.solo ? 'collection.solo.add' : 'collection.add.to', {ownerSeat: st.seat}), kind: 'primary', onClick: () => { if (st) add(id); }});
     if (opener && typeof opener.focus === 'function' && document.activeElement !== opener) opener.focus({preventScroll: true});
-    const note = why ? whyText(why, id) : CM.t('collection.copies', {have: count(CM.decks.get(st.seat), id), cap: CM.decks.cap(id), ownerSeat: st.seat});
+    const note = why ? whyText(why, id) : CM.t(st.solo ? 'collection.solo.copies' : 'collection.copies', {have: count(CM.decks.get(st.seat), id), cap: CM.decks.cap(id), ownerSeat: st.seat});
     if (typeof CM.inspect === 'function') return CM.inspect(id, {actions, extra: CM.cardHelp ? note : ''});
     const body = document.createElement('div');
     body.className = 'cl-inspect';
@@ -392,7 +392,7 @@
 
   function confirmReset() {
     const seat = st.seat, S = CM.settings, rules = S.presetName(S.preset);
-    const text = S.clock === 'move' ? tx('collection.reset.standard', {ownerSeat: seat, size: CM.decks.size(), rules}) : tx('collection.reset.classic', {ownerSeat: seat, format: S.kindName(), rules});
+    const text = st.solo ? tx('collection.solo.reset') : S.clock === 'move' ? tx('collection.reset.standard', {ownerSeat: seat, size: CM.decks.size(), rules}) : tx('collection.reset.classic', {ownerSeat: seat, format: S.kindName(), rules});
     CM.shell.dialog({
       title: CM.t('collection.reset.title'),
       body: `<p>${text}</p>`,
@@ -486,9 +486,10 @@
   CM.screens.collection = {
     mount(root, params) {
       const p = params || {};
-      st = {root, seat: SEATS.includes(p.seat) ? p.seat : 'White', back: p.back === 'setup' || p.back === 'online' ? p.back : 'title',
+      st = {root, seat: !p.solo && SEATS.includes(p.seat) ? p.seat : 'White', solo: !!p.solo, back: p.back === 'setup' || p.back === 'online' ? p.back : 'title',
         filter: -1, kind: '', piece: '', kindOpen: false, query: '', tiles: new Map(), rows: new Map(), offs: [], timers: new Set(), sheetOpen: false, press: null, flying: false};
       build(root);
+      if (st.solo) root.querySelector('.cl-seats').remove();
       update();
       setSheet(false);
       root.querySelectorAll('.cl-seats, .cl-chips').forEach(g => st.offs.push(CM.motion.glide(g)));

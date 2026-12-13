@@ -174,6 +174,8 @@
 .bar__stack { flex: none; display: flex; align-items: center; gap: var(--space-2); }
 .bar__count { font: 600 .82rem/1 var(--font-ui); color: var(--cream-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bar__count b { color: var(--cream-0); font-weight: 750; }
+.bar__cpu-deck { font: 600 .75rem/1 var(--font-ui); color: var(--cream-2); white-space: nowrap; }
+.bar__cpu-deck:not([hidden]) { border-inline-start: 1px solid var(--line); padding-inline-start: var(--space-2); }
 .tbl__fan { --card-w: 24px; position: relative; flex: none; width: 56px; height: 40px; }
 .tbl__fan::before { /* no cards: a faint card outline at 40 % */
   content: ""; position: absolute; left: 16px; top: 3px; width: var(--card-w); aspect-ratio: 5 / 7;
@@ -389,6 +391,8 @@
 .is-compact .tbl__obj-text { font-size: .8rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .is-compact .tbl__right { display: contents; }
 .is-compact .tbl__moves, .is-compact .tbl__played, .is-compact .bar__stack, .is-compact .tbl__obj-mark { display: none; }
+.is-compact .is-solo .bar__stack--hand { display: flex; gap: 5px; }
+.is-compact .is-solo .tbl__fan { display: none; }
 .is-compact .board { grid-row: 1 / -1; align-self: center; }
 .is-compact .bar { align-self: auto; gap: var(--space-2); padding: 0 4px 0 6px; border-radius: 10px; }
 .is-compact .bar__disc { width: 32px; height: 32px; padding: 4px; border-radius: 8px; }
@@ -432,6 +436,8 @@
 .is-portrait .board, .is-portrait .bar { justify-self: center; width: var(--board); }
 .is-portrait .bar { gap: var(--space-2); }
 .is-portrait .bar__count-word { display: none; }
+.is-portrait .is-solo .bar__stack--hand { gap: 5px; }
+.is-portrait .is-solo .tbl__fan { width: 42px; }
 .is-portrait .bar__clock { min-width: 96px; height: 40px; font-size: 1.45rem; }
 .is-portrait .tbl__hand { margin-top: var(--space-2); }
 .is-portrait .hand { min-height: 0; }

@@ -67,12 +67,13 @@ function setupRules() {
   const wide = document.documentElement.classList.contains('is-wide');
   if (wide && Math.abs(inner.top - (innerHeight - inner.bottom)) > 2) out.push(`block not centred (${Math.round(inner.top)} above, ${Math.round(innerHeight - inner.bottom)} below)`);
   for (const label of document.querySelectorAll('.setup__label')) {
+    if (label.closest('[hidden]')) continue;
     const next = label.nextElementSibling; if (!next) continue;
     const g = R(next).top - R(label).bottom;
     if (Math.abs(g - 12) > 0.5) out.push(`label\u2192control ${g.toFixed(1)} px (${label.textContent})`);
   }
   if (wide) {
-    const secs = [...document.querySelectorAll('.setup__options > .setup__section')].map(R);
+    const secs = [...document.querySelectorAll('.setup__options > .setup__section:not([hidden])')].map(R);
     for (let i = 1; i < secs.length; i++) if (Math.abs(secs[i].top - secs[i - 1].bottom - 40) > 0.5) out.push(`section gap ${(secs[i].top - secs[i - 1].bottom).toFixed(1)} px`);
   }
   if (!document.documentElement.classList.contains('is-portrait')) {

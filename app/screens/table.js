@@ -6,9 +6,8 @@
 // text change. 64 square <button>s (data-sq = engine index) and persistent piece elements
 // (.pc, positioned by grid placement) live in two stacked 8\u00d78 grids; a move slides the existing
 // piece element (FLIP, 200 ms), captured pieces fade out (150 ms) and are removed.
-// Orientation = the active army at the bottom; it changes only under the handoff curtain.
-// After a bus 'move' the table calls CM.session.settle() at 260 ms (480 ms with a card), or at
-// once under reduced motion.
+// Pass & Play turns the active army to the bottom under the curtain. Solo and Online follow one seat.
+// Solo settles after the move, duel result and any world entrance. Other modes keep their usual settle beat.
 // CM.table = {squareRect(sq), boardRect(), handHost()} \u2014 each returns null while unmounted.
 (function () {
   const FAN_MAX = 8;
@@ -24,8 +23,7 @@
   // Result wording comes from CM.moments.describe (shared with the game-over dialog; moments is always loaded).
   const describe = result => CM.moments.describe(result);
   const reduced = () => CM.motion.reduced();
-  // Online (CM.match.seat set) only the seat on move gets highlights and drags.
-  const myTurn = () => !CM.match.seat || CM.session.activeSeat() === CM.match.seat;
+  const myTurn = () => !CM.session.playerSeat() || CM.session.activeSeat() === CM.session.playerSeat();
   const mmss = ms => { const v = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
   const running = () => CM.match.phase === 'play' || CM.match.phase === 'promote' || CM.match.phase === 'place';
 
@@ -86,7 +84,7 @@
     <button type="button" class="tbl__ask-back" data-ask-back data-i18n="table.ask.back"></button>
   </div>
   <div hidden data-stash>
-    <span class="bar__stack bar__stack--hand" data-stack="hand"><span class="tbl__fan" data-fan aria-hidden="true"></span><span class="bar__count"><b data-opp-n></b><span class="bar__count-word" data-opp-word></span></span></span>
+    <span class="bar__stack bar__stack--hand" data-stack="hand"><span class="tbl__fan" data-fan aria-hidden="true"></span><span class="bar__count"><b data-opp-n></b><span class="bar__count-word" data-opp-word></span></span><span class="bar__cpu-deck" data-cpu-deck hidden></span></span>
     <span class="bar__stack bar__stack--deck" data-stack="deck"><span class="tbl__pile" data-pile aria-hidden="true"></span><span class="bar__count"><b data-deck-n></b><span class="bar__count-word" data-deck-word></span></span></span>
   </div>
   <p class="visually-hidden" role="status" data-status></p>
@@ -114,7 +112,7 @@
       top: q('[data-bar="top"]'), bottom: q('[data-bar="bottom"]'), format: q('[data-format]'),
       obj: q('[data-obj]'), objKicker: q('[data-obj-kicker]'), objTitle: q('[data-obj-title]'), objText: q('[data-obj-text]'),
       fan: q('[data-fan]'), pile: q('[data-pile]'), objMark: q('[data-obj-mark]'),
-      oppN: q('[data-opp-n]'), oppWord: q('[data-opp-word]'), deckN: q('[data-deck-n]'), deckWord: q('[data-deck-word]'),
+      oppN: q('[data-opp-n]'), oppWord: q('[data-opp-word]'), cpuDeck: q('[data-cpu-deck]'), deckN: q('[data-deck-n]'), deckWord: q('[data-deck-word]'),
       handStack: q('[data-stack="hand"]'), deckStack: q('[data-stack="deck"]'),
       hand: q('[data-hand-slot]'), status: q('[data-status]'), ruleDetails: q('[data-rule-details]'),
       laws: q('[data-laws]'), lawsN: q('[data-laws-n]'), llist: q('[data-llist]'), lawsEmpty: q('[data-laws-empty]'),
@@ -127,6 +125,7 @@
       roving: 56, hover: -1, drag: null, swallow: false, hand: null, bars: {},
       lawKey: null, lawBy: {}, preview: null, ghost: null, snares: []
     };
+    el.table.classList.toggle('is-solo', !!M.humanSeat);
     const later = (fn, ms) => { const t = setTimeout(() => { st.timers.delete(t); fn(); }, ms); st.timers.add(t); return t; };
     const clearTimers = () => { st.timers.forEach(clearTimeout); st.timers.clear(); };
 
@@ -311,6 +310,7 @@
       if (!s) return [];
       const traps = (s.status || []).filter(t => t.kind === 'trap');
       if (M.seat) return traps;
+      if (M.humanSeat) return traps.filter(t => t.seat === CM.session.playerSeat());
       if (M.phase !== 'play' && M.phase !== 'promote' && M.phase !== 'place') return [];
       const seat = CM.session.activeSeat();
       return traps.filter(t => t.seat === seat);
@@ -352,10 +352,11 @@
       const s = M.s;
       if (!s) return;
       // Drummer Boy's place phase: the move's squares stay lit and the empty second-rank squares get the card diamond.
-      const placing = M.phase === 'place' && M.placing ? M.placing : null;
-      const sel = placing ? -1 : M.selected, lm = placing ? {from: placing.from, to: placing.to} : M.lastMove;
-      const {all, cardOnly} = placing ? {all: [], cardOnly: placing.squares} : CM.session.targets();
-      const card = CM.session.armed();
+      const input = !M.humanSeat || myTurn() && (M.phase === 'play' || M.phase === 'place');
+      const placing = input && M.phase === 'place' && M.placing ? M.placing : null;
+      const sel = placing || !input ? -1 : M.selected, lm = placing ? {from: placing.from, to: placing.to} : M.lastMove;
+      const {all, cardOnly} = placing ? {all: [], cardOnly: placing.squares} : input ? CM.session.targets() : {all: [], cardOnly: []};
+      const card = input ? CM.session.armed() : null;
       const casting = card === SPLIT_CROWN && myTurn() && M.phase === 'play';
       const casts = casting ? CM.session.castTargets() : [];
       const partner = !placing && !casting && sel >= 0 ? splitPartner(s, sel) : -1;
@@ -454,6 +455,7 @@
         const army = M.s ? CM.session.armyOf(seat) : seat;
         let armyTxt = army && army !== seat ? CM.t(M.s.loanMask ? 'table.army.banners' : 'table.army.treaty', {playArmy: army}) : '';
         if (pos === 'top' && st.grace) armyTxt = CM.t('table.reconnecting', {time: mmss(st.grace - Date.now())});
+        if (pos === 'top' && M.humanSeat && M.phase === 'play' && !myTurn()) armyTxt = CM.t('solo.thinking.short');
         if (B.army.textContent !== armyTxt) B.army.textContent = armyTxt;
         B.bar.classList.toggle('is-swapped', !!armyTxt);
         const pts = M.scores[seat] || 0;
@@ -473,7 +475,12 @@
       el.fan.classList.toggle('is-empty', n === 0);
       [...el.fan.children].forEach((c, i) => c.classList.toggle('is-out', i >= shown));
       el.oppN.textContent = String(n); el.oppWord.textContent = CM.t('table.cards', {n});
-      el.handStack.setAttribute('aria-label', CM.t('table.opp.hand', {ownerSeat: top, n}));
+      const cpuDeck = (M.decks[top] || []).length;
+      el.cpuDeck.hidden = !M.humanSeat;
+      el.cpuDeck.textContent = M.humanSeat ? CM.t('solo.deck.short', {n: cpuDeck}) : '';
+      if (M.humanSeat) el.handStack.setAttribute('role', 'img');
+      else el.handStack.removeAttribute('role');
+      el.handStack.setAttribute('aria-label', CM.t(M.humanSeat ? 'solo.counts' : 'table.opp.hand', {ownerSeat: top, n, deck: cpuDeck}));
       const d = (M.decks[bottom] || []).length;
       [...el.pile.children].forEach((c, i) => c.classList.toggle('is-out', i >= Math.min(d, 3)));
       el.pile.classList.toggle('is-empty', d === 0);
@@ -495,7 +502,7 @@
         if (CM.session.armed() === SPLIT_CROWN) rule = SPLIT_CROWN;
         mode = rule ? 'card' : 'split'; title = CM.cardName(SPLIT_CROWN); text = st.splitHint;
       } else {
-        const card = CM.session.armed();
+        const card = !M.humanSeat || myTurn() ? CM.session.armed() : null;
         rule = ['duel', 'potion', 'dragon'].includes(card) ? card : M.s && M.s.mode === 'duel' ? 'duel' : null;
         if (rule) {
           mode = card === rule ? 'card' : 'world';
@@ -531,22 +538,23 @@
     function status() {
       // Control aura: Borrowed Banners breathes while its loan runs, a Treaty glows steady; it fades when the swap ends.
       // Pass & Play holds it while the move resolves and under the curtain, so the change happens on reveal where it is seen.
-      if (M.seat || (M.phase !== 'handoff' && M.phase !== 'resolving')) {
+      if (CM.session.playerSeat() || (M.phase !== 'handoff' && M.phase !== 'resolving')) {
         el.board.classList.toggle('is-loan', !!(M.s && M.s.loanMask));
         el.board.classList.toggle('is-treaty', !!(M.s && M.s.swapped && !M.s.loanMask));
       }
       let t = '';
       if (M.phase === 'over') { const r = describe(M.result); t = r.detail ? CM.t('table.status.over', {headline: r.headline, detail: r.detail}) : CM.t('table.status.over.bare', {headline: r.headline}); }
       else if (M.seat && M.phase === 'resolving') t = CM.t('table.status.wait');
+      else if (M.humanSeat && M.phase === 'play' && !myTurn()) t = CM.t('solo.thinking', {turnArmy: M.s.turn});
       else if (M.s && M.phase === 'play') t = st.splitHint || CM.t('table.status.move', {moverSeat: CM.session.activeSeat(), turnArmy: M.s.turn});
       if (el.status.textContent !== t) el.status.textContent = t;
     }
     // Orientation follows the active army; only changes when hidden (handoff) or on start.
     function adoptView() {
       if (!M.s) return;
-      // Online the board is fixed to the own seat's army; Pass & Play follows the active army.
-      const own = M.seat && CM.session.armyOf(M.seat);
-      const army = own || M.s.turn, seat = own ? M.seat : CM.session.activeSeat() || army;
+      // A fixed seat follows its own army; Pass & Play follows the active army.
+      const player = CM.session.playerSeat(), own = player && CM.session.armyOf(player);
+      const army = own || M.s.turn, seat = player || CM.session.activeSeat() || army;
       const changed = army !== st.view.army;
       st.view = {army, seat};
       if (changed) {
@@ -775,7 +783,20 @@
       if (st.mergeChoice) st.mergeChoice.close();
       st.mergeChoice = null;
     }
+    const soloAt = (token, phase) => el.table.isConnected && M.phase === phase && CM.session.soloCurrent(token);
+    function startSoloPresentation() {
+      const token = CM.session.soloToken(), seat = M.humanSeat, world = M.s.mode;
+      later(() => {
+        if (!soloAt(token, 'opening')) return;
+        CM.moments.introSolo(seat, () => {
+          if (soloAt(token, 'opening')) CM.moments.soloWorld(world, true, null, () => {
+            if (soloAt(token, 'opening')) CM.session.readySolo(token);
+          });
+        });
+      }, 0);
+    }
     function reset() {
+      el.table.classList.toggle('is-solo', !!M.humanSeat);
       closeMergeChoice();
       cancelDrag();
       clearTimers();
@@ -787,6 +808,7 @@
       st.pieces = new Array(64).fill(null);
       adoptView(); reconcile(null, false);
       format(); objective(false); laws(false); paint(); status();
+      if (M.humanSeat && M.phase === 'opening') startSoloPresentation();
     }
     const on = (name, fn) => st.offs.push(CM.bus.on(name, fn));
     on('start', reset);
@@ -820,6 +842,9 @@
       if (pos) clock(pos); else { clock('top'); clock('bottom'); }
     });
     on('move', d => {
+      const token = CM.session.soloToken();
+      const beat = reduced() ? 150 : d.card ? 480 : 260;
+      if (token) cancelDrag();
       closeMergeChoice();
       const view = CM.fx?.enabled() && CM.fx.prepare(d, st.pieces, !!st.preview, cell);
       endPreview(false); ask(false);
@@ -830,25 +855,45 @@
       laws(true);
       objective(true);
       paint(); bars(); counts(); status();
-      // Online there is no curtain: say when a spent Standard budget played the move.
-      if (M.seat && M.lastMove && M.lastMove.timeout) CM.shell.toast(M.lastMove.seat === M.seat ? CM.t('table.toast.timeout.you') : CM.t('table.toast.timeout.other', {timeSeat: M.lastMove.seat}));
-      // Reduced motion still waits 150 ms so the played card's fade can show.
-      later(() => CM.session.settle(), reduced() ? 150 : d.card ? 480 : 260);
+      const mine = CM.session.playerSeat();
+      if (mine && M.lastMove?.timeout) CM.shell.toast(d.seat === mine ? CM.t('table.toast.timeout.you')
+        : M.humanSeat ? CM.t('solo.timeout') : CM.t('table.toast.timeout.other', {timeSeat: d.seat}));
+      if (!token) { later(() => CM.session.settle(token), beat); return; }
+      const {world, replaced} = M.lastMove;
+      CM.moments.afterSoloDuel(() => {
+        if (!soloAt(token, 'resolving')) return;
+        later(async () => {
+          await CM.fx?.boardIdle();
+          if (!soloAt(token, 'resolving')) return;
+          CM.moments.soloWorld(world, false, replaced, () => {
+            if (soloAt(token, 'resolving')) {
+              adoptView();
+              CM.session.settle(token);
+            }
+          });
+        }, beat);
+      });
+    });
+    on('solo-ready', ({seat, token}) => {
+      if (!soloAt(token, 'play')) return;
+      adoptView(); paint();
+      if (seat !== CM.session.playerSeat()) CM.solo.playTurn();
     });
     on('world', () => objective(true));
     // Online there is no curtain: say what the other seat's card did (a stolen card is named to its owner).
     const NEW_FX = new Set(['trap', 'spring', 'die', 'convert', 'defect', 'grow', 'fuse', 'burn', 'scorch', 'shot']); // sentences that stand alone, for both seats
     on('effect', e => {
-      if (!M.seat || !e || !CM.moments || typeof CM.moments.effectText !== 'function') return;
+      const mine = CM.session.playerSeat();
+      if (!mine || !e || !CM.moments || typeof CM.moments.effectText !== 'function') return;
       const mover = M.lastMove && M.lastMove.seat;
-      if (e.kind === 'discard' && e.seat === M.seat && e.id) CM.shell.toast(CM.t('table.toast.pickpocket', {lostCard: e.id}));
+      if (e.kind === 'discard' && e.seat === mine && e.id) CM.shell.toast(CM.t('table.toast.pickpocket', {lostCard: e.id}));
       else if (NEW_FX.has(e.kind)) { const t = CM.moments.effectText(e); if (t) CM.shell.toast(CM.t('table.toast.effect', {text: t})); }
-      else if (mover && mover !== M.seat) { const t = CM.moments.effectText(e); if (t) CM.shell.toast(CM.t('table.toast.effect.by', {moverSeat: mover, text: t})); }
+      else if (mover && mover !== mine) { const t = CM.moments.effectText(e); if (t) CM.shell.toast(CM.t('table.toast.effect.by', {moverSeat: mover, text: t})); }
     });
     // Online there is no curtain: every world die roll is a toast for both seats (docs/design/chaos-activation.md).
     on('draw', d => {
       counts();
-      if (M.seat && d && d.roll) CM.shell.toast(d.roll.woke && cards[d.roll.woke] ? CM.t('table.toast.roll.wake', {rollSeat: d.seat, die: d.roll.die, wakeCard: d.roll.woke}) : CM.t('table.toast.roll.none', {rollSeat: d.seat, die: d.roll.die}));
+      if (CM.session.playerSeat() && d && d.roll) CM.shell.toast(d.roll.woke && cards[d.roll.woke] ? CM.t('table.toast.roll.wake', {rollSeat: d.seat, die: d.roll.die, wakeCard: d.roll.woke}) : CM.t('table.toast.roll.none', {rollSeat: d.seat, die: d.roll.die}));
     });
     on('duel', () => { details.close(); endPreview(true); ask(false); paint(); bars(); });
     on('handoff', () => {
@@ -886,6 +931,7 @@
     st.graceTimer = setInterval(() => { if (st.grace) graceTick(); }, 1000);
     on('over', () => {
       closeMergeChoice();
+      if (M.humanSeat) cancelDrag();
       endPreview(false); ask(false);
       paint(); bars(); objective(true); status();
     });
@@ -899,6 +945,7 @@
     if (M.s) {
       adoptView(); reconcile(null, false);
       format(); objective(false); laws(false); paint(); status();
+      if (M.humanSeat && M.phase === 'opening') startSoloPresentation();
     }
     st.cleanup = () => { closeMergeChoice(); details.destroy(); clearTimers(); clearInterval(st.graceTimer); };
     if (document.documentElement.classList.contains('is-portrait') && matchMedia('(pointer: coarse)').matches && !rotateHinted) {
@@ -916,6 +963,7 @@
     if (st.hand && st.hand.unmount) { try { st.hand.unmount(); } catch (e) { CM.report && CM.report(e); } }
     st.hand = null;
     ui = null;
+    if (CM.match.humanSeat) CM.session.quit();
   }
 
   CM.screens.table = {mount, unmount};

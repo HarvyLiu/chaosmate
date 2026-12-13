@@ -54,11 +54,11 @@ CM.boardFx = (mount, unmount) => {
     fill('M30 2Q26 -41 -54 -9L-98 -12L-48 5L-84 20Q33 39 30 2','#ffca37') +
     fill('M20 -5Q10 -18 -6 -9L-42 4L-17 2L-25 12Q27 19 20 -5',cream);
 
-  const running = new Set();
+  const running = new Map();
   const moves = new WeakMap();
   let serial = 0, current;
   function clear() {
-    for (const stop of running) stop();
+    for (const stop of running.keys()) stop();
     current = null;
   }
 
@@ -94,7 +94,7 @@ CM.boardFx = (mount, unmount) => {
       for (const a of animations) a.cancel();
       unmount(root);
     };
-    running.add(stop);
+    running.set(stop, null);
     const point = i => {
       const {c, r} = current?.cell(i) || {c: i % 8, r: i >> 3};
       return [50 + c * 100, 50 + r * 100];
@@ -128,7 +128,7 @@ CM.boardFx = (mount, unmount) => {
       const clock = play(root, reduced ? [{opacity: 0}, {opacity: .92, offset: .24}, {opacity: 0}] : [{opacity: 1}, {opacity: 1}], ms, reduced ? 0 : delay);
       // Keep the unsplit queen and the two sacrifices on the board during the lead-in.
       clock.effect.updateTiming({fill: kind === 'split' || kind === 'fuse' ? 'backwards' : 'none'});
-      clock.finished.then(stop, stop);
+      running.set(stop, clock.finished.then(stop, stop));
       const paint = setup({draw, delta, hide, play, sample, reduced, point});
       if (markup) {
         const svg = `<svg viewBox="0 0 800 800"><defs>${gradients}</defs>${markup}</svg>`;
@@ -537,5 +537,5 @@ CM.boardFx = (mount, unmount) => {
         at(0, 0, art, 0, .43), t => [29, -30, 0, fall(t)]);
     }, 335);
   }
-  return {prepare, move, apply, transform, fire, embers, clear};
+  return {prepare, move, apply, transform, fire, embers, clear, idle: () => Promise.all(running.values())};
 };

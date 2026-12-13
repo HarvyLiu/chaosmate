@@ -415,6 +415,16 @@
   // 'live' (default) or 'picks' for local duels; online is always picks. Takes effect at the next duel.
   function duelMode(mode) { if (mode === 'live' || mode === 'picks') duelLive = mode === 'live'; return duelLive ? 'live' : 'picks'; }
 
+  // Solo keeps the complete effects in the authority. Its presentation events follow the room's per-seat visibility.
+  function emitEffect(e) {
+    const human = M.humanSeat;
+    if (human) {
+      if (e.kind === 'trap' && e.seat !== human || e.kind === 'spring' && e.result === 'held' && e.by !== human) return;
+      if (e.kind === 'draw' && e.seat !== human && e.id != null) e = {...e, id: null, hidden: true};
+    }
+    emit('effect', e);
+  }
+
   function commit(action, outcome) {
     const s0 = M.s, s = resolveAction(s0, action, {outcome, random});
     const record = actionRecord(s0, s, action, outcome), {army, seat, card} = record;
@@ -451,9 +461,9 @@
     dispatching = true;
     try {
       emit('move', {...move, gain});
-      for (const e of effects) if (g === generation) emit('effect', e);
+      for (const e of effects) if (g === generation) emitEffect(e);
       if (world && g === generation) emit('world', {id: world, replaced});
-      if ((dealt || roll) && g === generation) emit('draw', {seat, id: drawn, roll});
+      if ((dealt || roll) && g === generation) emit('draw', {seat, id: M.humanSeat && seat !== M.humanSeat ? null : drawn, roll});
     } finally { if (g === generation) dispatching = false; }
     if (g !== generation) return;
     if (settleQueued) { settleQueued = false; settle(soloToken()); }
@@ -486,7 +496,8 @@
   function resign() {
     if (link) return onlineResign();
     if (!running() && !(M.mode === 'solo' && !M.result && ['opening', 'resolving', 'duel'].includes(M.phase))) return false;
-    if (charge()) return false;
+    const g = generation;
+    if (charge() && (!M.humanSeat || g !== generation || M.result)) return false;
     M.result = `${enemy(M.humanSeat || activeSeat())} seat wins · resignation`;
     finishMatch();
     return true;
@@ -671,14 +682,14 @@
     return true;
   }
 
-  CM.playerName = seat => M.names[seat] || CM.seatName(seat);
+  CM.playerName = seat => M.humanSeat && seat === enemy(M.humanSeat) ? CM.t('solo.computer') : M.names[seat] || CM.seatName(seat);
   CM.rulePreview = (id, banner = false) => id === 'duel'
-    ? CM.t(banner ? 'rules.duel.banner' : 'rules.duel.preview', {format: CM.t(M.seat || !duelLive ? 'rules.duel.picks' : 'rules.duel.live')})
+    ? CM.t(banner ? 'rules.duel.banner' : 'rules.duel.preview', {format: CM.t(M.seat || (!M.humanSeat && !duelLive) ? 'rules.duel.picks' : 'rules.duel.live')})
     : CM.t(id === 'potion' ? 'rules.potion.preview' : 'rules.dragon.preview');
   CM.session = {
     start: begin, select, submit, arm, promote, place, reveal, duelChoose, duelEnd, duelMode, resign, tick, quit, settle,
     activeSeat, armyOf, playable, targets: moveTargets, movable, armed, castTargets, mergeTarget,
     attach, detach, receive, fromView,
-    startSolo, rematchSolo, readySolo, soloToken, computerTurn, computerPosition, submitComputer, playerSeat
+    startSolo, rematchSolo, readySolo, soloToken, soloCurrent, computerTurn, computerPosition, submitComputer, playerSeat
   };
 })();

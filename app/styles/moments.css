@@ -290,12 +290,15 @@
 .fl-foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: var(--space-3); width: min(1000px, 100%); justify-self: center; min-height: 0; }
 .is-picks .fl-foot { grid-template-columns: 1fr; justify-items: center; }
 .fl-mid { display: grid; justify-items: center; gap: var(--space-2); min-width: 0; }
+.is-solo .fl-mid { grid-column: 2; }
+.is-solo .fl-keys--a, .is-solo .fl-pad--a { grid-column: 1; grid-row: 1; }
+.is-solo .fl-keys--b, .is-solo .fl-pad--b { grid-column: 3; grid-row: 1; }
 .fl-keys { margin: 0; font-size: .85rem; color: var(--cream-2); line-height: 1.9; text-align: left; }
 .fl-keys--b { text-align: right; }
 .fl-keys kbd { display: inline-block; min-width: 1.5em; padding: 0 .3em; margin: 0 2px 0 .35em; border-radius: 4px; background: var(--cream-1); color: var(--ink-0);
   font: 800 .72rem/1.5 var(--font-ui); text-align: center; box-shadow: 0 2px 0 var(--cream-2); }
 .fl-pad { display: none; gap: 8px; align-items: end; position: relative; padding-top: 1.2rem; }
-.fl-pad::before { content: attr(data-seat); position: absolute; top: 0; left: 0; font: 800 .7rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--cream-2); }
+.fl-pad::before { content: attr(data-seat-label); position: absolute; top: 0; left: 0; font: 800 .7rem/1 var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--cream-2); }
 .fl-pad--b::before { left: auto; right: 0; }
 .fl-touch .fl-foot { padding-bottom: max(var(--space-2), env(safe-area-inset-bottom)); }
 .fl-pad--b { flex-direction: row-reverse; justify-content: flex-start; }
@@ -372,6 +375,8 @@
   .mo-gesture__rule { font-size: .75rem; }
   .fl-foot { grid-template-columns: 1fr 1fr; }
   .fl-foot .fl-mid { grid-column: 1 / -1; grid-row: 1; }
+  .is-solo .fl-keys--a, .is-solo .fl-pad--a { grid-column: 1; grid-row: 2; }
+  .is-solo .fl-keys--b, .is-solo .fl-pad--b { grid-column: 2; grid-row: 2; }
   .fl-foot { gap: var(--space-2); }
   .fl-pad { gap: 6px; }
   .fl-dpad { grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(2, 38px); }

@@ -42,6 +42,7 @@
   let queue = [];
   let onlineActive = false, leaving = false, recon = null, reconTimer = 0;
   const online = () => !!CM.match.seat;
+  const solo = () => !!CM.match.humanSeat;
 
   const reduced = () => CM.motion.reduced();
   const ease = () => CM.motion.ease;
@@ -77,7 +78,7 @@
     // Cards v2 stage 3. A hidden snare is never named to the other seat: online the server sends it to its owner only,
     // and in Pass & Play the curtain is read by the other seat, so the line stays empty there.
     const pc = c => /^[pnbrqkd]$/i.test(c || '') ? c : '*'; // an unknown piece letter reads as "piece" (piece.*)
-    if (e.kind === 'trap') return online() && Number.isInteger(e.at) ? CM.t('moments.fx.trap', {sq: square(e.at)}) : '';
+    if (e.kind === 'trap') return CM.session.playerSeat() && Number.isInteger(e.at) ? CM.t('moments.fx.trap', {sq: square(e.at)}) : '';
     if (e.kind === 'spring' && Number.isInteger(e.at)) {
       if (e.result === 'held') return CM.t('moments.fx.spring.held', {sq: square(e.at)});
       if (e.result === 'cleared') return CM.t('moments.fx.spring.cleared', {sq: square(e.at)});
@@ -317,12 +318,16 @@
     const b = banner = {el: null, sweeping: true, anim: null, offKey: () => {}, pending: true};
     later(() => { if (banner === b) { banner = null; showBanner(id, opening, replaced); } }, 440);
   }
+  function soloWorld(id, opening, replaced, after) {
+    if (cards[id]) showBanner(id, opening, replaced, after);
+    else after();
+  }
   // VFX v2 (docs/review/vfx-v2-mockup.html, approved 2026-12-12): each world arrives with its own art over the board
   // (CM.fx.entrance draws it on this stage, sized like the board) under a name plate: the kicker (this game's world,
   // the world changes, or Replaces ...), the name and the rule. 1600 ms; a tap anywhere on the stage or Escape skips.
   // Reduced motion: the art only fades, and the plate stays still with a Dismiss button; clicks pass everywhere else.
   const PLATE = {duel: [71, 84], race: [50, 74], hill: [80, 84], chaos: [50, 84]}; // plate centre y and width, % of the board
-  function showBanner(id, opening, replaced) {
+  function showBanner(id, opening, replaced, after) {
     endBanner();
     const card = cards[id];
     if (!card) return;
@@ -339,12 +344,13 @@
       : h('p', 'mo-banner__kicker', CM.t(opening ? 'moments.banner.opening' : 'moments.banner.changes'));
     band.append(kicker, h('p', 'mo-banner__name', CM.cardName(id)), h('p', 'mo-banner__rule', id === 'duel' ? CM.rulePreview(id, true) : CM.cardText(id)));
     el.append(band);
-    const b = banner = {el, sweeping: !still, anim: null, stop: null};
+    const b = banner = {el, sweeping: !still || !!after, anim: null, stop: null, after};
     const onKey = e => { if (e.key === 'Escape' && banner === b) { e.preventDefault(); endBanner(); } }; // i18n-ok: key name
     b.offKey = () => document.removeEventListener('keydown', onKey, true);
     document.addEventListener('keydown', onKey, true);
     if (still) {
       band.append(button('btn btn--quiet mo-banner__close', CM.t('moments.banner.dismiss'), endBanner));
+      if (after) later(() => { if (banner === b) endBanner(); }, 1600);
     } else {
       el.addEventListener('click', endBanner);
       el.setAttribute('aria-label', CM.t('moments.banner.skip', {name: CM.cardName(id), rule: CM.cardText(id)}));
@@ -367,6 +373,7 @@
     if (b.stop) b.stop();
     if (b.el) b.el.remove();
     flush();
+    b.after?.();
   }
 
   // ---------------------------------------------------------------- duel
@@ -422,6 +429,7 @@
   function touchPad(side, D) {
     const el = h('div', `fl-pad fl-pad--${side}`); // i18n-ok: CSS class names
     el.dataset.seat = (side === 'a') !== D.flip ? D.d.attacker : D.d.defender;
+    el.dataset.seatLabel = CM.seatName(el.dataset.seat);
     const dpad = h('div', 'fl-dpad'), acts = h('div', 'fl-acts');
     const btn = (label, key, cls, aria) => {
       const b = button(`fl-btn ${cls || ''}`, label); // i18n-ok: CSS class names
@@ -450,6 +458,10 @@
     // White always fights on the left (A D W S F G), Black on the right (arrows K L), whoever attacks: when Black
     // attacks, the sim (attacker 0, defender 1) is drawn mirrored and the controls are mapped to match.
     const flip = att !== att.toUpperCase();
+    const human = CM.match.humanSeat;
+    const humanIndex = !human ? null : d.attacker === human ? 0 : 1;
+    const humanSide = humanIndex === null ? null : humanIndex === Number(flip) ? 'a' : 'b';
+    body.classList.toggle('is-solo', humanIndex !== null);
     const A = hpBar(flip ? 'b' : 'a', CM.t('moments.duel.fighter', {fighterSeat: d.attacker, fighterPieceLabel: att}), CM.t('moments.duel.attacker'));
     const B = hpBar(flip ? 'a' : 'b', CM.t('moments.duel.fighter', {fighterSeat: d.defender, fighterPieceLabel: def}), CM.t('moments.duel.defender'));
     const badge = h('div', 'mo-hud__badge'), badgeN = h('span', 'mo-hud__n'), badgeK = h('small', null, CM.t(live ? 'moments.duel.sec' : 'moments.duel.of', {total: DUEL_ROUNDS}));
@@ -500,23 +512,26 @@
     const pauseBtn = button('btn btn--quiet fl-pause', CM.t('moments.duel.pause'), () => { if (duel && duel.live) setPaused(duel, !duel.paused); });
     fight.append(pauseBtn);
     mid.append(choose, pass, result, fight);
-    if (live) foot.append(keyLegend('a'), mid, keyLegend('b'));
-    else foot.append(mid);
+    if (live && humanSide !== 'b') foot.append(keyLegend('a'));
+    foot.append(mid);
+    if (live && humanSide !== 'a') foot.append(keyLegend('b'));
     body.append(head, round, hud, stage, foot);
     const handle = openDialog({title: CM.cardName('duel'), body, actions: [], dismissible: false, className: 'mo-duel'});
     const t = handle.element.querySelector('.cm-dialog__title');
     if (t) t.classList.add('visually-hidden');
     const D = duel = {handle, stage: '', seat: d.seat, d, live, flip, A, B, badgeN, round, prompt, gestureButtons, passTitle, passGo, passKicker, passHint,
       line, sub, next, views: {choose, pass, result, fight}, stage$: stage, F: [FA, FB], call, callText, pauseBtn, body,
-      lockUntil: 0, pending: null, max: (d.max || d.h).slice(), sim: null, held: [0, 0], pad: [0, 0], raf: 0, paused: false, acting: false, queue: []};
+      lockUntil: 0, pending: null, max: (d.max || d.h).slice(), sim: null, held: [0, 0], pad: [0, 0], raf: 0, paused: false, acting: false, queue: [],
+      humanIndex, cpu: humanIndex === null ? null : CM.fighter.computerInput(1 - humanIndex)};
     if (live) {
-      const pads = [touchPad('a', D), touchPad('b', D)];
-      foot.prepend(pads[0]); foot.append(pads[1]);
+      if (humanSide !== 'b') foot.prepend(touchPad('a', D));
+      if (humanSide !== 'a') foot.append(touchPad('b', D));
     }
     D.sim = CM.fighter.init(D.max[0], D.max[1]);
     D.sim.f[0].hp = d.h[0]; D.sim.f[1].hp = d.h[1];
     body.addEventListener('keydown', onRepeat, true);
-    later(() => { if (duel === D) cover('duel', true); }, (reduced() ? CM.motion.dur.fade : CM.motion.dur.screen) + 60);
+    if (humanIndex !== null) cover('duel', true);
+    else later(() => { if (duel === D) cover('duel', true); }, (reduced() ? CM.motion.dur.fade : CM.motion.dur.screen) + 60);
     setHp(A, d.h[0], D.max[0]); setHp(B, d.h[1], D.max[1]);
     badgeN.textContent = live ? String(CM.fighter.FIGHT.TIME / 60) : String(Math.min(d.round, DUEL_ROUNDS));
     const onResize = () => { if (duel === D) drawStage(D); };
@@ -524,7 +539,9 @@
     requestAnimationFrame(() => { if (duel === D) drawStage(D); });
     handle.closed.then(() => {
       stopLive(D); removeEventListener('resize', onResize);
-      if (duel && duel.handle === handle) duel = null; cover('duel', false); flush();
+      if (duel === D) duel = null;
+      if (!duel) cover('duel', false);
+      flush();
     });
   }
   function showView(name) {
@@ -611,8 +628,9 @@
       if (e.key === 'Escape') { e.preventDefault(); setPaused(D, !D.paused); return; } // i18n-ok: key name
       const k = LIVE_KEYS[e.code];
       if (!k) return;
-      e.preventDefault();
       const [seat, key] = control(D, k[0], k[1]);
+      if (D.humanIndex !== null && seat !== D.humanIndex) return;
+      e.preventDefault();
       D.held[seat] |= CM.fighter.KEY[key];
     };
     D.keyUp = e => { const k = LIVE_KEYS[e.code]; if (!k) return; const [seat, key] = control(D, k[0], k[1]); D.held[seat] &= ~CM.fighter.KEY[key]; };
@@ -623,6 +641,8 @@
     addEventListener('blur', D.blur);
     document.addEventListener('visibilitychange', D.hidden);
     D.running = false;
+    D.hidden();
+    if (D.paused) return;
     callOut(D, CM.t('moments.call.ready'), '', 700);
     later(() => {
       if (duel !== D || D.paused || D.running) return; // a pause during Ready: Resume starts the fight
@@ -642,7 +662,9 @@
       let ev = [];
       while (D.acc >= STEP && !D.sim.over) {
         D.acc -= STEP;
-        CM.fighter.step(D.sim, [D.held[0] | D.pad[0], D.held[1] | D.pad[1]]);
+        const inputs = [D.held[0] | D.pad[0], D.held[1] | D.pad[1]];
+        if (D.cpu) inputs[1 - D.humanIndex] = D.cpu(D.sim);
+        CM.fighter.step(D.sim, inputs);
         if (D.sim.ev.length) ev = ev.concat(D.sim.ev);
       }
       drawStage(D);
@@ -658,6 +680,8 @@
     if (D.stage !== 'fight' || D.sim.over || D.paused === on) return;
     D.paused = on;
     D.held = [0, 0];
+    D.pad = [0, 0];
+    D.body.querySelectorAll('.fl-btn.is-down').forEach(b => b.classList.remove('is-down'));
     D.pauseBtn.textContent = CM.t(on ? 'moments.duel.resume' : 'moments.duel.pause');
     if (on) { D.running = false; cancelAnimationFrame(D.raf); callOut(D, CM.t('moments.call.paused'), 'is-paused', 300, true); }
     else { D.callText.getAnimations().forEach(a => a.cancel()); D.callText.style.opacity = ''; go(D); }
@@ -829,11 +853,27 @@
     if (!p && D && online() && D.stage === 'done') { duel = null; cover('duel', false); D.handle.close(); flush(); return; }
     if (!p) return;
     duel = null;
+    if (p.kind === 'solo') {
+      D.handle.close().then(() => { if (p.g === gen) p.d(); });
+      return;
+    }
     cover('duel', false);
     D.handle.close();
     if (p.kind === 'handoff') later(() => whenFree(() => openCurtain(p.d, p.g)), DUEL_RESULT_MS);
     else showOver(p.d, p.g);
     flush();
+  }
+
+  // The table provides the move's queued settle callback. Continue releases the board presentation first.
+  function afterSoloDuel(resume) {
+    if (duel && duel.stage === 'done') settleDuel('solo', resume, gen);
+    else resume();
+  }
+
+  function introSolo(seat, after) {
+    return openDialog({title: CM.t('solo.assigned', {assignedSeat: seat}), body: h('p', '', CM.t('solo.white.opens')),
+      className: 'mo-solo-intro', dismissible: false,
+      actions: [{label: CM.t('moments.duel.continue'), kind: 'primary', onClick: (_e, handle) => handle.closed.then(after)}]});
   }
 
   // ---------------------------------------------------------------- promotion
@@ -921,7 +961,8 @@
     const words = form => !how ? '' : HOWS.includes(how) ? CM.t(`result.${form}.${how}`) // i18n-ok: string-table key built from the result form
       : cards[how] ? CM.cardName(how) : CM.t(`result.${form}.other`, {how}); // i18n-ok: string-table key built from the result form
     const out = {detail: words('how'), lead: words('lead'), army: p.army, winner: p.winner, draw: p.draw, how};
-    out.headline = p.winner ? (CM.match.names[p.winner] ? CM.t('result.player.wins', {player: CM.playerName(p.winner)}) : CM.t('result.wins', {winnerSeat: p.winner})) : p.draw ? CM.t('result.draw') : p.raw ? CM.t('result.over') : '';
+    const namedWinner = CM.match.names[p.winner] || (solo() && p.winner === enemy(CM.match.humanSeat));
+    out.headline = p.winner ? (namedWinner ? CM.t('result.player.wins', {player: CM.playerName(p.winner)}) : CM.t('result.wins', {winnerSeat: p.winner})) : p.draw ? CM.t('result.draw') : p.raw ? CM.t('result.over') : '';
     return out;
   }
   function showOver(d, g) {
@@ -940,7 +981,7 @@
     for (const seat of ['White', 'Black']) {
       const tile = h('div', 'mo-score' + (seat === winner ? ' is-winner' : ''));
       const label = h('bdi', 'mo-score__seat', CM.playerName(seat));
-      if (M.seat) {
+      if (CM.session.playerSeat()) {
         const mark = h('span', 'mo-score__mark');
         mark.innerHTML = chessman(seat === 'White' ? 'K' : 'k');
         mark.setAttribute('aria-label', CM.seatName(seat));
@@ -957,7 +998,7 @@
         const btn = ev.currentTarget;
         if (btn.disabled) return false;
         btn.disabled = true;
-        if (CM.session.start()) return undefined;
+        if (M.humanSeat ? CM.session.rematchSolo() : CM.session.start()) return undefined;
         btn.disabled = false;
         CM.shell.toast(CM.t('moments.over.decks'));
         return false;
@@ -1118,10 +1159,10 @@
       body.append(fs);
     }
     const resign = button('btn btn--quiet mo-menu__btn mo-menu__btn--danger', CM.t('moments.menu.resign'), () => {
-      const seat = CM.session.activeSeat();
+      const seat = CM.session.playerSeat() || CM.session.activeSeat();
       confirm(CM.t('moments.menu.resign.title'), CM.t('moments.menu.concedes', {loserSeat: seat, winnerSeat: enemy(seat)}), CM.t('moments.menu.resign'), () => { CM.session.resign(); });
     });
-    resign.disabled = !live;
+    resign.disabled = !live && !(M.humanSeat && !M.result && ['opening', 'place', 'resolving'].includes(M.phase));
     const quit = button('btn btn--quiet mo-menu__btn', CM.t('moments.menu.quit.title'), () => {
       confirm(CM.t('moments.menu.quit.confirm.title'), CM.t('moments.menu.quit.confirm'), CM.t('moments.menu.quit'), () => { CM.session.quit(); CM.shell.go('title'); });
     });
@@ -1188,10 +1229,11 @@
     timers.clear();
     queue = [];
     closePromo(false);
+    if (banner) banner.after = null;
     endBanner();
     if (duel) { const D = duel; duel = null; D.handle.close(); }
     if (curtain) { const c = curtain; curtain = null; c.leaving = true; c.handle.element.classList.add('is-leaving'); c.handle.close(); }
-    if (dlg && /mo-over-dialog|mo-curtain|mo-duel/.test(dlg.element.className)) dlg.close();
+    if (dlg && /mo-over-dialog|mo-curtain|mo-duel|mo-solo-intro/.test(dlg.element.className)) dlg.close();
   }
   const handlers = {
     lang: relang,
@@ -1203,7 +1245,7 @@
       later(() => whenFree(() => openCurtain(d, g)), 180);
     },
     reveal() { if (banner && !banner.sweeping) endBanner(); if (curtain && !curtain.leaving) dropCurtain(); },
-    world(d) { queueBanner(d.id, !!(d && d.opening), d && d.replaced); },
+    world(d) { if (!solo()) queueBanner(d.id, !!(d && d.opening), d && d.replaced); },
     duel: onDuel,
     promote: openPromo,
     select() { if (promo && CM.match.phase !== 'promote') closePromo(); },
@@ -1212,7 +1254,7 @@
       closePromo(false);
       const g = gen;
       // Online a resignation can end the match mid-duel: nothing to wait for, drop the duel.
-      if (duel && online() && duel.d.stage !== 'done' && !duel.queue.some(q => q.stage === 'done')) { const D = duel; duel = null; cover('duel', false); D.handle.close(); }
+      if (duel && (online() || solo()) && duel.d.stage !== 'done' && !duel.queue.some(q => q.stage === 'done')) { const D = duel; duel = null; cover('duel', false); D.handle.close(); }
       if (duel) { settleDuel('over', d, g); return; }
       later(() => whenFree(() => showOver(d, g)), reduced() ? 0 : 420);
     },
@@ -1233,5 +1275,5 @@
       root = null;
     }
   };
-  CM.moments = {pause, howToPlay, describe, effectText};
+  CM.moments = {pause, howToPlay, describe, effectText, introSolo, soloWorld, afterSoloDuel};
 })();

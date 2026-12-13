@@ -8,6 +8,42 @@ const {FIGHT, KEY, init, step} = CM.fighter;
 const gameSrc = require('node:fs').readFileSync(require.resolve('../game.js'), 'utf8');
 const {duelRound} = new Function(gameSrc + ';return {duelRound}')();
 
+test('Solo fighter reacts to a delayed visible pose and ignores same-tick opponent input', () => {
+  const a = init(6, 6), b = init(6, 6);
+  const chooseA = CM.fighter.computerInput(0, () => .65), chooseB = CM.fighter.computerInput(0, () => .65);
+  for (const s of [a, b]) { s.f[0].x = 430; s.f[1].x = 570; }
+  b.f[1].act = 'special';
+  for (let t = 0; t < 14; t++) {
+    a.t = b.t = t;
+    a.f[1].prev = KEY.A | KEY.B;
+    assert.equal(chooseA(a), 0);
+    assert.equal(chooseB(b), 0);
+  }
+  a.t = b.t = 14;
+  a.f[1].act = 'special'; b.f[1].act = 'idle';
+  assert.equal(chooseA(a), KEY.A);
+  assert.equal(chooseB(b), KEY.D);
+  assert.equal(chooseB(b), KEY.D, 'hit stop repeats the commitment');
+});
+
+test('Solo fighter closes distance, guards briefly and leaves gaps as either fighter', () => {
+  for (const index of [0, 1]) {
+    const s = init(12, 12), actions = [];
+    let seed = 1;
+    const choose = CM.fighter.computerInput(index, () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32));
+    for (let i = 0; i < 420 && !s.over; i++) {
+      const input = [0, 0];
+      input[index] = choose(s);
+      actions.push(input[index]);
+      step(s, input);
+    }
+    assert.ok(actions.includes(index === 0 ? KEY.R : KEY.L));
+    for (const k of [KEY.D, KEY.A, KEY.B, 0]) assert.ok(actions.includes(k), String(k));
+    assert.ok(s.f[1 - index].hp < s.f[1 - index].max);
+    assert.ok(actions.join(',').includes(`${KEY.D},0`), 'guard is released');
+  }
+});
+
 // Both commit once from close range (Guard is held): the stage acts out one pick round.
 function exchange(a, b, hp = [15, 15]) {
   const s = init(hp[0], hp[1]);

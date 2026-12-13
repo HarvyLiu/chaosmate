@@ -1,7 +1,7 @@
 'use strict';
 // CM.fighter: the real-time Trial by Combat sim (docs/design/chaos-engine.md section 6.4). Pure, integer,
 // fixed-step at 60 ticks a second, deterministic: the same inputs give the same fight. No DOM, no clock.
-// Client only: Pass & Play fights live; online duels are secret picks (engine duelRound), and their rounds are
+// Client only: Pass & Play and Solo fight live. Online duels are secret picks (engine duelRound), and their rounds are
 // acted out on the same stage with this sim, while the engine's numbers decide.
 //   init(maxA, maxB) -> state {t, stop, over, end, f: [attacker, defender], ev}
 //   step(state, [inputA, inputB]) -> state (mutated). Inputs are KEY bitmasks. state.ev lists this tick's events:
@@ -97,5 +97,35 @@
     if (s.over) for (const f of s.f) if (f.hp <= 0 || (s.end === 'time' && f === (s.over === 'defended' ? a : b))) f.act = 'ko';
     return s;
   }
-  CM.fighter = {FIGHT, KEY, init, step};
+  // Solo's input uses an opponent pose from 14 simulation ticks ago (233 ms at 60 Hz).
+  // Attacks are single presses. Walking, guarding and their gaps are short commitments.
+  function computerInput(index, random = Math.random) {
+    const delay = 14, poses = new Array(delay);
+    let sensedTick = -1, until = delay, input = 0;
+    return ({t, f}) => {
+      if (t === sensedTick) return input; // hit stop repeats the scene without a new observation
+      sensedTick = t;
+      const me = f[index], other = f[1 - index], slot = t % delay;
+      const seen = poses[slot];
+      poses[slot] = {x: other.x, y: other.y, dir: other.dir, act: other.act, at: other.at, hp: other.hp, max: other.max};
+      if (!seen || t < until) return input;
+
+      const dx = seen.x - me.x, gap = Math.abs(dx), walk = dx < 0 ? KEY.L : KEY.R;
+      const reach = FIGHT.strike.reach + FIGHT.BODY;
+      const canStrike = me.y === 0 && ['idle', 'guard', 'walk'].includes(me.act);
+      const ahead = me.hp * seen.max > seen.hp * me.max;
+      const roll = random();
+      const guarded = input === KEY.D;
+      input = 0;
+      until = t + 6 + Math.floor(roll * 5);
+      if (!canStrike || guarded) return input;
+      if (gap > reach + 35) input = walk;
+      else if (seen.y > 110 || (seen.act === 'special' && seen.at < 15 && seen.dir * dx < 0) || roll < (ahead ? .27 : .23)) input = KEY.D;
+      else if (roll < .48) input = KEY.B;
+      else if (gap > reach) input = walk;
+      else if (roll < .85) input = KEY.A;
+      return input;
+    };
+  }
+  CM.fighter = {FIGHT, KEY, init, step, computerInput};
 })();

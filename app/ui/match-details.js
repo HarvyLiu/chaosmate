@@ -218,7 +218,7 @@
     }
 
     function update() {
-      const covered = !M.seat && (M.phase === 'duel' || M.phase === 'handoff');
+      const covered = !CM.session.playerSeat() && (M.phase === 'duel' || M.phase === 'handoff');
       const row = covered ? null : lastCard(), lang = CM.i18n.lang();
       const key = JSON.stringify([row, lang, M.names]);
       const oldId = playedFace.dataset.id;

@@ -1,5 +1,5 @@
 'use strict';
-// Bench the shipped worker and yielding fallback in real Chrome through the Solo session boundary.
+// Bench the shipped worker and yielding fallback through the playable Solo table.
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const path = require('node:path');
@@ -11,10 +11,24 @@ const contentTypes = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/jav
 const fixtures = ['opening', 'full-hand', 'dense-laws'];
 
 async function prepare(page) {
-  await page.eval(() => {
+  await page.eval(async () => {
+    let record;
+    CM.bus.on('solo-ready', () => { if (record && record.start == null) record.start = performance.now(); });
+    await CM.shell.go('table');
+    const play = CM.solo.playTurn;
+    CM.solo.playTurn = () => {
+      record.position = CM.session.computerPosition();
+      const {options} = record;
+      const createWorker = options.loadError ? () => new Worker('/broken-worker.js') :
+        options.yielding ? () => { throw new DOMException('Worker disabled', 'SecurityError'); } : undefined;
+      record.job = play({seed: 84, createWorker});
+      record.resolve();
+      return record.job;
+    };
     window.runSoloFixture = async (fixture, options = {}) => {
-      const {session: S, match: M, settings, decks, solo, bus} = CM;
+      const {session: S, match: M, settings, decks, bus} = CM;
       settings.set({clock: 'move', preset: 'Standard', deckSize: 25, moveSec: 15});
+      const launched = new Promise(resolve => { record = {options, resolve}; });
       S.startSolo({side: 'Black', random: () => .517});
       const at = name => (8 - Number(name[1])) * 8 + 'abcdefgh'.indexOf(name[0]);
       if (fixture !== 'opening') {
@@ -39,17 +53,26 @@ async function prepare(page) {
           {kind: 'sick', at: at('g6'), owner: 'Black', plies: 3}
         ];
       }
-      let started, moved;
-      const offReady = bus.on('solo-ready', () => { started = performance.now(); });
-      const offMove = bus.on('move', () => { moved = performance.now(); });
-      S.readySolo(S.soloToken());
-      const {snapshot} = S.computerPosition();
+      const painted = new Promise((resolve, reject) => {
+        const off = bus.on('move', d => {
+          off();
+          requestAnimationFrame(() => {
+            const cell = document.querySelector(`[data-sq="${d.to}"]`);
+            if (!cell?.classList.contains('is-last') || cell.getBoundingClientRect().width < 1) { reject(new Error('Move is missing from the board')); return; }
+            resolve(performance.now());
+          });
+        });
+      });
+      // Reset the mounted table from the staged position while opening clocks are still stopped.
+      bus.emit('start', {preset: M.preset});
+      await new Promise(resolve => setTimeout(resolve, 0));
+      document.querySelector('.mo-solo-intro .btn--primary').click();
+      await launched;
+      const {snapshot} = record.position;
       const {hand, used, state} = snapshot;
-      const createWorker = options.loadError ? () => new Worker('/broken-worker.js') :
-        options.yielding ? () => { throw new DOMException('Worker disabled', 'SecurityError'); } : undefined;
-      const result = await solo.playTurn({seed: 84, createWorker});
-      offReady(); offMove();
-      return {...result, fixture, responseMs: moved - started, count: options.count ? [...legalActions(state, hand, used.White)].length : null,
+      const result = await record.job;
+      const shown = await painted;
+      return {...result, fixture, responseMs: shown - record.start, count: options.count ? [...legalActions(state, hand, used.White)].length : null,
         legal: !!result.action && actionLegal(state, result.action, hand, used.White), history: M.history.length};
     };
   });
@@ -66,7 +89,7 @@ const ms = value => value.toFixed(1);
 
 async function bench(page, method, fixture) {
   await prepare(page);
-  await page.wait(650); // Let the ordinary title entrance finish before measuring planner frame work.
+  await page.wait(650); // Finish the screen transition before measuring planner and table frame work.
   const results = [];
   const frames = await page.jank(async () => {
     for (let i = 0; i < (fixture === 'opening' ? 10 : 6); i++) {

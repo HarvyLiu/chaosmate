@@ -5,7 +5,7 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const vm = require('node:vm');
 
-const files = ['game.js', ...['bus', 'settings', 'decks', 'session', 'solo-planner', 'solo'].map(id => `app/core/${id}.js`)];
+const files = ['game.js', ...['bus', 'settings', 'decks', 'session', 'solo-planner', 'solo', 'fighter'].map(id => `app/core/${id}.js`)];
 const scripts = files.map(file => new vm.Script(readFileSync(join(__dirname, '..', file), 'utf8'), {filename: file}));
 const plain = value => JSON.parse(JSON.stringify(value));
 const rng = seed => () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
@@ -20,7 +20,7 @@ function app() {
   ctx.window = ctx;
   for (const script of scripts) script.runInContext(ctx);
   const {session: S, match: M, settings, decks, solo, soloPlanner, bus} = ctx.CM;
-  const engine = vm.runInContext('({start, legalActions, actionLegal, ending, resolveAction, controller, cards})', ctx);
+  const engine = vm.runInContext('({start, legalActions, actionLegal, ending, resolveAction, randomAction, controller, cards})', ctx);
   let clock = 0;
   function begin(side = 'Black', random = rng(49372)) {
     assert.ok(S.startSolo({side, random, now: () => clock}));
@@ -44,7 +44,35 @@ function app() {
     assert.ok(!result.action || engine.actionLegal(M.s, result.action, M.hands[snapshot.seat], M.used[snapshot.seat]));
     return plain(result);
   }
-  return {S, M, settings, decks, solo, soloPlanner, engine, bus, storage, begin, board, advance, settle, computer, decision};
+  return {S, M, settings, decks, solo, soloPlanner, engine, fighter: ctx.CM.fighter, bus, storage, begin, board, advance, settle, computer, decision};
+}
+
+for (const [preset, side, seed] of [['Standard', 'White', 2], ['Chaos', 'Black', 65], ['Unhinged', 'Black', 9]]) {
+  test(`complete Solo match from the initial position under ${preset}`, t => {
+    const {S, M, settings, engine, fighter, begin, settle, computer, decision} = app();
+    settings.set({preset, world: 'race', deckSize: 6});
+    begin(side, rng(seed));
+    const human = rng(seed + 1);
+    let duels = 0;
+    while (M.phase === 'play' && M.history.length < 120) {
+      const cpu = S.activeSeat() !== side;
+      const action = cpu ? decision(seed + M.history.length).action
+        : engine.randomAction(M.s, human, M.hands[side].filter(id => S.playable(id, side)));
+      assert.ok(action && (cpu ? computer(action) : S.submit(action)));
+      if (M.phase === 'duel') {
+        const {h} = M.fight, state = fighter.init(...h);
+        const inputs = [fighter.computerInput(0, rng(seed)), fighter.computerInput(1, rng(seed + 5))];
+        while (!state.over) fighter.step(state, inputs.map(choose => choose(state)));
+        assert.ok(S.duelEnd(state.over, state.f.map(f => f.hp), state.end));
+        duels++;
+      }
+      assert.ok(settle());
+    }
+    assert.equal(M.phase, 'over', JSON.stringify({plies: M.history.length, world: M.s.mode}));
+    assert.ok(M.history.length > 3 && M.result);
+    if (preset === 'Unhinged') assert.ok(M.s.laws.length, 'at least one slot law was played');
+    t.diagnostic(`${M.history.length} plies, ${duels} duels, ${M.result}`);
+  });
 }
 
 test('Solo assigns White, Black and Random, waits for presentation, and preserves the draft and setup on rematch', () => {

@@ -567,7 +567,7 @@
   on('effect', e => { if (e) play(onEffect, e); });
   on('world', d => { if (!d || !cards[d.id]) return; note('world'); sound('world'); later(world, d.opening ? 0 : (reduced() ? 0 : LAND)); });
   // Online there is no curtain: the die is a toast, so it sounds here. Pass & Play sounds in the curtain's tumble.
-  on('draw', d => { if (d && d.roll && CM.match.seat) cue(d.roll.woke ? 'wake' : 'roll'); });
+  on('draw', d => { if (d && d.roll && CM.session.playerSeat()) cue(d.roll.woke ? 'wake' : 'roll'); });
   // Duel sounds come from the fight screen at each impact (cue 'fight-*'); the result itself is only noted here.
   on('duel', d => {
     if (!d || restoring) return;
@@ -594,6 +594,7 @@
   }
   CM.fx = {
     prepare: boardFx.prepare,
+    boardIdle: boardFx.idle,
     embers: boardFx.embers,
     enabled,
     enable(v) { forced = v == null ? null : !!v; if (!enabled()) clear(); },

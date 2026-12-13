@@ -24,8 +24,7 @@
 
   // Why a card in hand cannot be played right now ('' when it can).
   function lockReason(id) {
-    // The shown hand is the own seat online, the seat to move in Pass & Play.
-    const seat = CM.match.seat || CM.session.activeSeat();
+    const seat = CM.session.playerSeat() || CM.session.activeSeat();
     if (!cards[id] || CM.session.playable(id, seat)) return '';
     const s = CM.match.s, why = s ? locked(s, id) : '';
     if (id === 'found') return CM.t('hand.lock.found');
@@ -91,12 +90,11 @@
     const timers = new Set();
     const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); return t; };
     const active = () => CM.session.activeSeat();
-    // Online the hand is always the own seat's; Pass & Play follows the active seat.
-    const mine = () => M.seat || active();
+    const mine = () => CM.session.playerSeat() || active();
     const interactive = () => M.phase === 'play' && !!seat && seat === active() && !hidden;
     const compact = () => document.documentElement.classList.contains('is-compact');
     const phone = () => CM.shell.viewport() !== 'wide';
-    const readable = () => !!seat && !hidden && (M.phase === 'play' || (!!M.seat && M.phase === 'resolving'));
+    const readable = () => !!seat && !hidden && (M.phase === 'play' || (!!CM.session.playerSeat() && M.phase === 'resolving'));
 
     function makeItem(id) {
       const slot = document.createElement('button');
@@ -425,21 +423,20 @@
       root.classList.add('is-hidden');
       setHover(-1);
     }
-    // Online the hand always shows the own seat. After the own move the server's new draw arrives with the view,
-    // but 'reveal' fires only when this seat is active again; show the draw as soon as the move has settled.
-    const sameHand = () => { const want = M.hands[M.seat] || []; return seat === M.seat && want.length === items.length && want.every((id, i) => items[i].id === id); };
-    function syncOnline(d) {
-      if (!hidden && sameHand()) { paint(); return; }
+    // Solo and Online keep the same hand between turns. An Online draw arrives with the settled server view.
+    function syncFixedHand(d) {
+      const player = CM.session.playerSeat(), want = M.hands[player] || [];
+      if (!hidden && seat === player && want.length === items.length && want.every((id, i) => items[i].id === id)) { paint(); return; }
       // A private draw or discard can change slots. Keep scroll and any surviving inspection.
       const scroll = fan.scrollTop, old = items;
       const remaining = old.slice();
-      items = M.hands[M.seat].map(id => {
+      items = want.map(id => {
         const i = remaining.findIndex(it => it.id === id);
         return i < 0 || hidden ? makeItem(id) : remaining.splice(i, 1)[0];
       });
       removeItems(remaining);
       if (hidden) closeInspect(true);
-      seat = M.seat; hidden = false;
+      seat = player; hidden = false;
       root.classList.remove('is-hidden');
       fan.append(...items.map(it => it.slot));
       if (!items.length) setSpread(false, true);
@@ -571,31 +568,37 @@
     const on = (name, fn) => CM.bus.on(name, fn);
     const offs = [
       on('cover', d => { covered = !!(d && d.covered); if (!covered) startPending(); }),
-      on('start', () => { closeInspect(!M.seat); removeFly(); setSpread(false, true); rebuild(mine(), {animate: true}); }),
+      on('start', () => { closeInspect(!CM.session.playerSeat()); removeFly(); setSpread(false, true); rebuild(mine(), {animate: true}); }),
       on('reveal', d => {
-        if (M.seat) { syncOnline(d); return; }
+        if (M.seat) { syncFixedHand(d); return; }
         setSpread(false, true); rebuild(d && d.seat ? d.seat : mine(), {animate: true, newest: d && d.newest});
       }),
-      on('settled', syncOnline),
+      on('settled', syncFixedHand),
+      on('solo-ready', syncFixedHand),
       on('arm', d => { if (!reconcile()) { if (d && typeof d.index === 'number') lastArmed = d.index; paint(); } }),
       on('select', () => { if (!reconcile()) paint(); }),
-      on('move', d => { if (!M.seat || d.seat === seat) setSpread(false, true); if (d.card && seat && d.seat === seat) playCard(d.card, d.to); paint(); }),
+      on('move', d => {
+        if (!CM.session.playerSeat() || d.seat === seat) setSpread(false, true);
+        if (d.card && seat && d.seat === seat) playCard(d.card, d.to);
+        if (M.humanSeat) syncFixedHand(d.seat === seat && M.fresh[seat] ? {newest: true} : null);
+        else paint();
+      }),
       on('handoff', dropAll),
       on('promote', () => { setSpread(false, true); paint(); }),
       on('duel', d => {
         setSpread(false, true);
-        if (M.seat) closeInspect(false);
+        if (CM.session.playerSeat()) closeInspect(false);
         else if (d && d.seat && seat && d.seat !== seat && !hidden) faceDown();
         paint();
       }),
-      on('over', () => { closeInspect(!M.seat); setSpread(false, true); paint(); }),
+      on('over', () => { closeInspect(!CM.session.playerSeat()); setSpread(false, true); paint(); }),
       on('quit', () => { closeInspect(true); removeFly(); setSpread(false, true); rebuild(null); }),
       on('viewport', relayout),
       // Language switch (i18n.md section 2): redraw the faces of the hand on show; a hidden hand stays hidden.
       on('lang', () => { if (seat && !hidden) { setSpread(false, true); rebuild(seat); } })
     ];
 
-    if (M.phase === 'play' || (M.seat && M.s && M.phase !== 'over')) rebuild(mine(), {animate: true});
+    if (M.phase === 'play' || (CM.session.playerSeat() && M.s && M.phase !== 'over')) rebuild(mine(), {animate: true});
     else rebuild(null);
 
     return {
