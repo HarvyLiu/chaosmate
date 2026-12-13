@@ -1,6 +1,12 @@
 # Chaosmate status
 
-## Current milestone — Production Solo playtest (2026-12-13)
+## Current milestone — Match rules follow-up design (2026-12-13)
+
+- The user reported no immediate issue in their phone playtest and requested automatic threefold repetition, a draw request below Resign, an audit and fix for missed escapes from check, and a Classic clock that waits for White's opening move. The device and browser were not recorded.
+- The read-only audit reproduced two Plague Rat false mates and the Classic opening clock loss. The earlier engine suite passed 171 tests. [Build brief and acceptance checks](design/match-rule-follow-up.md)
+- The next step is a fresh Balanced main-session build with zero subagents, based on the user's approval of the recommended workflow. The production release is still the Solo playtest build below.
+
+## Production Solo playtest (2026-12-13)
 
 - The user approved pushing and deploying the verified Easy Solo and playtest fixes before opening a fresh session. GitHub `main` is at `4241a98`. Vercel reported the production build Ready in three seconds with the production alias assigned. Eleven files served by the alias matched that commit, including the engine, Solo worker and planner, Setup, fighter, and both languages. [Production site](https://chaosmate.vercel.app) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/FyjJiU3mJFt6fE22QSBFdKEeBeAU)
 - After the site was live, deployed Cloudflare Worker version `ceb42b20-a6fc-43dc-95c7-b2112465fa62` with matching engine `d88f3a22`. The release includes the Love Potion and Blunderbuss rules fixes, opponent card reveals, and Random Deck, as well as the difficulty selector and Easy opponent.
