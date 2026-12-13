@@ -17,7 +17,13 @@
 - Engine build `985f469e` passed 197 engine, fighter, and Solo tests, 118 server unit tests, 22 isolated Wrangler room cases and 6,320 two-browser Online checks. All 41 static script and stylesheet paths resolved. Complete matches in Chrome and the session reached checkmate after 72 plies in Standard, Crown Run after 61 in Chaos, and checkmate with three slot laws after 31 in Unhinged. A seeded driver supplied the human side's moves and the normal Solo planner supplied the opponent's.
 - The Chrome regressions passed Smoke and reduced Smoke (18 each), Title (183), Table (218), Hand (322), Moments (385), Collection (102), FX (62), board FX (80), Help (361), i18n DOM (260), and Split Crown in both languages and phone orientations. Strict i18n passed all 62 checks. Title passed after the layout audit began measuring visible controls, and Hand and Split Crown passed on rerun after timing failures in the combined run. The legacy Moments samples reached handoff before they could observe the brief disabled Continue state. Solo checked that Continue holds the result and clock.
 - The Codex token records through handoff showed about 18.06 million input tokens including 17.90 million cached reads and 62,234 outputs for foundations. The playable build recorded about 14.69 million input including 14.47 million cached reads and 54,254 outputs at the review sample. Billing rates were unavailable. The peak sampled request input was about 240,000 tokens in the playable build.
-- Next action is local playtesting and review of Solo, including a physical phone and the opponent's card and combat pressure. Approval is required before the tutorial stage.
+- Next action is production playtesting and review of Solo, including a physical phone and the opponent's card and combat pressure. Approval is required before the tutorial stage.
+
+## Production release — Playable Solo (2026-12-13)
+
+- Pushed `3307d9b` to GitHub `main`. Vercel reported the production build Ready after a five-second build and assigned the production alias. Seven deployed files, including the engine, Solo worker, Setup, and Traditional Chinese strings, matched the release commit. The deployment's 30-minute error and fatal log query returned zero records. [Production site](https://chaosmate.vercel.app) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/33NTn6sJ6Zz1VmpwVXZ7Q1xgfb68)
+- Released Cloudflare Worker version `e443e97d-c16f-47ef-9895-3ebebb2359e8` after the Vercel site went live. The Worker serves all traffic with engine `985f469e`. Two production browser sessions opened an Online room, synced e2–e4, and closed the room.
+- Production Chrome verified Solo from Setup as White on an English desktop and as Black with Traditional Chinese at 390 px using emulated touch. The browser worker committed the computer's reply and opening move in those cases. Physical-phone playtesting remains open.
 
 ## Solo foundations review (2026-12-13)
 
