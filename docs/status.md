@@ -1,5 +1,12 @@
 # Chaosmate status
 
+## Dragon burn range follow-up (2026-12-13)
+
+- The user confirmed that Here Be Dragons can burn an enemy pawn anywhere on the board. Pass & Play and Online use the same targets. A burn spends a move and awards the pawn's point while the Dragon stays on its square. The existing king-safety, Tin Soldier, and status-card restrictions apply. The existing burn effect and move record carry the result.
+- Updated the card and help in English and Traditional Chinese through the sheet workflow. The help demo shows the Dragon on d4 burning the enemy pawn on h6. Online play verified the Dragon on h3 burning the pawn on b7 after two rook fireballs. Pass & Play verified the burn animation on a target outside knight range.
+- Engine `2a1ba8e5` passed 180 engine and fighter tests, 118 server unit tests, all 22 local room cases, and 6,312 two-browser Online checks. Smoke and reduced Smoke passed 18 each, FX passed 62, Help passed 361, strict i18n passed 62, and i18n DOM passed 260. Reviewed the demo in both languages at 390 × 844 and checked the revised English rule in Collection and inspect at 1440 × 900.
+- Continue at the Split Crown second-click UI approval gate. This is a local follow-up to the match foundations.
+
 ## Current milestone — Split Crown chosen landing foundations (2026-12-13)
 
 - Built the [approved chosen landing rule](design/pre-solo.md#split-crown) in the main session in Balanced mode. Pass & Play and Online share the same legality for a selected home-half square. For that square, the authority samples the six ordered pairs of distinct rook, bishop, and knight types. Standard timeouts keep one entry per eligible queen, then sample a legal square and roll the types. End checks still scan for a cast escape without enumerating every type pair.

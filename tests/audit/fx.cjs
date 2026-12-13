@@ -207,13 +207,14 @@ async function statusRun() {
     ok(d['fx-scorch'] === 1 && await page.eval('CM.fx.played().includes("scorch")'), `scorch draws its board scene (${JSON.stringify(d)})`);
     // Real ranged moves: the mover stays; a projectile flies from it.
     const setBoard = b => page.eval(sqs => { const s = CM.match.s, b = s.b.slice(); for (const [i, p] of Object.entries(sqs)) b[i] = p; CM.match.s = {...s, b}; CM.bus.emit('reveal', {seat: 'White', newest: null}); return true; }, b);
-    await setBoard({36: 'D', 19: 'p'});
+    await setBoard({36: 'D', 11: 'p'});
     await page.wait(300);
     await reset(page);
-    await page.eval(() => { CM.session.select(36); CM.session.select(19); return true; });
+    await page.click('[data-sq="36"]');
+    await page.click('[data-sq="11"].is-target');
     await page.wait(300);
     d = await page.eval('window.__fxOnly().reduce((o, f) => { const c = f.cls.split(" ")[0]; o[c] = (o[c] || 0) + 1; return o; }, {})');
-    ok(d['fx-orb'] === 5 && d['fx-ghost'] === 1 && !d['fx-capture'] && await page.eval('CM.match.s.b[36] === "D" && CM.match.s.b[19] === ""'), `burn: five embers fly from the Dragon, which stays; the pawn's ghost; no capture shards (${JSON.stringify(d)})`);
+    ok(d['fx-orb'] === 5 && d['fx-ghost'] === 1 && !d['fx-capture'] && await page.eval('CM.match.s.b[36] === "D" && CM.match.s.b[11] === ""'), `distant burn: five embers fly from the Dragon, which stays; the pawn's ghost; no capture shards (${JSON.stringify(d)})`);
     await passTurn(page);
     await page.eval(() => { const s = CM.match.s, b = s.b.slice(); b[24] = 'r'; b[25] = 'p'; b[26] = 'P'; b[29] = 'D'; CM.match.s = {...s, b}; CM.bus.emit('reveal', {seat: 'Black', newest: null}); return true; });
     await page.wait(300);

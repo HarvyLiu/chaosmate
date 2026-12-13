@@ -759,7 +759,7 @@ async function splitCrown() {
 
     await p2.eval('window.__old = 1');
     await p2.send('Page.reload');
-    await p2.waitFor('!window.__old && window.CM && CM.shell.current() === "title"', 10000);
+    await p2.waitFor('!window.__old && window.CM?.shell?.current() === "title"', 10000);
     await installHooks(p2);
     await watchScenes(p2);
     await press(p2, '.title [data-return]');
@@ -815,7 +815,12 @@ async function dragon() {
         const b = shot.view.s.b;
         ok(b[sq('h8')] === 'r' && b[sq('h7')] === 'p' && b[sq('h4')] === 'P' && b[sq('h3')] === 'D', `${page.name} sees shot ${n} with both blockers and both pieces still in place`);
       }
-      await play(white, n === 1 ? 'a2' : 'a3', n === 1 ? 'a3' : 'a4');
+      if (n === 1) await play(white, 'a2', 'a3');
+    }
+    await play(white, 'h3', 'b7');
+    for (const page of [white, black]) {
+      const burn = await waitFrame(page, f => f.events?.some(e => e.name === 'effect' && e.detail.kind === 'burn' && e.detail.at === sq('b7')));
+      ok(burn.view.s.b[sq('h3')] === 'D' && !burn.view.s.b[sq('b7')] && burn.view.lastMove.captured === 'p', `${page.name} sees the Dragon burn a distant enemy pawn and stay put`);
     }
     await black.waitFor('CM.match.phase === "play" && CM.session.activeSeat() === "Black"');
     await boardFree(black);

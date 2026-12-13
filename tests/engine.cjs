@@ -484,7 +484,7 @@ test('st review: a Snare after a defended duel still offers its squares',()=>{co
 // Cards v2 stage 4: Here Be Dragons (docs/design/cards-v2.md 2.9 and 8).
 const knights=extra=>board({[sq('b1')]:'N',[sq('g1')]:'N',[sq('c1')]:'B',...extra});
 test('dr: Here Be Dragons is a Jester card, never a law',()=>{
- assert.deepEqual(cards.dragon,[6,'Here Be Dragons','Lose a bishop; your knights fuse into a Dragon that burns pawns. Enemy pawns gain Cold Feet.']);
+ assert.deepEqual(cards.dragon,[6,'Here Be Dragons','Lose a bishop. Fuse two knights. The Dragon burns any enemy pawn. Enemy pawns get Cold Feet.']);
  assert.ok(!LAWFUL.has('dragon'));assert.equal(SLOT.dragon,undefined);});
 test('dr: played on one of exactly two knights, with a bishop',()=>{const s=knights();
  assert.deepEqual(legal(s,sq('g1'),'dragon').sort((a,b)=>a-b),[sq('e2'),sq('f3'),sq('h3')].sort((a,b)=>a-b));
@@ -509,12 +509,35 @@ test('dr: the Dragon jumps like a knight; knight cards do not apply to it',()=>{
  const jumps=['c6','e6','b5','f5','b3','f3','c2','e2'].map(sq).sort((a,b)=>a-b);assert.deepEqual(legal(s,sq('d4')).sort((a,b)=>a-b),jumps);
  for(const c of ['feint','relay','echo','ferryman'])assert.deepEqual(legal(s,sq('d4'),c).sort((a,b)=>a-b),jumps,c);
  assert.ok(legal(s,sq('d4'),'tin').length,'Tin Soldier may move a Dragon');});
-test('dr: the Dragon burns an enemy pawn and stays; no duel; it scores the pawn',()=>{const s=board({[sq('d4')]:'D',[sq('e6')]:'p'});
- const n=move(s,sq('d4'),sq('e6'));assert.equal(n.b[sq('d4')],'D');assert.equal(n.b[sq('e6')],'');assert.equal(n.turn,'Black');
- assert.equal(n.lastMove.captured,'p');assert.equal(n.lastMove.credit,'White');assert.deepEqual(n.lastMove.effects.find(e=>e.kind==='burn'),{kind:'burn',at:sq('e6'),piece:'p'});
- s.mode='duel';assert.equal(duelOpens(s,sq('d4'),sq('e6')),false);
- const chk=board({63:'',[sq('e1')]:'K',[sq('d2')]:'p',[sq('c4')]:'D'});assert.ok(legal(chk,sq('c4')).includes(sq('d2')),'a burn answers a pawn check');
- assert.ok(!legal(board({[sq('d4')]:'D',[sq('e6')]:'p'}),sq('d4'),'tin').includes(sq('e6')),'a status card moves the Dragon: no burn');});
+test('dr: the Dragon can burn an enemy pawn anywhere and stays, scoring without a duel',()=>{
+ const from=sq('d4'),near=sq('e6'),far=sq('a7'),friendly=sq('e2'),rook=sq('b6');
+ const s=board({[from]:'D',[near]:'p',[far]:'p',[friendly]:'P',[rook]:'r'});
+ s.mode='duel';
+ const targets=legal(s,from);
+ assert.equal(targets.filter(at=>at===near).length,1,'the knight-range pawn appears once');
+ assert.ok(targets.includes(far)&&!targets.includes(friendly)&&!targets.includes(rook));
+ assert.equal(duelOpens(s,from,far),false);
+ assert.equal(threat(s,sq('a8'),'Black'),false,'burn range does not give check');
+ const n=move(s,from,far);
+ assert.equal(n.b[from],'D');assert.equal(n.b[far],'');assert.equal(n.turn,'Black');
+ assert.equal(n.lastMove.captured,'p');assert.equal(n.lastMove.credit,'White');
+ assert.deepEqual(n.lastMove.effects.find(e=>e.kind==='burn'),{kind:'burn',at:far,piece:'p'});
+ assert.deepEqual(actionScore(s,n,{t:'move'}),{gain:1,scorer:'White'});
+ assert.ok(!legal(s,from,'tin').some(at=>at===near||at===far),'a status card moves the Dragon');
+ s.status=[{kind:'shield',at:far,owner:'Black',plies:1}];
+ assert.ok(!legal(s,from).includes(far),'an active shield blocks the burn');
+ const black=board({[from]:'d',[sq('b2')]:'P',[sq('h7')]:'p'});
+ black.turn='Black';
+ assert.ok(legal(black,from).includes(sq('b2'))&&!legal(black,from).includes(sq('h7')));
+ const chk=board({63:'',[sq('e1')]:'K',[sq('d2')]:'p',[sq('a6')]:'p',[sq('c8')]:'D'});
+ assert.ok(legal(chk,sq('c8')).includes(sq('d2')),'a distant burn answers a pawn check');
+ assert.ok(!legal(chk,sq('c8')).includes(sq('a6')),'a distant burn must resolve check');
+ const mate=board({0:'',[sq('f2')]:'k',[sq('e5')]:'b',[sq('g2')]:'p'});
+ assert.equal(ending(mate),'Black wins \u00b7 checkmate');
+ mate.b[sq('c8')]='D';
+ assert.deepEqual([...legalActions(mate)].map(({from,to})=>[from,to]),[[sq('c8'),sq('g2')]]);
+ assert.equal(ending(mate),'','the distant burn is the only check escape');
+});
 test('dr: until it has two scorch marks only a knight or a Dragon captures a Dragon',()=>{const at=sq('d5');
  const can=(p,from,marks)=>{const s=board({[at]:'d',[from]:p});if(marks)s.status=[{kind:'scorch',at,owner:'White',n:marks}];return legal(s,from).includes(at);};
  assert.equal(can('Q',sq('d1')),false);assert.equal(can('B',sq('a2')),false);assert.equal(can('P',sq('e4')),false);assert.equal(can('K',sq('e4')),false);

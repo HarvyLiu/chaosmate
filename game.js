@@ -45,7 +45,7 @@ const cards={
  snare:[3,'Snare','Make a normal move, then hide a snare in your half. An enemy non-king that steps on it dies.'],
  potion:[6,'Love Potion','Move your queen. For 5 turns, an enemy she ends beside joins you. If she checks, all defect.'],
  plague:[6,'Plague Rat','Infect your pawn, knight or rook and move it. Neighbours catch it; the sick die in 3 turns.'],
- dragon:[6,'Here Be Dragons','Lose a bishop; your knights fuse into a Dragon that burns pawns. Enemy pawns gain Cold Feet.'],
+ dragon:[6,'Here Be Dragons','Lose a bishop. Fuse two knights. The Dragon burns any enemy pawn. Enemy pawns get Cold Feet.'],
  chaos:[5,'Pandemonium','How to win: checkmate. Every move card played from now on becomes a law for both sides.'],
  split:[6,'Split Crown','Split your queen into two random, linked pieces. Lose one, lose both. Merging takes a turn.']};
 const SPLIT_CROWN='split';
@@ -62,7 +62,7 @@ const PIECE_OF={tin:'pnbrqd',cloak:'pnbrqd',duckling:'p',blunder:'k',potion:'q',
 const marked=(s,at,kind)=>!!s.status&&s.status.some(x=>x.at===at&&x.kind===kind),flip=p=>p===p.toUpperCase()?p.toLowerCase():p.toUpperCase();
 // Here Be Dragons (docs/design/cards-v2.md 2.9 and 8): a Dragon ('d'/'D') jumps like a knight. Scorch marks are a status
 // {kind:'scorch', at, owner (the army that fired), n} that travels with the Dragon. A ranged move leaves the mover where it
-// is: a Dragon aimed at an enemy pawn burns it ('burn'); a rook aimed at an enemy Dragon with fewer than two marks throws a
+// is: a Dragon can burn an enemy pawn anywhere ('burn'); a rook aimed at an enemy Dragon with fewer than two marks throws a
 // fireball ('fire'). Blunderbuss: a king with a gun shoots a non-king two squares away in a line ('shot'). All are read from
 // the board, so a move needs no new field.
 const scorch=(s,at)=>{const x=s.status&&s.status.find(y=>y.kind==='scorch'&&y.at===at);return x?x.n:0;};
@@ -143,10 +143,20 @@ function targets(s,i,card,attack=false){const b=s.b,p=b[i];if(!p)return [];const
  if(t==='k'&&marked(s,i,'gun'))for(const [a,h] of all){const m=dest(a,h),j=dest(2*a,2*h);
   if(m>=0&&j>=0&&!b[m]&&(!b[j]||side(b[j])!==c)&&(attack||b[j]&&b[j].toLowerCase()!=='k'))out.push(j);}
  return dragons(s,i,card,attack,uniq(out).filter(j=>!(b[j]&&side(b[j])!==c&&marked(s,j,'shield'))&&!(!attack&&t==='p'&&j===s.ep&&!b[j]&&marked(s,j-8*d,'shield'))));}
-// Dragons: an enemy Dragon with fewer than two scorch marks is captured only by a knight or a Dragon, and a rook with no card
-// may throw a fireball at it from anywhere on its rank or file, through pieces. Attacks are unchanged, so threat() is too.
-function dragons(s,i,card,attack,out){const b=s.b,foe=side(b[i])==='White'?'d':'D';if(attack||!b.includes(foe))return out;const t=b[i].toLowerCase();
- if(t!=='n'&&t!=='d')out=out.filter(j=>!(b[j]===foe&&scorch(s,j)<2));
+// A Dragon can burn an unshielded enemy pawn across the board. Rooks can scorch an enemy Dragon
+// through pieces, and only knights and Dragons can capture it before two hits. Check uses normal attacks.
+function dragons(s,i,card,attack,out){if(attack)return out;
+ const b=s.b,t=b[i].toLowerCase(),white=side(b[i])==='White';
+ if(t==='d'){
+  if(!PIECE_OF[card]){
+   const pawn=white?'p':'P';
+   for(let j=0;j<64;j++)if(b[j]===pawn&&!out.includes(j)&&!marked(s,j,'shield'))out.push(j);
+  }
+  return out;
+ }
+ const foe=white?'d':'D';
+ if(t==='n'||!b.includes(foe))return out;
+ out=out.filter(j=>!(b[j]===foe&&scorch(s,j)<2));
  if(t==='r'&&card==null)for(let j=0;j<64;j++)if(b[j]===foe&&scorch(s,j)<2&&(j%8===i%8||j>>3===i>>3))out.push(j);
  return out;}
 // A pawn reaches at most two files and two ranks away (Tunnel aside), so a far pawn is skipped without building its targets.

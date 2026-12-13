@@ -242,12 +242,12 @@
         ['capture', 'help.label.hardtokill', 'help.dragon.fine.3.text'],
         ['warn', 'help.label.fireballs', 'help.dragon.fine.4.text'],
         ['warn', 'help.label.thecurse', 'help.dragon.fine.5.text']],
-      {crop: 'c1:h6', board: 'Kg1 Nf3 Ne2 Bc1 pe6 pf4 rh4 bf6 ke8', steps: [
+      {crop: 'c1:h6', board: 'Kg1 Nf3 Ne2 Bc1 ph6 pf4 rh4 bf6 ke8', steps: [
         {say: 'help.dragon.say.1'}, {play: true}, {pick: 'f3'},
         {say: 'help.dragon.say.2'}, {move: 'f3-d4'},
         {say: 'help.dragon.say.3'},
         {say: 'help.dragon.say.4'}, {reply: 'h4-d4'},
-        {say: 'help.dragon.say.5'}, {pick: 'd4', plain: true}, {reply: 'd4-e6'},
+        {say: 'help.dragon.say.5'}, {pick: 'd4', plain: true}, {reply: 'd4-h6'},
         {say: 'help.dragon.say.6'}, {reply: 'h4-d4'},
         {reply: 'g1-g2'}, {say: 'help.dragon.say.7'}, {reply: 'f6-d4'}]}),
     split: H('board', 'help.split.why',
