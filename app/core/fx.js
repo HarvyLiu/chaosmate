@@ -379,6 +379,34 @@
       {opacity: 1, transform: `translate(${dx}px, ${dy}px) rotate(0deg) scale(${end})`, offset: .85},
       {opacity: 0, transform: `translate(${dx}px, ${dy}px) scale(${end})`}], {duration: 520, easing: 'cubic-bezier(0.3, 0, 0.2, 1)'});
   }
+  function showOpponentCard(d) {
+    const seat = CM.session.playerSeat();
+    if (!seat || seat === d.seat || !cards[d.card]) return;
+    const boardBox = visible(board()), source = visible(document.querySelector('[data-fan]')) || visible(barOf(d.seat));
+    if (!boardBox || !source) return;
+    const width = Math.min(152, Math.round(boardBox.width * .34));
+    const x = boardBox.right + width + 24 <= innerWidth ? boardBox.right + 12 : boardBox.left + 8;
+    const y = Math.min(boardBox.top + 8, innerHeight - width * 1.4 - 8);
+    const layer = tableLayer();
+    layer.querySelector('.fx-played-card')?.getAnimations().forEach(a => a.cancel());
+    const card = el('fx-played-card', {left: x + 'px', top: y + 'px', '--card-w': width + 'px'}, layer);
+    if (!card) return;
+    card.innerHTML = CM.card(d.card, {variant: 'full'});
+    if (reduced()) {
+      run(card, [{opacity: 0}, {opacity: 1, offset: .12}, {opacity: 1, offset: .85}, {opacity: 0}], {duration: 900, easing: 'linear'});
+      return;
+    }
+    const dx = source.left + (source.width - width) / 2 - x, dy = source.top + (source.height - width * 1.4) / 2 - y;
+    const slot = document.querySelector('[data-played]'), landing = visible(slot), rail = visible(slot?.closest('.tbl__right'));
+    const fits = landing && rail && landing.top >= rail.top && landing.bottom <= rail.bottom;
+    const finish = fits ? `translate(${landing.left + (landing.width - width) / 2 - x}px, ${landing.top + (landing.height - width * 1.4) / 2 - y}px) scale(${landing.width / width})` : 'none';
+    run(card, [
+      {opacity: 0, transform: `translate(${dx}px, ${dy}px) scale(.35)`, easing: ease()},
+      {opacity: 1, transform: 'none', offset: .22},
+      {opacity: 1, transform: 'none', offset: .81, easing: ease()},
+      {opacity: 0, transform: finish}
+    ], {duration: 1000, easing: 'linear'});
+  }
   function sweep(target, c, o) {
     const r = visible(target);
     if (!r) return;
@@ -430,6 +458,7 @@
     const M = CM.match, s = M.s, rank = d.card && cards[d.card] ? cards[d.card][0] : -1;
     const land = reduced() ? 0 : LAND;
     boardFx.move(d);
+    if (d.card) showOpponentCard(d);
     note(d.card ? `cast:${rank}` : 'move');
     const lm = M.lastMove, rangedHit = !!(lm && lm.from === d.from && lm.to === d.to && (lm.effects || []).some(x => RANGED.has(x.kind) && x.at === d.to));
     const landed = CARD_STATUS[d.card] && d.outcome !== 'defended' && s && (s.status || []).some(x => x.kind === CARD_STATUS[d.card] && x.at === d.to);

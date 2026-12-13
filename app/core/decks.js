@@ -70,7 +70,7 @@
     }
     return true; // An unfinished deck is a valid saved draft; setup checks its size.
   }
-  // Match-only deck. Choose among eligible IDs each slot, using the match's settings even on rematch.
+  // Choose among eligible IDs for each slot using the supplied settings.
   function randomDeck(random, settings = cfg()) {
     const list = [], ids = pool(settings), count = size(settings);
     while (list.length < count) {
@@ -137,7 +137,11 @@
     store();
     CM.bus.emit('deck', {seat, list: get(seat)});
   }
+  function randomize(seat, random = Math.random) {
+    check(seat);
+    return commit(seat, randomDeck(random));
+  }
   const ready = seat => get(seat).length === size();
   reload();
-  CM.decks = {pool, size, cap, quotas, reason, valid, trim, starter, randomDeck, get, add, remove, reset, ready, key, reload};
+  CM.decks = {pool, size, cap, quotas, reason, valid, trim, starter, randomDeck, get, add, remove, reset, randomize, ready, key, reload};
 })();

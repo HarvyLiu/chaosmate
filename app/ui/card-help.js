@@ -190,9 +190,9 @@
     blunder: H('status', 'help.blunder.why',
       [['capture', 'help.label.theshot', 'help.blunder.fine.1.text'],
         ['warn', 'help.label.limits', 'help.blunder.fine.2.text'], ['check', 'help.label.reach', 'help.blunder.fine.3.text']],
-      {crop: 'c1:g6', board: 'Ke1 ne4 kg5', steps: [
-        {say: 'help.blunder.say.1'}, {play: true}, {pick: 'e1'}, {move: 'e1-e2'},
-        {reply: 'g5-g6'}, {pick: 'e2', plain: true}, {say: 'help.blunder.say.2'}, {reply: 'e2-e4'}]}),
+      {crop: 'c1:g6', board: 'Ke1 re3 nc3 kg5', check: true, steps: [
+        {say: 'help.blunder.say.1'}, {play: true}, {pick: 'e1'}, {move: 'e1-e3'},
+        {reply: 'g5-g6'}, {pick: 'e1', plain: true}, {say: 'help.blunder.say.2'}, {reply: 'e1-c3'}]}),
     snare: H('status', 'help.snare.why',
       [['place', 'help.label.afteryourmove', 'help.snare.fine.1.text'],
         ['capture', 'help.label.springs', 'help.snare.fine.2.text'],

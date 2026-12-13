@@ -323,7 +323,7 @@ const sq=n=>'abcdefgh'.indexOf(n[0])+8*(8-Number(n[1]));
 const seats=n=>({s:n,hands:{White:[],Black:[]},decks:{White:[],Black:[]},used:{White:[],Black:[]}});
 const kinds=(n,at)=>(n.status||[]).filter(x=>x.at===at).map(x=>x.kind).sort();
 const stat=(n,kind)=>(n.status||[]).find(x=>x.kind===kind);
-const STATUS_CARDS={tin:[1,82],cloak:[2,77],duckling:[2,84],blunder:[3,84],snare:[3,92],potion:[6,92],plague:[6,91]};
+const STATUS_CARDS={tin:[1,82],cloak:[2,77],duckling:[2,84],blunder:[3,84],snare:[3,92],potion:[6,90],plague:[6,91]};
 test('st the seven status cards: ranks, texts within 92, never laws',()=>{
  for(const [k,[rank,len]] of Object.entries(STATUS_CARDS)){assert.ok(cards[k],k);assert.equal(cards[k][0],rank,k);assert.equal(cards[k][2].length,len,k);
   assert.ok(!LAWFUL.has(k),k);assert.ok(!SLOT[k],k);assert.ok(cardReady(start(),k),k);}
@@ -394,6 +394,27 @@ test('st blunderbuss: never shoots a king, never into check; the king stays and 
  assert.ok(legal(s,sq('d1')).includes(sq('d3')),'the king does not move onto the rook\'s rank');const n=move(s,sq('d1'),sq('d3'));assert.equal(n.b[sq('d3')],'');assert.equal(n.b[sq('d1')],'K');assert.equal(stat(n,'gun').at,sq('d1'));
  const p=board({63:'',[sq('d1')]:'K',[sq('d3')]:'n',[sq('d8')]:'r'});p.status=[{kind:'gun',at:sq('d1'),owner:'White',plies:5}];assert.ok(!legal(p,sq('d1')).includes(sq('d3')),'the knight shields the king from the d8 rook');
  const k=board({63:'',[sq('d1')]:'K',0:'',[sq('d3')]:'k'});k.status=[{kind:'gun',at:sq('d1'),owner:'White',plies:5}];assert.ok(!legal(k,sq('d1')).includes(sq('d3')),'never a king');});
+test('Blunderbuss equips and shoots the checking rook on the same ply', () => {
+ const from=sq('a1'),to=sq('a3'),action={t:'move',from,to,card:'blunder',promo:null,place:null};
+ const s=board({0:'',63:'',[from]:'K',[to]:'r',[sq('c2')]:'b',[sq('c3')]:'k'});
+ s.mode='duel';
+ assert.equal(ending(s),'Black wins · checkmate');
+ assert.equal(ending(s,['blunder']),'');
+ assert.deepEqual(randomAction(s,()=>0,['blunder']),action);
+ assert.ok(actionLegal(s,action,['blunder']));
+ assert.equal(duelOpens(s,from,to,'blunder'),false);
+ const n=resolveAction(s,action);
+ assert.equal(n.b[from],'K');
+ assert.equal(n.b[to],'');
+ assert.deepEqual(stat(n,'gun'),{kind:'gun',at:from,owner:'White',plies:8});
+ assert.deepEqual(n.lastMove.effects,[{kind:'shot',at:to,piece:'r'}]);
+ assert.deepEqual(actionScore(s,n,action),{gain:5,scorer:'White'});
+ s.b[sq('h1')]='r';
+ assert.equal(actionLegal(s,action,['blunder']),false,'the shot must clear every check');
+ s.b[sq('h1')]='';
+ s.b[to]='n';
+ assert.equal(actionLegal(s,action,['blunder']),false,'the cast shoots only a checker');
+});
 // 2.5 Snare
 test('st snare: a normal move, then a hidden snare on an empty square of your half',()=>{const s=board({52:'P'});
  const p=picks(s,52,44,undefined,'snare');assert.ok(p.includes(sq('a3')));assert.ok(!p.includes(44));assert.ok(p.every(q=>q>=32));assert.ok(!p.includes(63));
@@ -431,6 +452,41 @@ test('st love potion: a check while charmed defects her and every follower; ille
 test('st love potion: followers stay converted after the charm ends',()=>{const s=board({[sq('d4')]:'Q',[sq('e5')]:'N'});
  s.status=[{kind:'charm',at:sq('d4'),owner:'White',plies:1},{kind:'follower',at:sq('e5'),owner:'White',plies:1}];const n=move(s,sq('d4'),sq('d3'));
  assert.equal(n.b[sq('e5')],'N');assert.equal((n.status||[]).length,0);});
+test('Love Potion permits the queen to save the checked king with a legal conversion', () => {
+ const from=sq('d6'),to=sq('f4'),checker=sq('g4'),other=sq('e4');
+ const s=board({63:'',[sq('f2')]:'K',[from]:'Q',[checker]:'n',[other]:'p',[sq('g3')]:'d'});
+ const action={t:'move',from,to,card:'potion',place:checker,promo:null};
+ assert.ok(threat(s,sq('f2'),'White'));
+ assert.deepEqual(picks(s,from,to,undefined,'potion'),[checker]);
+ assert.ok(actionLegal(s,action,['potion']));
+ assert.ok(!actionLegal(s,{...action,place:other},['potion']));
+ assert.ok(!actionLegal(s,{...action,place:null},['potion']));
+ assert.equal(resolveAction(s,action).b[checker],'N');
+ s.status=[{kind:'charm',at:from,owner:'White',plies:2}];
+ assert.ok(actionLegal(s,{...action,card:null}));
+ s.b[checker]='';
+ assert.ok(!picks(s,from,to).includes(sq('g3')),'Dragons are immune even when adjacent');
+});
+test('the end check sees an escape that needs a fresh Love Potion', () => {
+ const s=board({0:'',63:'',[sq('a1')]:'K',[sq('c3')]:'k',[sq('c2')]:'n',
+  [sq('c4')]:'b',[sq('b8')]:'r',[sq('f3')]:'Q'});
+ assert.equal(ending(s),'Black wins · checkmate');
+ assert.equal(ending(s,['potion']),'');
+ assert.ok([...legalActions(s,['potion'])].some(a=>a.from===sq('f3')&&a.to===sq('d1')&&a.place===sq('c2')));
+});
+test('an adjacent king makes the charmed queen and her followers defect before checking safety', () => {
+ const from=sq('d4'),to=sq('d5'),queen=sq('d6'),follower=sq('b7');
+ const s=board({0:'',63:'',[from]:'K',[queen]:'q',[follower]:'n',[sq('h8')]:'k'});
+ s.status=[{kind:'charm',at:queen,owner:'Black',plies:1},{kind:'follower',at:follower,owner:'Black',plies:1}];
+ const n=move(s,from,to);
+ assert.equal(n.b[to],'K');
+ assert.equal(n.b[queen],'Q');
+ assert.equal(n.b[follower],'N');
+ assert.deepEqual(n.status,[]);
+ assert.deepEqual(n.lastMove.effects,[{kind:'defect',at:[queen,follower]}]);
+ s.b[sq('h5')]='r';
+ assert.ok(!legal(s,from).includes(to),'a rook that still attacks the destination makes the move illegal');
+});
 // 2.7 Plague Rat
 test('st plague rat: the carrier moves, neighbours of both sides catch it, the holy are immune, the sick die 6 plies later',()=>{
  let s=board({[sq('b1')]:'N',[sq('d4')]:'p',[sq('b2')]:'P',[sq('d2')]:'B'});s=move(s,sq('b1'),sq('c3'),'plague');

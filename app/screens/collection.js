@@ -109,7 +109,10 @@
           <p class="cl-rows__empty" hidden>${tx('collection.deck.empty')}</p>
           <footer class="cl-deck__foot">
             <p class="cl-status" role="status" aria-live="polite"></p>
-            <button type="button" class="btn btn--quiet cl-reset" data-reset>${tx('collection.reset')}</button>
+            <div class="cl-deck__actions">
+              <button type="button" class="btn btn--quiet cl-reset" data-random-deck>${tx('collection.random')}</button>
+              <button type="button" class="btn btn--quiet cl-reset" data-reset>${tx('collection.reset')}</button>
+            </div>
           </footer>
         </div>
       </aside>
@@ -399,6 +402,14 @@
       actions: [{label: CM.t('collection.reset.keep'), kind: 'quiet', autofocus: true}, {label: CM.t('collection.reset.do'), kind: 'danger', onClick: () => CM.decks.reset(seat)}]
     });
   }
+  function confirmRandomDeck() {
+    const seat = st.seat, body = document.createElement('p');
+    body.textContent = CM.t('collection.random.text', {n: CM.decks.size()});
+    CM.shell.dialog({title: CM.t('collection.random'), body, actions: [
+      {label: CM.t('collection.reset.keep'), kind: 'quiet', autofocus: true},
+      {label: CM.t('collection.random.apply'), kind: 'primary', onClick: () => CM.decks.randomize(seat)}
+    ]});
+  }
 
   // Portrait and compact landscape (phones) use the collapsible bottom sheet.
   const isSheet = () => /\bis-(portrait|compact)\b/.test(document.documentElement.className);
@@ -442,6 +453,7 @@
     else if (T('[data-back]')) { if (st.back === 'online') CM.shell.go('online', {mode: 'lobby'}); else CM.shell.go(st.back === 'setup' ? 'setup' : 'title'); }
     else if (T('[data-setup]')) CM.shell.go('setup');
     else if (T('[data-reset]')) confirmReset();
+    else if (T('[data-random-deck]')) confirmRandomDeck();
     else if (T('[data-search-toggle]')) setSearch(!st.searchOpen, true);
     else if (T('[data-handle]')) setSheet(!st.sheetOpen);
     else if (T('[data-scrim]')) setSheet(false);

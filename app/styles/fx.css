@@ -15,6 +15,7 @@
 .fx-veil--dim { inset: 0; background: rgba(11, 32, 25, .5); }
 .fx-beam { transform-origin: 50% 100%; background: linear-gradient(0deg, var(--gold), rgba(244, 193, 79, 0)); }
 .fx-float { font: 800 1rem/1 var(--font-ui); color: var(--gold); text-shadow: 0 2px 0 var(--felt-0); white-space: nowrap; }
+.fx-played-card { z-index: 1; filter: drop-shadow(0 5px 10px rgba(0, 0, 0, .45)); }
 .fx-table > .fx-sweep { opacity: 1; overflow: hidden; }
 .fx-sweep > i { position: absolute; top: -50%; bottom: -50%; left: 0; width: 40%; opacity: 0;
   background: linear-gradient(90deg, transparent, var(--c), transparent); }

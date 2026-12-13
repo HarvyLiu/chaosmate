@@ -283,6 +283,10 @@ async function cardRun() {
     await passTurn(page);
     await page.wait(1000);
     ok(await page.eval('getComputedStyle(document.querySelector(".tbl__played")).visibility === "visible" && !!document.querySelector(".tbl__played .cm-card")'), 'Last played shows the played card');
+    ok(await page.eval(() => {
+      const rail = document.querySelector('.tbl__right');
+      return rail.scrollWidth === rail.clientWidth && getComputedStyle(rail).overflowX === 'hidden';
+    }), 'Last played fits the right rail without horizontal scroll');
     await page.screenshot(path.join(shots, 'table-card-1366x768.png'));
     await page.click('.tbl__moves [data-moves-open]');
     await page.waitFor('document.querySelector(".details-dialog[open]")');

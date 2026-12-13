@@ -327,6 +327,77 @@ async function clockExpiry(page) {
     !CM.session.submitComputer(CM.session.soloToken(), {t: 'move', from: 51, to: 43})), 'Classic computer flag ends the match before a late move can commit');
 }
 
+async function cardFollowup(page, touch) {
+  await stage(page, {seat: 'White', pieces: {f2: 'K', a8: 'k', d6: 'Q', g4: 'n', g3: 'd', e4: 'p'},
+    hands: {White: [], Black: []}, piles: {White: [], Black: []},
+    status: [{kind: 'charm', at: at('d6'), owner: 'White', plies: 4}]});
+  await enter(page, touch);
+  const square = name => `[data-sq="${at(name)}"]`;
+  await press(page, square('d6'), touch);
+  await press(page, square('f4'), touch);
+  check(await page.eval(target => CM.match.phase === 'place' && CM.match.placing.squares.join() === String(target) &&
+    document.querySelector('[data-ask]:not([hidden])'), at('g4')), 'Love Potion offers the conversion that saves the king');
+  await press(page, square('g4'), touch);
+  check(await page.eval((target, dragon) => CM.match.s.b[target] === 'N' && CM.match.s.b[dragon] === 'd', at('g4'), at('g3')),
+    'the knight turns and the Dragon stays immune');
+
+  await stage(page, {seat: 'White', pieces: {a1: 'K', a3: 'r', c2: 'b', c3: 'k'},
+    hands: {White: ['blunder'], Black: []}, piles: {White: [], Black: []}});
+  await enter(page, touch);
+  check(await page.eval('CM.session.arm(0)'), 'Blunderbuss in hand can be armed under check');
+  await press(page, square('a1'), touch);
+  await press(page, square('a3'), touch);
+  check(await page.eval((king, rook) => CM.match.s.b[king] === 'K' && !CM.match.s.b[rook] &&
+    CM.match.s.status.some(x => x.kind === 'gun' && x.at === king) && CM.match.lastMove.effects.some(x => x.kind === 'shot'), at('a1'), at('a3')),
+    'playing Blunderbuss shoots the checker and equips the stationary king');
+
+  await stage(page, {seat: 'Black', pieces: {e1: 'K', e8: 'k', d2: 'P'}, hands: {White: ['post'], Black: []},
+    piles: {White: ['dragon', 'watch'], Black: []}});
+  await enter(page, touch);
+  await page.eval('CM.fx.enable(true)');
+  await action(page, move('d2', 'd3', 'post'));
+  await page.waitFor('document.querySelector(".fx-played-card [data-card=post]")');
+  check(await page.eval(reduced => {
+    const card = document.querySelector('.fx-played-card'), anim = card.getAnimations()[0];
+    const frames = anim.effect.getKeyframes();
+    return getComputedStyle(card).pointerEvents === 'none' && !document.querySelector('.fx-played-card [data-card=dragon], .fx-played-card [data-card=watch]') &&
+      frames.some(frame => frame.transform && frame.transform !== 'none') !== reduced;
+  }, touch), 'opponent reveal shows the committed card only and uses a stationary fade under reduced motion');
+  await page.eval(() => { const a = document.querySelector('.fx-played-card').getAnimations()[0]; a.pause(); a.currentTime = 400; });
+  await page.waitFor('getComputedStyle(document.querySelector(".fx-played-card")).opacity === "1"');
+  if (!touch) check(await page.eval('getComputedStyle(document.querySelector("[data-played-face]")).opacity === "0"'),
+    'the rail card waits for the reveal to finish');
+  await snap(page, touch ? 'opponent-card-390-zh' : 'opponent-card-desktop');
+  await page.eval(() => document.querySelector('.fx-played-card').getAnimations()[0].play());
+  await page.waitFor('!document.querySelector(".fx-played-card") && CM.match.phase === "play"');
+  check(await page.eval(() => {
+    const face = document.querySelector('[data-played-face]');
+    return face.dataset.id === 'post' && getComputedStyle(face).opacity === '1';
+  }), 'the revealed card remains in Last Played');
+  await page.eval('CM.fx.enable(null)');
+}
+
+async function randomDeck(page, touch) {
+  await page.eval(() => CM.shell.go('collection', {seat: 'White', back: 'title'}));
+  if (touch) await press(page, '[data-handle]', true);
+  const before = await page.eval(() => ({white: CM.decks.get('White'), black: CM.decks.get('Black')}));
+  await press(page, '[data-random-deck]', touch);
+  check(await page.eval(() => document.querySelector('#dialog-title').textContent === CM.t('collection.random')), 'random deck confirmation is localized');
+  await press(page, '.cm-dialog__actions .btn--quiet', touch);
+  await page.waitFor('!document.querySelector("#dialog[open]")');
+  check(await page.eval(draft => JSON.stringify(CM.decks.get('White')) === JSON.stringify(draft), before.white), 'cancel preserves the saved draft');
+  await press(page, '[data-random-deck]', touch);
+  await press(page, '.cm-dialog__actions .btn--primary', touch);
+  await page.waitFor('!document.querySelector("#dialog[open]")');
+  check(await page.eval(drafts => {
+    const white = CM.decks.get('White');
+    CM.decks.reload();
+    return white.length === CM.decks.size() && CM.decks.valid(white) &&
+      JSON.stringify(white) === JSON.stringify(CM.decks.get('White')) && JSON.stringify(white) !== JSON.stringify(drafts.white) &&
+      JSON.stringify(CM.decks.get('Black')) === JSON.stringify(drafts.black);
+  }, before), 'random deck saves a full legal draft for the chosen seat');
+}
+
 async function fullMatch(preset, side, seed) {
   await cdp.run(url, {reducedMotion: true, fileAccess: false}, async page => {
     await page.eval(s => {
@@ -384,6 +455,8 @@ async function fullMatch(preset, side, seed) {
       await fight(page, touch);
       await worlds(page, touch);
       if (!touch) { await clockExpiry(page); await rematch(page); }
+      await cardFollowup(page, touch);
+      await randomDeck(page, touch);
       check(page.exceptions.length === 0 && page.console.length === 0, JSON.stringify(page.errors()));
     });
   }

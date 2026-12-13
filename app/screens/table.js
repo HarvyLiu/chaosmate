@@ -543,7 +543,9 @@
         el.board.classList.toggle('is-treaty', !!(M.s && M.s.swapped && !M.s.loanMask));
       }
       let t = '';
+      const player = CM.session.playerSeat(), played = M.phase === 'resolving' && player && M.lastMove?.seat !== player && M.lastMove?.card;
       if (M.phase === 'over') { const r = describe(M.result); t = r.detail ? CM.t('table.status.over', {headline: r.headline, detail: r.detail}) : CM.t('table.status.over.bare', {headline: r.headline}); }
+      else if (played) t = CM.t('table.played.by', {player: CM.playerName(M.lastMove.seat), playedCard: played});
       else if (M.seat && M.phase === 'resolving') t = CM.t('table.status.wait');
       else if (M.humanSeat && M.phase === 'play' && !myTurn()) t = CM.t('solo.thinking', {turnArmy: M.s.turn});
       else if (M.s && M.phase === 'play') t = st.splitHint || CM.t('table.status.move', {moverSeat: CM.session.activeSeat(), turnArmy: M.s.turn});

@@ -324,6 +324,24 @@ test('Cards A: seeded games with every stage 2 card agree ply by ply (effects, p
 // Cards v2 stage 3: the seven status cards (statuses, picks, plague, snares) agree ply by ply between session.js and match.js.
 const DECK_S = ['tin', 'tin', 'cloak', 'cloak', 'duckling', 'duckling', 'blunder', 'snare', 'snare', 'potion', 'plague',
   'boots', 'boots', 'tiptoe', 'tiptoe', 'post', 'post', 'watch'];
+test('the local pick flow and room agree on Love Potion and Blunderbuss escapes', () => {
+  const at = name => (8 - Number(name[1])) * 8 + 'abcdefgh'.indexOf(name[0]);
+  for (const fixture of [
+    {card: 'potion', pieces: {a8: 'k', f2: 'K', d6: 'Q', g4: 'n', e4: 'p', g3: 'd'}, from: 'd6', to: 'f4', place: 'g4', effect: 'convert'},
+    {card: 'blunder', pieces: {a1: 'K', a3: 'r', c2: 'b', c3: 'k'}, from: 'a1', to: 'a3', effect: 'shot'}
+  ]) {
+    const p = pair({settings: CARDS_A, decks: {White: DECK_S, Black: DECK_S}, rng: () => mulberry32(22)});
+    inject(p, st => {
+      st.s.b.fill('');
+      for (const [name, piece] of Object.entries(fixture.pieces)) st.s.b[at(name)] = piece;
+      st.s.rights = '';
+      st.hands.White = [fixture.card];
+    });
+    const events = step(p, {from: at(fixture.from), to: at(fixture.to), card: fixture.card,
+      ...(fixture.place && {place: at(fixture.place)})});
+    assert.ok(events.some(e => e.name === 'effect' && e.detail.kind === fixture.effect));
+  }
+});
 test('Status cards: seeded games agree ply by ply (statuses, picks, plague, snares)', () => {
   const seen = {effect: {}, status: {}, plies: 0};
   for (let seed = 1; seed <= 10; seed++) {

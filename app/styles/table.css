@@ -38,7 +38,7 @@
   min-height: 0;
 }
 .tbl__left { grid-area: left; justify-self: end; }
-.tbl__right { grid-area: right; justify-self: start; justify-content: safe center; overflow: auto; }
+.tbl__right { grid-area: right; justify-self: start; justify-content: safe center; overflow-x: hidden; overflow-y: auto; }
 .tbl__menu-row { display: flex; align-items: center; gap: var(--space-3); height: var(--bar-h); flex: none; }
 .tbl__format {
   display: inline-flex; align-items: center; min-height: 30px; padding: 0 var(--space-3);
@@ -68,8 +68,9 @@
 .tbl__obj.is-world::before { box-shadow: inset 0 0 0 1.5px rgba(224, 90, 74, .55); }
 .tbl__obj.is-over::before { box-shadow: inset 0 0 0 1.5px rgba(200, 144, 42, .7); }
 .tbl__obj::after { /* flash ring when the objective changes (opacity only) */
-  content: ""; position: absolute; inset: -4px; border-radius: calc(var(--radius-panel) + 4px);
-  box-shadow: 0 0 0 3px var(--gold), 0 0 24px rgba(244, 193, 79, .6);
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  outline: 3px solid var(--gold); outline-offset: 4px;
+  box-shadow: 0 0 24px 4px rgba(244, 193, 79, .6);
   opacity: 0; pointer-events: none;
 }
 .tbl__obj-mark {
@@ -211,6 +212,7 @@
 .tbl__played-slot { --card-w: 132px; position: relative; width: var(--card-w); aspect-ratio: 5 / 7; border-radius: var(--radius-card); }
 .tbl__played-face { position: absolute; inset: 0; }
 .tbl__played-face .cm-card { pointer-events: none; }
+body:has(> .fx-table > .fx-played-card) .tbl__played-face { opacity: 0; }
 
 /* ---------- Player bars ---------- */
 .bar {

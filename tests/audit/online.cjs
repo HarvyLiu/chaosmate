@@ -731,9 +731,11 @@ async function splitCrown() {
     const watchScenes = p => p.eval(() => {
       CM.fx.enable(true);
       window.__scenes = [];
+      window.__reveals = [];
       new MutationObserver(records => {
         for (const r of records) for (const node of r.addedNodes) {
           if (node.classList?.contains('fx-board')) window.__scenes.push(node.classList[0]);
+          if (node.classList?.contains('fx-played-card')) window.__reveals.push(node.querySelector('[data-card]')?.dataset.card);
         }
       }).observe(document.body, {childList: true, subtree: true});
       return true;
@@ -759,6 +761,8 @@ async function splitCrown() {
     await press(p1, landing);
     await p2.waitFor('CM.match.history.at(-1)?.action === "cast"', 6000);
     await synced(p1, p2, 'after Split Crown');
+    ok(await p1.eval('window.__reveals.length === 0') && await p2.eval('window.__reveals.join() === "split"'),
+      'Online reveals the committed card once on the opponent table');
     const cast = await p2.eval(() => CM.match.history.at(-1));
     ok(cast.from === sq('d1') && cast.to === sq('d3') && cast.to === cast.split.at && cast.card === 'split' &&
       cast.split.first !== cast.split.second, 'cast history stores the chosen landing and distinct rolled pieces');

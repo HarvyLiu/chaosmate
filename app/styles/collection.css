@@ -265,7 +265,8 @@
 .cl-rows__empty { margin: 0; padding: var(--space-4); border-radius: 10px; border: 1.5px dashed rgba(255, 250, 240, .22); color: var(--cream-2); font-size: .9rem; text-align: center; }
 .cl-rows__empty[hidden] { display: none; }
 
-.cl-deck__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-2); border-top: 1px solid rgba(255, 250, 240, .1); }
+.cl-deck__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-2); border-top: 1px solid rgba(255, 250, 240, .1); }
+.cl-deck__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .cl-status { display: flex; align-items: center; gap: var(--space-2); font-weight: 700; color: #ffcfa0; font-size: .95rem; }
 .cl-status::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #ffb070; box-shadow: 0 0 0 3px rgba(255, 176, 112, .2); }
 .cl-status.is-ready { color: #bfe8a9; }
