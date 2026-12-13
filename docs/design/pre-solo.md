@@ -1,6 +1,6 @@
 # Match improvements before Solo
 
-Stage 1 build and Stage 2 Split Crown rules approved on 2026-12-13. Build the match improvements before Solo and use their public match history and hand controls in the Solo build. Keep the existing table style, card frames, and inspect panel.
+Stage 1 build, Stage 2 Split Crown rules, and the chosen landing follow-up were approved on 2026-12-13. Build the match improvements before Solo and use their public match history and hand controls in the Solo build. Keep the existing table style, card frames, and inspect panel.
 
 ## Hand and card history
 
@@ -41,10 +41,10 @@ Split Crown is a **Jester** card in the existing Board category. Its lasting **S
 
 ### Cast and merge
 
-- Cast on one queen in the army you control that turn. The queen becomes a rook, bishop, or knight on her square. A different type appears on a square that was empty at the start of the action on the same army's home half. White uses ranks 1–4 and Black uses ranks 5–8. The authority draws uniformly from the legal combinations of first type, second type, and second square. Each combination has to leave the caster's king safe after the full status step. With zero legal outcomes, the cast is unavailable and the card stays in hand. Both new pieces start with their matching Split marks and can gain new effects that ply, including plague infection.
+- Arm the card, select a queen in the army you control, then select a legal empty square for the second piece in that army's home half. White uses ranks 1–4 and Black uses ranks 5–8. The queen's square holds the first piece. The authority draws uniformly from the six ordered pairs of distinct types from rook, bishop, and knight. The landing must leave the caster's king safe after the full status step. A cast with no legal landing is unavailable and the card stays in hand. Both pieces start with their matching Split marks and can gain new effects that ply, including plague infection.
 - Merge by selecting one member and then its partner while both are in the army you control. Remove both, end their link, and form a queen on the second square before status timers tick. The queen starts free of the pair's piece statuses. Check each direction separately for king safety. An Understudy law can make the same squares a legal swap. Offer an explicit Merge or Swap choice when both are legal.
 - Cast and merge each use one ply. Merge costs no card. Neither action opens a duel or springs or clears a Snare. Both clear en passant and preserve valid castling rights. A created rook gains no castling right. Both can be check escapes. A forced Red Cloak capture takes precedence over both. Split Crown never becomes a law.
-- Explain the random result, shared fate, and full-turn merge in the card inspector. Selecting either member shows its partner and whether merging there is available. Matching marks and the public Active effects panel follow the pieces.
+- Highlight eligible queens first, then legal landing squares. Use the existing board controls and cancel affordances for mouse, touch, and keyboard. Explain player-chosen placement, random types, shared fate, and full-turn merge in the card inspector. Selecting either member shows its partner and whether merging there is available. Matching marks and the public Active effects panel follow the pieces.
 
 ### Links and effect order
 
@@ -55,10 +55,10 @@ Split Crown is a **Jester** card in the existing Board category. Its lasting **S
 
 ### Authority, clocks, and legal actions
 
-- Standard timeouts choose among legal no-card actions, including each legal merge direction once. When no no-card action exists, include one Split Crown action per eligible queen in the ready-card fallback. Roll its outcome separately after selection. An armed card or selected piece does not reserve the timeout choice. Classic keeps its loss on time.
+- Standard timeouts choose among legal no-card actions, including each legal merge direction once. When no no-card action exists, include one Split Crown action per eligible queen in the ready-card fallback. When a cast is picked, sample its landing uniformly, then roll its types at resolution. An armed card or selected piece does not reserve the timeout choice. Classic keeps its loss on time.
 - Use the normal clock adjustment, draw, and world roll once per committed action. Evaluate the current world's victory condition on the settled board before the mate or stalemate scan. The scan includes card-free merges and eligible Split Crown casts from the next seat's ready hand, including in the room's chunked end check.
-- Use distinct move, cast, and merge intents in Pass & Play and Online. A cast identifies the queen's square. A merge identifies both squares in selection order. The room processes deadlines first and verifies the version, active seat, phase, card availability, and shared legality. It persists the resolved cast, pair IDs, and one public history row before broadcasting. Reconnect restores the saved result. Rematch clears pair state and history. Older snapshots without split state have no pairs. Keep Snare redaction in the room view.
-- Future Solo enumerates one cast per eligible queen and one merge per legal destination from its seat-visible state. It can simulate legal cast outcomes on a copy. The match authority validates the submitted action and resolves it with its own randomness.
+- Use distinct move, cast, and merge intents in Pass & Play and Online. A cast identifies the queen and chosen landing square. A merge identifies both squares in selection order. The room processes deadlines first and verifies the version, active seat, phase, card availability, and shared legality. It persists the resolved cast, pair IDs, and one public history row before broadcasting. Reconnect restores the saved result. Rematch clears pair state and history. Older snapshots without split state have no pairs. Keep Snare redaction in the room view.
+- Future Solo enumerates legal queen and landing selections and one merge per legal destination from its seat-visible state. It can simulate each ordered type pair for a legal landing on a copy. The match authority validates the submitted action and resolves it with its own randomness.
 
 ## Build and verification
 

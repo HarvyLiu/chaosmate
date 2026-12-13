@@ -186,12 +186,19 @@ async function suite(page, tag, o) {
   }
   await page.waitFor(curtainOpen, 2000);
   ok(await page.eval('/Trial by Combat/.test(document.querySelector("#dialog .mo-slip").textContent)'), 'curtain repeats the world change');
+  ok(await page.eval('CM.match.lastMove.roll === null && !document.querySelector("#dialog .mo-die")'), 'playing the only held world leaves no roll on the curtain');
   await reveal(page);
   // A world that replaces another names it on the banner (docs/design/chaos-activation.md).
   await page.eval(() => { CM.bus.emit('world', {id: 'race', replaced: 'duel'}); return true; });
   await page.waitFor('document.querySelector("#overlay .mo-banner__replaces")', 2000);
   ok(await page.eval('/Crown Run/.test(document.querySelector(".mo-banner").textContent) && document.querySelector(".mo-banner__replaces").textContent === "Replaces Trial by Combat"'), 'banner: Replaces Trial by Combat');
   if (o.reduced) await page.click('.mo-banner__close'); else await page.waitFor('!document.querySelector("#overlay .mo-banner")', 3000);
+  await play(page, 8, 16); await reveal(page);
+  await page.eval(() => { CM.match.decks.White.push('race'); return true; });
+  await play(page, 62, 45);
+  await page.waitFor(curtainOpen, 3000);
+  ok(await page.eval('CM.match.hands.White.includes("race") && CM.match.lastMove.roll?.woke === null && !!document.querySelector("#dialog .mo-die")'), 'drawing the next dormant world resumes the die, even on a miss');
+  await reveal(page);
 
   // ---- duel: both hands hold cards; the first pick never reaches the second chooser; no hand face is
   // ever visible while the duel or the duel -> curtain swap is up; cover events in order.

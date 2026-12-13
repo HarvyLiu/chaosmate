@@ -77,6 +77,11 @@ const DECKS = {
     settings: {preset: 'Standard'},
     White: ['boots', 'boots', 'watch', 'retreat', 'leap', 'lance', 'ram', 'compass', 'mask', 'split'],
     Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'anchor', 'escort', 'ferryman', 'mirror']
+  },
+  dragon: {
+    settings: {preset: 'Standard'},
+    White: ['boots', 'boots', 'watch', 'retreat', 'leap', 'lance', 'ram', 'compass', 'mask', 'dragon'],
+    Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'anchor', 'escort', 'ferryman', 'mirror']
   }
 };
 const NAMES = {White: '<Jules>', Black: '\u68cb\u53cb'};
@@ -85,7 +90,8 @@ const SEEDS = {
   // White's first draw is the Chaos card and the world die shows its number, 1 (docs/design/chaos-activation.md)
   duel: findSeed(DECKS.duel.White, DECKS.duel.Black, r => r.w[r.w.length - 1] === 'duel' && r.die === 1),
   post: findSeed(DECKS.post.White, DECKS.post.Black, r => r.w[r.w.length - 1] === 'post'),
-  split: findSeed(DECKS.split.White, DECKS.split.Black, r => r.w[r.w.length - 1] === 'split')
+  split: findSeed(DECKS.split.White, DECKS.split.Black, r => r.w[r.w.length - 1] === 'split'),
+  dragon: findSeed(DECKS.dragon.White, DECKS.dragon.Black, r => r.w.at(-1) === 'dragon')
 };
 const sq = name => 'abcdefgh'.indexOf(name[0]) + 8 * (8 - Number(name[1]));
 
@@ -529,6 +535,10 @@ async function duel() {
     await play(p1, 'g1', 'f3', {card: 'duel'});
     for (const p of [p1, p2]) await p.waitFor('CM.match.s.mode === "duel"', 8000);
     ok(true, 'playing the Chaos card sets the world on both pages');
+    for (const p of [p1, p2]) {
+      const update = await waitFrame(p, f => f.events?.some(e => e.name === 'world' && e.detail.id === 'duel'));
+      ok(update.view.lastMove.roll === null && update.events.some(e => e.name === 'draw' && e.detail.roll === null), `${p.name}: the next ordinary draw after playing the only world carries no die`);
+    }
     await p2.waitFor('!!document.querySelector(".mo-banner")', 3000).catch(() => {});
     for (const p of [p1, p2]) await p.waitFor('!document.querySelector(".mo-banner")', 6000);
     await play(p2, 'a7', 'a6');
@@ -781,13 +791,47 @@ async function splitCrown() {
   } finally { await closePlayer(p1); await closePlayer(p2); }
 }
 
+async function dragon() {
+  const white = await openPlayer('White'), black = await openPlayer('Black');
+  const target = `[data-sq="${sq('h3')}"]`;
+  const rook = `[data-sq="${sq('h8')}"]`;
+  try {
+    await startMatch(white, black, 'dragon', SEEDS.dragon);
+    await play(white, 'h2', 'h4');
+    await play(black, 'a7', 'a6');
+    await play(white, 'g1', 'h3', {card: 'dragon'});
+    await white.waitFor('CM.match.phase === "place"');
+    await white.click(`[data-sq="${sq('c1')}"].is-target`);
+    await black.waitFor(`CM.match.phase === "play" && CM.match.s.b[${sq('h3')}] === "D"`);
+
+    for (let n = 1; n <= 2; n++) {
+      await black.waitFor('CM.match.phase === "play" && CM.session.activeSeat() === "Black"');
+      await boardFree(black);
+      await black.click(rook);
+      ok(await black.eval(selector => document.querySelector(selector).classList.contains('is-target'), target), `Online marks fireball ${n} through the two pawns`);
+      await black.click(target);
+      for (const page of [white, black]) {
+        const shot = await waitFrame(page, f => f.events?.some(e => e.name === 'effect' && e.detail.kind === 'scorch' && e.detail.n === n));
+        const b = shot.view.s.b;
+        ok(b[sq('h8')] === 'r' && b[sq('h7')] === 'p' && b[sq('h4')] === 'P' && b[sq('h3')] === 'D', `${page.name} sees shot ${n} with both blockers and both pieces still in place`);
+      }
+      await play(white, n === 1 ? 'a2' : 'a3', n === 1 ? 'a3' : 'a4');
+    }
+    await black.waitFor('CM.match.phase === "play" && CM.session.activeSeat() === "Black"');
+    await boardFree(black);
+    await black.click(rook);
+    ok(await black.eval(selector => !document.querySelector(selector).classList.contains('is-target'), target), 'Online stops fireballs at two marks while ordinary capture is blocked');
+    for (const page of [white, black]) ok(!problems(page).length, `${page.name} has no page errors`);
+  } finally { await closePlayer(white); await closePlayer(black); }
+}
+
 (async () => {
   fs.mkdirSync(shots, {recursive: true});
   try {
     await startWrangler();
     // Optional scenario names on the command line run only those (e.g. \`node tests/audit/online.cjs post\`).
     const only = process.argv.slice(2);
-    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone], ['split', splitCrown]]) {
+    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone], ['split', splitCrown], ['dragon', dragon]]) {
       if (only.length && !only.includes(name)) continue;
       try { await fn(); console.log(`ok   ${name} (passed so far ${passed})`); } catch (e) { console.error(`FAIL ${name}: ${e.message}`); throw e; }
     }

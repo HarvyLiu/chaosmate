@@ -584,16 +584,22 @@ const marks=(id,...names)=>names.map(name=>({kind:'split-link',id,at:sq(name)}))
 const trap=(name,owner='Black')=>({kind:'trap',at:sq(name),owner,seat:owner});
 const sick=(name,plies=1)=>({kind:'sick',at:sq(name),owner:'Black',plies});
 
-test('Split Crown casts only from a ready hand, on either commanded army, and samples each combination once',()=>{
+test('Split Crown casts on the selected home-half square and samples each ordered pair once',()=>{
  for(const [army,queen,other,home] of [['White','b5','g4','a1'],['Black','g4','b5','a8']]){
   const s=splitBoard({h1:'K',h8:'k',b5:'Q',g4:'q'},{turn:army,swapped:true,ep:sq('e3'),mode:'duel'});
-  const action=cast(queen), pool=castOutcomes(s,action.from), original=structuredClone(s);
-  assert.equal(pool.length,30*6);
+  const action={...cast(queen),to:sq(home)},pool=castOutcomes(s,action.from,action.to),original=structuredClone(s);
+  assert.equal(pool.length,6);
   assert.equal(new Set(pool.map(out=>JSON.stringify(out))).size,pool.length);
-  assert.ok(pool.every(x=>x.first!==x.second&&!s.b[x.at]&&(army==='White'?x.at>=32:x.at<32)));
-  assert.ok(!actionLegal(s,action,[])&&!actionLegal(s,cast(other),['split']));
-  assert.deepEqual([...legalActions(s,['split','split'])].filter(x=>x.t==='cast'),[action]);
-  const chosen=pool.find(x=>x.at===sq(home)&&x.second==='r'), i=pool.indexOf(chosen);
+  assert.ok(pool.every(x=>x.first!==x.second&&x.at===action.to));
+  assert.ok(actionLegal(s,action,['split']));
+  assert.ok(!actionLegal(s,action,[])&&!actionLegal(s,{...action,from:sq(other)},['split']));
+  assert.ok(!actionLegal(s,{...action,to:sq(army==='White'?'a8':'a1')},['split']));
+  assert.ok(!actionLegal(s,{...action,to:sq(army==='White'?'h1':'h8')},['split']));
+  const casts=[...legalActions(s,['split','split'])].filter(x=>x.t==='cast');
+  assert.equal(casts.length,30);
+  assert.ok(casts.every(x=>actionLegal(s,x,['split'])));
+  assert.ok(casts.some(x=>x.from===action.from&&x.to===action.to));
+  const chosen=pool.find(x=>x.second==='r'),i=pool.indexOf(chosen);
   let calls=0;
   const n=resolveAction(s,action,{random:()=>{calls++;return (i+0.5)/pool.length;}});
   assert.deepEqual(n.lastMove.split,{id:1,...chosen});
@@ -606,21 +612,28 @@ test('Split Crown casts only from a ready hand, on either commanded army, and sa
  const full=start();
  for(let at=32;at<64;at++)if(!full.b[at])full.b[at]='P';
  assert.deepEqual(castOutcomes(full,sq('d1')),[]);
- assert.ok(!actionLegal(full,cast('d1'),['split']));
- const queens=splitBoard({e1:'K',e8:'k',a3:'Q',h6:'Q'});
- assert.deepEqual([...legalActions(queens,['split','split'])].filter(x=>x.t==='cast'),[cast('h6'),cast('a3')]);
+ assert.ok(!actionLegal(full,{...cast('d1'),to:sq('d4')},['split']));
 });
 
 test('Split Crown blocks a check as the only card/action, with one timeout entry per queen',()=>{
  const s=splitBoard({b7:'k',d7:'p',d8:'Q',a1:'r',a2:'r',a3:'r',h2:'K'});
  assert.equal(ending(s),'Black wins \u00b7 checkmate');
  assert.equal(ending(s,['split']),'');
- assert.deepEqual([...legalActions(s,['split'])],[cast('d8')]);
- assert.deepEqual(randomAction(s,pick(0.99),['split']),cast('d8'));
+ const landings=['b2','c2','d2','e2','f2','g2'].map(sq);
+ assert.deepEqual([...legalActions(s,['split'])],landings.map(to=>({...cast('d8'),to})));
+ assert.deepEqual(randomAction(s,pick(0.99),['split']),{...cast('d8'),to:sq('g2')});
+ assert.ok(!actionLegal(s,{...cast('d8'),to:sq('b3')},['split']));
  const pool=castOutcomes(s,sq('d8'));
  assert.equal(pool.length,36);
- assert.deepEqual([...new Set(pool.map(x=>x.at))],['b2','c2','d2','e2','f2','g2'].map(sq));
+ assert.deepEqual([...new Set(pool.map(x=>x.at))],landings);
  assert.ok(pool.every(x=>{const n=resolveAction(s,cast('d8'),{cast:x});return !threat(n,sq('h2'),'White');}));
+ const twoQueens=splitBoard({b7:'k',d7:'p',e7:'p',d8:'Q',e8:'Q',a1:'r',a2:'r',a3:'r',h2:'K'});
+ assert.equal(ending(twoQueens),'Black wins \u00b7 checkmate');
+ for(const [queenRoll,queen] of [[0.49,'d8'],[0.5,'e8']]){
+  const rolls=[queenRoll,0.99];
+  assert.deepEqual(randomAction(twoQueens,()=>rolls.shift(),['split']),{...cast(queen),to:sq('g2')});
+  assert.equal(rolls.length,0);
+ }
 });
 
 test('Split Crown separates reactive checkmate and stalemate from world wins',()=>{
@@ -628,7 +641,8 @@ test('Split Crown separates reactive checkmate and stalemate from world wins',()
   {status:['g8','g7','h7'].map(name=>({kind:'shield',at:sq(name),owner:'Black',plies:3}))});
  assert.equal(ending(s),'Draw \u00b7 stalemate');
  assert.equal(ending(s,['split']),'');
- assert.deepEqual([...legalActions(s,['split'])],[cast('h8')]);
+ const escapes=[...legalActions(s,['split'])];
+ assert.ok(escapes.length&&escapes.every(x=>x.t==='cast'&&x.from===sq('h8')&&actionLegal(s,x,['split'])));
  const race=splitBoard({a1:'k',h1:'K',h8:'Q'},{mode:'race'});
  assert.equal(ending(race,['split']),'Black wins \u00b7 Crown Run');
  const crossing=splitBoard({b7:'K',h8:'k',b8:'r',c7:'b'},{mode:'race',status:marks(1,'b8','c7')});

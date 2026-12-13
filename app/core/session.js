@@ -242,7 +242,7 @@
   function submit(action) {
     if (!action || M.phase !== 'play' || (link && activeSeat() !== M.seat) || charge()) return false;
     const {t, from, to, card = null, promo = null, place = null} = action;
-    const intent = t === 'cast' ? {t, from} : t === 'merge' ? {t, from, to} : {t, from, to, card, promo, place};
+    const intent = t === 'cast' || t === 'merge' ? {t, from, to} : {t, from, to, card, promo, place};
     const seat = activeSeat();
     return actionLegal(M.s, intent, M.hands[seat], M.used[seat]) && attempt(intent);
   }

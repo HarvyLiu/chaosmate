@@ -392,10 +392,14 @@ function castLandings(s,firstOnly=false){
  }
  return out;
 }
-function castOutcomes(s,from){
- if(s.b[from]!==armyPiece('q',s.turn))return [];
+function castSquares(s,from){
+ return s.b[from]===armyPiece('q',s.turn)?castLandings(s):[];
+}
+function castOutcomes(s,from,to){
+ const squares=castSquares(s,from);
+ const landings=to===undefined?squares:squares.includes(to)?[to]:[];
  const out=[];
- for(const at of castLandings(s))for(const first of SPLIT_TYPES)for(const second of SPLIT_TYPES)
+ for(const at of landings)for(const first of SPLIT_TYPES)for(const second of SPLIT_TYPES)
   if(first!==second)out.push({at,first,second});
  return out;
 }
@@ -430,10 +434,11 @@ function resolveAction(s,action,{outcome,cast,random=Math.random}={}){
  if(action.t==='move')return resolveMove(s,action.from,action.to,action.promo||undefined,action.card||undefined,outcome,action.place??undefined);
  if(action.t!=='cast'&&action.t!=='merge')return null;
  if(action.t==='cast'&&!cast){
-  const pool=castOutcomes(s,action.from);
+  const pool=castOutcomes(s,action.from,action.to);
   if(!pool.length)return null;
   cast=pool[Math.floor(random()*pool.length)];
  }
+ if(action.t==='cast'&&action.to!==undefined&&cast.at!==action.to)return null;
  return resolveSplit(s,action,cast);
 }
 const promotionAt=(s,from,to)=>isPawn(s.b[from])&&endRank(to);
@@ -441,15 +446,15 @@ const actionCard=action=>action.t==='cast'?SPLIT_CROWN:action.t==='move'?action.
 function actionLegal(s,action,hand=[],used=[]){
  const {t,from,to,promo=null,place=null}=action,card=actionCard(action);
  if(!inBoard(from)||card!==null&&(!hand.includes(card)||!cardReady(s,card,used)))return false;
- if(t==='cast')return s.b[from]===armyPiece('q',s.turn)&&castLandings(s,true).length>0;
+ if(t==='cast')return to===undefined?s.b[from]===armyPiece('q',s.turn)&&castLandings(s,true).length>0:castSquares(s,from).includes(to);
  if(t==='merge')return mergeLegal(s,from,to);
  if(t!=='move'||!inBoard(to)||!legal(s,from,card??undefined).includes(to))return false;
  if(promotionAt(s,from,to)?!['q','r','b','n'].includes(promo):promo!==null)return false;
  const choices=picks(s,from,to,promo??undefined,card??undefined);
  return choices.length?choices.includes(place):place===null;
 }
-// Move bases share their weight across promotion and placement choices. Cast outcomes are also
-// resolved independently of which queen's action is selected.
+// Move bases share their weight across promotion and placement choices, and each queen
+// has one cast base regardless of how many squares are available.
 function* actionBases(s,card){
  if(card===SPLIT_CROWN){
   const queen=armyPiece('q',s.turn);
@@ -470,7 +475,11 @@ function* actionBases(s,card){
 // as-is; a planner may simulate each visible legal cast outcome separately on a copy.
 function* legalActions(s,hand=[],used=[]){
  for(const card of [null,...new Set(hand.filter(id=>cardReady(s,id,used)))])for(const action of actionBases(s,card)){
-  if(action.t!=='move'){yield action;continue;}
+  if(action.t==='cast'){
+   for(const to of castSquares(s,action.from))yield {...action,to};
+   continue;
+  }
+  if(action.t==='merge'){yield action;continue;}
   const {from,to}=action,promos=promotionAt(s,from,to)?['q','r','b','n']:[null];
   for(const promo of promos){
    const places=picks(s,from,to,promo??undefined,card??undefined);
@@ -551,12 +560,17 @@ function dormant(s,hand){const w=s.woken||[];return WORLDS.filter(id=>hand.inclu
 function rollWorlds(s,hand,random=Math.random){const d=dormant(s,hand);if(!d.length)return null;const die=1+Math.floor(random()*DIE_SIDES),woke=d.find(id=>worldNo(id)===die)||null;
  if(woke)s.woken=WORLDS.filter(id=>id===woke||(s.woken||[]).includes(id));return {die,sides:DIE_SIDES,woke};}
 // Standard timeout: sample no-card actions first, including each merge direction. If those
-// are exhausted, sample actions from the ready hand. A cast outcome is rolled later.
+// are exhausted, sample actions from the ready hand. For a cast, choose a square after
+// choosing the queen. The piece types are rolled at resolution.
 function randomAction(s,random=Math.random,hand=[]){
  for(const pool of [[null],[...new Set(hand)]]){
   const actions=pool.flatMap(card=>[...actionBases(s,card)]);
   if(!actions.length)continue;
   const action=actions[Math.floor(random()*actions.length)];
+  if(action.t==='cast'){
+   const squares=castSquares(s,action.from);
+   return {...action,to:squares[Math.floor(random()*squares.length)]};
+  }
   if(action.t!=='move')return action;
   const {from,to,card}=action,promo=promotionAt(s,from,to)?'q':null;
   const places=picks(s,from,to,promo??undefined,card??undefined);

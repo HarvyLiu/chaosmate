@@ -14,7 +14,7 @@ const cases = [
   ['move', {42: 'N'}, 42, 27, null, [], null, 112],
   ['capture', {42: 'N', 27: 'p'}, 42, 27, null, [], null, 279],
   ['ash', {42: 'N', 27: 'p'}, 42, 27, 'phoenix', [], null, 457],
-  ['split', {35: 'Q'}, 35, null, 'split', [], null, 465],
+  ['split', {35: 'Q'}, 35, 45, 'split', [], null, 465],
   ['merge', {35: 'R', 45: 'N'}, 45, 35, null, link(35, 45), null, 235],
   ['linked-loss', {42: 'N', 27: 'r', 45: 'b'}, 42, 27, null, link(27, 45), null, 185],
   ['scorch', {32: 'R', 35: 'p', 38: 'd'}, 32, 38, null, [], null, 185],
@@ -95,7 +95,7 @@ async function run(width, height, black, reducedMotion) {
         if (!reduced && kind === 'ash' && !root.querySelector('canvas')) return 'missing ash';
         if (!reduced && kind === 'scorch' && root.querySelectorAll('[data-track]').length !== (name === 'second' ? 34 : 30)) return 'fireball path count';
         const marks = [...document.querySelectorAll('.st-split')];
-        if (kind === 'split' && (marks.length !== 2 || !marks.every(n => n.textContent === String(m.lastMove.split.id)))) return 'wrong pair ID';
+        if (kind === 'split' && (m.lastMove.to !== sq(to) || marks.length !== 2 || !marks.every(n => n.textContent === String(m.lastMove.split.id)))) return 'wrong split landing or pair ID';
         if (kind === 'merge' && (m.s.b[sq(to)] !== (black ? 'q' : 'Q') || document.querySelector('.st-split'))) return 'merge destination';
         if (kind === 'linked-loss' && (m.s.b[sq(45)] || document.querySelector('.st-split'))) return 'surviving partner';
         if (kind === 'scorch' && document.querySelector('.st-fire')?.textContent !== (name === 'second' ? '2/2' : '1/2')) return 'wrong count';

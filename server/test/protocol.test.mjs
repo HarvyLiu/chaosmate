@@ -113,9 +113,11 @@ test('parseFrame: card is null or an own key of cards', () => {
 });
 
 test('parseFrame: Split Crown intents carry only squares and version', () => {
-  const cast = {t: 'cast', v: 4, from: 59};
+  const cast = {t: 'cast', v: 4, from: 59, to: 35};
   const merge = {t: 'merge', v: 5, from: 59, to: 35};
-  assert.deepEqual(frame({...cast, to: 30, cast: {at: 30, first: 'q', second: 'k'}}).msg, cast);
+  assert.deepEqual(frame({...cast, cast: {at: 30, first: 'q', second: 'k'}}).msg, cast);
+  for (const to of [...badInts, 64, 2 ** 32]) assert.equal(frame({...cast, to}).ok, false);
+  assert.deepEqual(frame({...cast, to: undefined}).msg, {t: 'cast', v: 4, from: 59}); // existing one-click UI
   assert.deepEqual(frame({...merge, card: 'split', place: 12}).msg, merge);
   for (const [action, fields] of [[cast, ['v', 'from']], [merge, ['v', 'from', 'to']]]) {
     for (const key of fields) {

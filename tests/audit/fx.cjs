@@ -215,10 +215,12 @@ async function statusRun() {
     d = await page.eval('window.__fxOnly().reduce((o, f) => { const c = f.cls.split(" ")[0]; o[c] = (o[c] || 0) + 1; return o; }, {})');
     ok(d['fx-orb'] === 5 && d['fx-ghost'] === 1 && !d['fx-capture'] && await page.eval('CM.match.s.b[36] === "D" && CM.match.s.b[19] === ""'), `burn: five embers fly from the Dragon, which stays; the pawn's ghost; no capture shards (${JSON.stringify(d)})`);
     await passTurn(page);
-    await page.eval(() => { const s = CM.match.s, b = s.b.slice(); b[24] = 'r'; b[25] = 'p'; b[29] = 'D'; CM.match.s = {...s, b}; CM.bus.emit('reveal', {seat: 'Black', newest: null}); return true; });
+    await page.eval(() => { const s = CM.match.s, b = s.b.slice(); b[24] = 'r'; b[25] = 'p'; b[26] = 'P'; b[29] = 'D'; CM.match.s = {...s, b}; CM.bus.emit('reveal', {seat: 'Black', newest: null}); return true; });
     await page.wait(300);
     await reset(page);
-    await page.eval(() => { CM.session.select(24); CM.session.select(29); return true; });
+    await page.click('[data-sq="24"]');
+    ok(await page.eval(() => document.querySelector('[data-sq="29"]').classList.contains('is-target')), 'Pass & Play marks the fireball through both armies');
+    await page.click('[data-sq="29"]');
     await page.wait(300);
     d = await page.eval('window.__fxOnly().reduce((o, f) => { const c = f.cls.split(" ")[0]; o[c] = (o[c] || 0) + 1; return o; }, {})');
     ok(d['fx-scorch'] === 1 && !d['fx-orb'] && !d['fx-line'] && await page.eval('CM.match.s.b[24] === "r" && CM.match.s.b[29] === "D" && CM.fx.played().includes("scorch")'), `fireball: flame along the rank through the pawn, rook and Dragon stay (${JSON.stringify(d)})`);

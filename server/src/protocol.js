@@ -86,7 +86,7 @@ const SCHEMA = {
   hello: {token: field.token, engine: field.engine},
   ready: {deck: field.deck},
   move: {v: field.v, from: field.square, to: field.square, card: field.card, promo: field.promo, place: field.place},
-  cast: {v: field.v, from: field.square},
+  cast: {v: field.v, from: field.square, to: optional(field.square)},
   merge: {v: field.v, from: field.square, to: field.square},
   duel: {v: field.v, pick: field.pick},
   resign: {},

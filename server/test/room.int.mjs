@@ -707,9 +707,9 @@ it('Split Crown survives a socket reconnect with one committed outcome and clear
   assert.ok(!a2.view.s.status?.some(x => x.kind === 'trap'));
   assert.ok(b2.view.s.status.some(x => x.kind === 'trap' && x.at === sq('h6')));
   await r.A.debug({seed: 74});
-  const choices = castOutcomes(a2.view.s, sq('d1'));
+  const choices = castOutcomes(a2.view.s, sq('d1'), sq('d3'));
   const expected = {id: 1, ...choices[Math.floor(mulberry32(74)() * choices.length)]};
-  r.A.send({t: 'cast', v: 5, from: sq('d1'), to: sq('a8'), cast: {at: 0, first: 'q', second: 'k'}});
+  r.A.send({t: 'cast', v: 5, from: sq('d1'), to: sq('d3'), cast: {at: 0, first: 'q', second: 'k'}});
   const a3 = await r.A.t('update'), b3 = await r.B.t('update');
   assert.equal(a3.v, 6); assert.equal(b3.v, 6);
   assert.deepEqual(a3.view.lastMove.split, expected);
