@@ -360,12 +360,15 @@ async function clockExpiry(page) {
   check(await page.eval(() => CM.match.lastMove.timeout && trace.effects.some(e => e.kind === 'place' && Number.isInteger(e.at)) &&
     document.querySelector('[data-ask]').hidden && !document.querySelector('.pc.is-ghost:not([hidden])')), 'Standard timeout auto-places through the clock loop and clears previews');
 
-  await stage(page, {seat: 'Black', clock: 'game', pieces: {e1: 'K', e8: 'k', d2: 'P'}, piles: {White: [], Black: []}});
+  await stage(page, {seat: 'White', clock: 'game', pieces: {e1: 'K', e8: 'k', d2: 'P', d7: 'p'}, piles: {White: [], Black: []}});
   await enter(page);
-  await page.eval('CM.match.clocks.White = 80');
+  check(await page.eval('CM.match.clocks.White === 60000 && CM.match.clocks.Black === 60000 && !CM.session.tick()'), 'Classic holds both clocks before the opening');
+  await action(page, move('d2', 'd3'), false);
+  await page.waitFor(ready);
+  await page.eval('CM.match.clocks.Black = 80');
   await page.waitFor('document.querySelector(".mo-over-dialog[open]")');
-  check(await page.eval(() => CM.match.result === 'Black seat wins · time' && CM.match.history.length === 0 &&
-    !CM.session.submitComputer(CM.session.soloToken(), {t: 'move', from: 51, to: 43})), 'Classic computer flag ends the match before a late move can commit');
+  check(await page.eval(() => CM.match.result === 'White seat wins · time' && CM.match.history.length === 1 &&
+    !CM.session.submitComputer(CM.session.soloToken(), {t: 'move', from: 11, to: 19})), 'Classic computer flag ends the match before a late move can commit');
 }
 
 async function cardFollowup(page, touch) {

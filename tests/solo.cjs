@@ -416,17 +416,25 @@ test('phase, Classic flags, Standard deadlines, reentrant clock, quit and stale 
   settings.set({clock: 'game', format: 'Bullet'});
   begin();
   let token = S.soloToken();
+  advance(61000);
+  assert.equal(S.tick(), false);
+  assert.deepEqual(plain(M.clocks), {White:60000, Black:60000});
+  assert.equal(S.computerPosition().snapshot.clockRunning, false);
+  assert.ok(computer(move('e2', 'e4')));
+  assert.ok(settle());
   advance(60000);
-  assert.equal(computer(move('e2', 'e4')), false);
-  assert.equal(M.phase, 'over'); assert.match(M.result, /^Black seat wins · time$/);
-  assert.equal(M.history.length, 0);
+  assert.ok(S.tick());
+  assert.equal(M.phase, 'over'); assert.match(M.result, /^White seat wins · time$/);
+  assert.equal(M.history.length, 1);
   assert.ok(S.rematchSolo()); assert.ok(S.readySolo(S.soloToken()));
   assert.equal(S.submitComputer(token, move('e2', 'e4')), false);
-  begin('White');
-  advance(60000); assert.ok(S.tick()); assert.match(M.result, /^Black seat wins · time$/);
+  assert.deepEqual(plain(M.clocks), {White:60000, Black:60000});
   begin('White');
   assert.ok(S.submit(move('e2', 'e4'))); assert.ok(settle());
-  advance(60000); assert.ok(S.tick()); assert.match(M.result, /^White seat wins · time$/);
+  assert.equal(S.computerPosition().snapshot.clockRunning, true);
+  advance(60000);
+  assert.equal(computer(move('e7', 'e5')), false);
+  assert.match(M.result, /^White seat wins · time$/);
   settings.set({clock: 'move', moveSec: 15});
   begin();
   token = S.soloToken();
@@ -451,6 +459,42 @@ test('phase, Classic flags, Standard deadlines, reentrant clock, quit and stale 
   assert.equal(M.phase, 'resolving');
   assert.ok(S.settle());
   assert.equal(M.phase, 'handoff');
+});
+
+test('Solo starts its planner on a stopped Classic clock and filters computer underpromotions', async () => {
+  const {S, M, settings, solo, begin, board, advance, computer, decision} = app();
+  settings.set({clock:'game', format:'Bullet'});
+  begin();
+  board({b8:'r', h8:'K', f7:'k', f6:'n', e7:'P'}, {status:[{kind:'sick', at:sq('e7'), owner:'Black', plies:1}]});
+  advance(75000);
+  assert.equal(S.tick(), false);
+  assert.equal(S.offerDraw(), false);
+  assert.equal(computer(move('e7','e8',null,null,'n')), false);
+  assert.ok(['q','b'].includes(decision().action.promo));
+  let workerBudget;
+  const result = await solo.playTurn({minThink:0, maxThink:30, createWorker:() => ({
+    postMessage(message) { workerBudget = message.budget; }, terminate() {}
+  })});
+  assert.ok(workerBudget > 0);
+  assert.ok(result.committed);
+  assert.ok(['Q','B'].includes(M.s.b[sq('e8')]));
+});
+
+test('Solo counts settled board and card positions through threefold and resets the tally on rematch', () => {
+  const {S, M, settings, begin, settle, computer} = app();
+  settings.set({clock:'game', format:'Bullet'});
+  begin('White');
+  const cycle = [move('g1','f3'), move('g8','f6'), move('f3','g1'), move('f6','g8')];
+  for (let i = 0; i < 5; i++) {
+    for (const [j, action] of cycle.entries()) {
+      assert.ok(j % 2 ? computer(action) : S.submit(action));
+      assert.ok(settle());
+    }
+    assert.equal(M.result, i === 4 ? 'Draw · threefold repetition' : '');
+  }
+  assert.ok(S.rematchSolo() && S.readySolo(S.soloToken()));
+  assert.ok(S.submit(cycle[0]) && settle());
+  assert.equal(M.result, '');
 });
 
 test('opening and move presentation release each Solo ply once, after the associated events', () => {

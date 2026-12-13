@@ -34,7 +34,9 @@ All four are kept in `CM.settings`, so switching kind remembers both sides. Save
 - **Disconnect:** the 120 s grace still decides abandonment; meanwhile the absent seat's timeouts keep playing random moves.
 
 ## 3. Classic
-Unchanged: Bullet 1+0, Blitz 3+2, Rapid 10+5, loss on time, increment and Pocket Watch +5 s at commit.
+Bullet 1+0, Blitz 3+2 and Rapid 10+5 lose on time. Increment and Pocket Watch's 5 s bonus apply at commit, including on the first move.
+
+Since the [December 13 follow-up](match-rule-follow-up.md), both clocks wait while White chooses and completes the opening action. The controller of Black starts spending time when the next turn becomes actionable. Pass & Play starts at reveal, Solo starts after the blocking presentation, and Online uses the usual settle allowance. Rematches use the same rule. Standard still times White's opening.
 
 ## 4. Display
 - Player bars: in Standard the running seat counts down from its budget (`0:30`); the waiting seat shows its next budget dimmed. Under 10 s the existing low-time style.

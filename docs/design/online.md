@@ -118,6 +118,8 @@ Client to server:
 | `ready` | `deck: [ids]` | lobby, and after `over` (= rematch request) | phase, deck validity under room settings |
 | `move` | `v, from, to, card (id or null), promo ('q','r','b','n' or null)` | own turn, phase `play` | `v` current, seat is `controller(s, s.turn)`, card in hand and `playable`, `to` in `legal(s, from, card)`, promo only for a pawn reaching the last rank |
 | `duel` | `v, pick (0, 1, 2)` | phase `duel`, seat is `fight.chooser` | as session.js:171 |
+| `offerDraw` | `v` | phase `play`, either authenticated seat | `v` current and no pending offer |
+| `respondDraw` | `id` (positive safe integer), `accept` (boolean) | phase `play`, responding seat | offer ID matches and the authenticated seat is the other player |
 | `resign` | none | phase `play` or `duel`, either seat | none (D: resign by either player) |
 | `leave` | none | any time | in a live match = resign; in lobby frees the seat; creator leaving the lobby closes the room |
 | `ping` (plain text) | none | every 20 s | answered `pong` by `setWebSocketAutoResponse`, does not wake the object [3]; the liveness check (section 4) reads the last auto-response time |
@@ -138,6 +140,9 @@ Server to client:
 `null` while `playing`; the 4 h hard cap is checked only outside `playing`.
 `update.events` for a quiet move is `[move, draw]`; with a Chaos card `[move, world, draw]`; a duel round
 `[duel]`, its end `[duel(done), move, draw]`; time, resignation or abandonment `[over]`.
+`view.drawOffer` carries `{from, id}` or `null` so both seats can recover an offer on reconnect. An offer
+or a decline sends `[draw-offer]` without changing the board version. A committed move by the responding seat
+expires the offer. Acceptance sends `[over]` and increments `v`. A stale or inapplicable draw intent has no effect.
 Error codes: `bad_request, protocol, bad_settings, bad_code, not_found, rate_limited, bad_token,
 not_your_turn, illegal, stale, bad_deck, server`.
 Close codes: 4000 replaced, 4001 protocol, 4003 bad or missing hello, 4004 room gone, 4008 rate limited.
@@ -153,8 +158,9 @@ Close codes: 4000 replaced, 4001 protocol, 4003 bad or missing hello, 4004 room 
    the token voided (a crashed page or a lucky guesser cannot hold it). The joiner sees the settings, its
    deck slot (Edit goes to the collection) and **Ready**.
 3. **Start.** When both seats are connected and ready the server shuffles, sets clocks, phase `play`,
-   `expiresAt = null`, White's clock running from now + 260 ms, and sends `update [start]`.
-4. **Over.** Result by mate, stalemate, objective, time, resignation or abandonment.
+   `expiresAt = null`, and sends `update [start]`. Standard's opening budget starts after 260 ms.
+   In Classic, both clocks wait until White commits the opening move.
+4. **Over.** Result by mate, stalemate, objective, time, resignation, abandonment, repetition, or agreement.
    `expiresAt = now + 15 min`.
 5. **Rematch.** `ready` from both seats after `over`: colours swap (D10), each client re-sends the deck
    saved for its new seat, new match in the same room and code.
@@ -265,9 +271,10 @@ the server; it does not stop scripts, which is why the server validates everythi
 - **End check in chunks (R1).** A commit checks the null card plus the first `CHUNK` distinct playable
   cards of the next seat (`ending(s, chunk)`); a world win or an escape is final at once. A mate or
   stalemate with cards left is stored as `room.pending` and the alarm is set to a time already past, so
-  each alarm checks the next `CHUNK`. An escape clears it silently; otherwise the match ends with the
-  stored result, clocks as of commit, as its own `update [over]` (`v` +1). While pending, only a move
-  that would be accepted acts at once (it proves an escape); every other intent (resign, leave, a
+  each alarm checks the next `CHUNK`. An escape allows the match to continue unless the committed position
+  occurred for the third time. With no escape, the stored mate or stalemate takes precedence. Either ending
+  uses the clocks as of commit and sends its own `update [over]` (`v` +1). While pending, only a move
+  that would be accepted can prove an escape immediately. Every other intent (draw response, resign, leave, a
   rejected move, ready) waits (at most 8 per seat; more get `bad_request` at once) and is replayed in order
   afterwards: at its own arrival time if the game went on (a resign before a flag still wins), at once
   after a result, so a waiting resign then gets `bad_request` and a leave closes the room, as after any result. Flag-fall and grace expiry wait for the

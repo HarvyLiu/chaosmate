@@ -53,6 +53,12 @@ test('parseFrame: each message type, unknown fields dropped', () => {
   assert.deepEqual(frame({t: 'move', v: 1, from: 12, to: 28, card: 'drummer', place: 50}).msg.place, 50);
   for (const place of [-1, 64, 1.5, '50', {}]) assert.equal(frame({t: 'move', v: 1, from: 12, to: 28, place}).ok, false, String(place));
   for (const pick of [0, 1, 2]) assert.deepEqual(frame({t: 'duel', v: 9, pick}), {ok: true, msg: {t: 'duel', v: 9, pick}});
+  assert.deepEqual(frame({t: 'offerDraw', v: 9, from: 'Black'}), {ok: true, msg: {t: 'offerDraw', v: 9}});
+  for (const accept of [true, false]) {
+    assert.deepEqual(frame({t: 'respondDraw', id: 2, accept, from: 'Black'}), {ok: true, msg: {t: 'respondDraw', id: 2, accept}});
+  }
+  for (const id of [0, '2', -1, 2.5, 2 ** 53, undefined]) assert.equal(frame({t: 'respondDraw', id, accept: true}).ok, false);
+  for (const accept of ['false', 1, null, undefined]) assert.equal(frame({t: 'respondDraw', id: 2, accept}).ok, false);
   assert.deepEqual(frame({t: 'resign', why: 'x'}), {ok: true, msg: {t: 'resign'}});
   assert.deepEqual(frame({t: 'leave'}), {ok: true, msg: {t: 'leave'}});
   assert.deepEqual(frame({t: 'debug'}), {ok: true, msg: {t: 'debug'}});

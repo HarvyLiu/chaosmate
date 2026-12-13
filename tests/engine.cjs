@@ -3,6 +3,7 @@ const test=require('node:test'), assert=require('node:assert/strict');
 const src=require('node:fs').readFileSync(require.resolve('../game.js'),'utf8');
 const {actionLegal,legalActions,resolveAction,castOutcomes,splitPartner,mergeLegal,actionScore}=
  new Function(src+';return {actionLegal,legalActions,resolveAction,castOutcomes,splitPartner,mergeLegal,actionScore}')();
+const {repetitionKey}=new Function(src+';return {repetitionKey}')();
 const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomAction,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomAction,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}')();
 function board(extra){const s=start();s.rights='';s.b.fill('');Object.assign(s.b,{0:'k',63:'K'},extra);return s;}
 function move(s,i,j,card,p,outcome){assert.ok(legal(s,i,card).includes(j),`${card||'chess'}: ${i} → ${j}`);return resolveMove(s,i,j,p,card,outcome);}
@@ -20,6 +21,57 @@ test('treaty ends a running loan; watch credits the acting seat',()=>{let s=move
 test('duel: defended capture spends a borrowed ply and keeps defender',()=>{let s=board({35:'P',26:'p'});s.mode='duel';s.loanMask=1;const n=move(s,35,26,null,undefined,'defended');assert.equal(n.b[26],'p');assert.equal(n.b[35],'');assert.equal(controller(n,'White'),'White');assert.deepEqual(n.lastMove,{captured:'P',credit:'White',mover:'Black',clockBonusMs:0,effects:[]});});
 test('opening perft depth 3',()=>{function count(s,d){if(!d)return 1;return s.b.reduce((n,_,i)=>n+legal(s,i).reduce((m,j)=>m+count(resolveMove(s,i,j),d-1),0),0);}assert.equal(count(start(),3),8902);});
 test('castling, underpromotion, en passant and stalemate',()=>{let s=board({63:'R',60:'K'});s.rights='K';assert.equal(move(s,60,62).b[61],'R');assert.equal(move(board({9:'P'}),9,1,null,'n').b[1],'N');s=board({28:'P',27:'p'});s.ep=19;assert.equal(move(s,28,19).b[27],'');s=board({63:'',18:'K',17:'Q'});s.turn='Black';assert.equal(ending(s),'Draw · stalemate');});
+
+test('a promotion or a Dragon fusion can be the only escape from check on the last plague tick',()=>{
+ const s=board({0:'',63:'',1:'r',7:'K',13:'k',21:'n',12:'P'});
+ const sick=at=>({kind:'sick',at,owner:'Black',plies:1});
+ s.status=[sick(12)];
+ const promote={t:'move',from:12,to:4,card:null,place:null};
+ assert.equal(ending(s),'');
+ assert.deepEqual([...legalActions(s)].map(a=>a.promo),['q','b']);
+ for(const promo of ['q','r','b','n']){
+  const a={...promote,promo}, n=resolveAction(s,a);
+  const immune=promo==='q'||promo==='b';
+  assert.equal(actionLegal(s,a),immune);
+  assert.equal(n.b[4],immune?promo.toUpperCase():'');
+  assert.equal(n.lastMove.effects.some(e=>e.kind==='die'),!immune);
+ }
+ assert.equal(randomAction(s,()=>0).promo,'q');
+ Object.assign(s.b,{12:'',10:'N',48:'N',49:'B'});
+ s.status=[sick(10)];
+ assert.equal(ending(s),'Black wins · checkmate');
+ assert.equal(ending(s,['dragon']),'');
+ const fusion={t:'move',from:10,to:4,card:'dragon',promo:null,place:null};
+ assert.deepEqual([...legalActions(s,['dragon'])],[fusion]);
+ assert.equal(actionLegal(s,fusion,['dragon']),true);
+ assert.equal(resolveAction(s,fusion).b[4],'D');
+});
+
+test('repetition compares move rights, controllers, worlds, laws, cards and live marks',()=>{
+ const s=board({0:'',63:'',4:'k',60:'K',28:'P',27:'p'});
+ const m={s,hands:{White:['swap','boots'],Black:[]},decks:{White:['tiptoe','watch'],Black:[]},used:{White:['relay'],Black:[]}};
+ const key=repetitionKey(m);
+ const state=flags=>repetitionKey({...m,s:{...s,...flags}});
+ assert.equal(state({ep:20}),key,'empty en passant target with no passed pawn');
+ assert.notEqual(state({ep:19}),key,'a usable en passant capture matters');
+ const pinned={...s,b:s.b.slice()}; pinned.b[4]='r'; pinned.b[0]='k';
+ assert.equal(repetitionKey({...m,s:{...pinned,ep:19}}),repetitionKey({...m,s:pinned}),'a pinned pawn cannot use en passant');
+ assert.equal(state({lastMove:{mover:'Black',effects:[{kind:'draw'}]},splitId:27}),key);
+ assert.equal(repetitionKey({...m,clocks:{White:14,Black:100},scores:{White:10},history:[{}],
+  hands:{...m.hands,White:['boots','swap']}}),key);
+ for(const flags of [{turn:'Black'},{rights:'K'},{swapped:true},{loanMask:2},{mode:'duel'},{woken:['duel']},
+  {table:'unhinged'},{laws:['relay']},{lastMove:{mover:'White'}},
+  {status:[{kind:'trap',at:18,owner:'Black',seat:'Black'}]},
+  {status:[{kind:'sick',at:28,owner:'Black',plies:2}]}]) assert.notEqual(state(flags),key,JSON.stringify(flags));
+ for(const [pile,White] of [['hands',['swap']],['decks',['watch','tiptoe']],['used',['relay','relay']]]){
+  assert.notEqual(repetitionKey({...m,[pile]:{...m[pile],White}}),key,pile);
+ }
+ const links=(id,other)=>[{kind:'split-link',at:28,id},{kind:'split-link',at:other,id}];
+ const linked={...s,b:s.b.slice()}; linked.b[29]='N';
+ const linkKey=status=>repetitionKey({...m,s:{...linked,status}});
+ assert.equal(linkKey(links(1,27)),linkKey(links(23,27).reverse()));
+ assert.notEqual(linkKey(links(1,27)),linkKey(links(1,29)));
+});
 // Intended (user, 2026-12-11): a pawn that Cold Feet or Broken Compass steps back onto its own home rank promotes. Chaos, not a bug.
 test('a pawn stepping back onto its own home rank promotes (Cold Feet, Broken Compass)',()=>{let s=board({49:'P',57:''});assert.equal(move(s,49,57,'retreat').b[57],'Q');assert.equal(move(s,49,57,'compass','n').b[57],'N');s=board({14:'p',63:'',55:'K'});s.turn='Black';assert.equal(move(s,14,6,'retreat').b[6],'q');assert.equal(move(s,14,6,'compass','r').b[6],'r');});
 // ---- M3 stage 1 (docs/design/chaos-engine.md section 3) ----

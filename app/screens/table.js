@@ -428,7 +428,7 @@
     function clock(pos) {
       const B = st.bars[pos], seat = B.seat;
       if (!seat) return;
-      const ms = M.clocks[seat] || 0, run = running() && CM.session.activeSeat() === seat;
+      const ms = M.clocks[seat] || 0, run = running() && !CM.session.openingClockHeld() && CM.session.activeSeat() === seat;
       // Standard: time banked by Pocket Watch belongs to the seat's next turn, so a waiting clock shows the usual
       // budget plus a "+5 s next turn" pill; the turn itself then starts from the larger budget.
       const base = M.clock === 'move' && M.moveSec ? M.moveSec * 1000 : 0;

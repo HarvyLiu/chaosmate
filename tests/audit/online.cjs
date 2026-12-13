@@ -432,6 +432,7 @@ async function classic() {
     p1 = await openPlayer('p1', {width: 1280, height: 800});
     p2 = await openPlayer('p2', {width: 1280, height: 800});
     await startMatch(p1, p2, 'classic', SEEDS.classic);
+    for (const p of [p1, p2]) ok(await p.eval('CM.match.clocks.White === 180000 && CM.match.clocks.Black === 180000 && !CM.session.tick() && !document.querySelector(".bar.is-running")'), `${p.name} has two stopped Classic opening clocks`);
     await openingAndCard(p1, p2, 'classic');
 
     // Privacy over every received frame and the DOM
@@ -457,6 +458,12 @@ async function classic() {
     const history = await p2.eval('CM.match.history');
     ok(history.length === 3 && history.at(-1).card === 'boots' && history.at(-1).seat === 'White', 'the card move includes its actual acting seat');
     ok(await p2.eval('document.querySelector("[data-played-label]").textContent.includes("<Jules>")'), 'the opponent’s recent card names the player');
+    await boardFree(p2);
+    await press(p2, `[data-sq="${sq('g8')}"]`);
+    await press(p1, '[data-menu]');
+    await press(p1, '[data-request-draw]');
+    await p2.waitFor('CM.match.drawOffer?.from === "White" && document.getElementById("toast").textContent.includes("Respond in Menu")');
+    ok(await p2.eval(i => CM.match.selected === i && CM.match.phase === 'play', sq('g8')), 'an offer preserves the receiver’s board selection');
     await p2.eval('window.__old = 1');
     await p2.send('Page.reload');
     await p2.waitFor('!window.__old && window.CM && CM.shell && CM.shell.current() === "title"', 10000);
@@ -472,6 +479,12 @@ async function classic() {
     ok(await p2.eval('document.querySelector("[data-board]").classList.contains("is-flipped")'), 'Black still sees the flipped board after the reload');
     ok(JSON.stringify(await p2.eval('CM.match.history')) === JSON.stringify(history), 'reload restores the full public move history');
     ok(await p2.eval(names => document.querySelector('.bar--bottom [data-name]').textContent === names.Black, NAMES), 'reload keeps the player nickname');
+    ok(await p2.eval('CM.match.drawOffer?.from === "White"'), 'reload restores the pending draw offer');
+    await press(p2, '[data-menu]');
+    await waitText(p2, 'dialog[open]', 'Respond to draw');
+    await press(p2, '[data-request-draw]');
+    await pressText(p2, '.mo-draw-dialog', 'Decline');
+    for (const p of [p1, p2]) await p.waitFor('!CM.match.drawOffer && CM.match.phase === "play"');
     await play(p2, 'g8', 'f6'); // the reloaded page can still move
     await p1.waitFor('CM.match.s.b[' + sq('f6') + '] === "n" && CM.session.activeSeat() === "White"', 8000);
     await synced(p1, p2, 'after reload');
@@ -506,6 +519,19 @@ async function classic() {
     await play(p2, 'd2', 'd4'); // the new White (page 2) moves first
     await p1.waitFor('CM.match.s.b[' + sq('d4') + '] === "P"', 8000);
     ok(true, 'the new White moves first after the rematch');
+    for (const p of [p1, p2]) await p.waitFor('CM.match.phase === "play"');
+    await boardFree(p2);
+    await press(p2, '[data-menu]');
+    await press(p2, '[data-request-draw]');
+    await p1.waitFor('CM.match.drawOffer?.from === "White"');
+    await boardFree(p1);
+    await press(p1, '[data-menu]');
+    await press(p1, '[data-request-draw]');
+    await pressText(p1, '.mo-draw-dialog', 'Accept draw');
+    for (const p of [p1, p2]) {
+      await p.waitFor('CM.match.result === "Draw · agreement" && document.querySelector(".mo-over__how")?.textContent === "By agreement"');
+      ok(await p.eval('!CM.match.drawOffer'), `${p.name} ends by agreement and clears the offer`);
+    }
     await p2.eval('CM.online.leave()');
 
     const bad1 = problems(p1), bad2 = problems(p2);

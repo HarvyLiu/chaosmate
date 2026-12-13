@@ -97,6 +97,87 @@ const SKIP = 34;
 const decks = (white = [], black = []) => ({White: deckFor(SETTINGS, white), Black: deckFor(SETTINGS, black)});
 const QUIET = ['watch', 'watch'];
 
+test('Pass & Play and Online end on the third settled occurrence after card draws stop', () => {
+  const settings = {format: 'Bullet', preset: 'Standard'};
+  const deck = deckFor(settings);
+  const p = pair({settings, decks: {White: deck, Black: deck}, rng: () => mulberry32(7)});
+  const cycle = [mv(62,45), mv(6,21), mv(45,62), mv(21,6)];
+  for (let i = 0; i < 5; i++) {
+    play(p, cycle);
+    assert.equal(p.room.m.result, i === 4 ? 'Draw · threefold repetition' : '');
+  }
+  assert.equal(p.room.m.history.length, 20);
+  assert.equal(p.sess.S.start({random: mulberry32(7), now: () => 0}), true);
+  assert.equal(p.sess.match.drawOffer, null);
+  assert.equal(p.sess.match.result, '');
+});
+
+test('Pass & Play and Online settle both plague escapes through their normal move paths', () => {
+  const pairWithPlague = (pieces, at, hand) => {
+    const p = pair({decks: decks(QUIET, QUIET), rng: () => scripted(SKIP)});
+    inject(p, st => {
+      st.s.b.fill(''); st.s.rights = '';
+      Object.assign(st.s.b, {1:'r', 7:'K', 13:'k', 21:'n'}, pieces);
+      st.s.status = [{kind:'sick', at, owner:'Black', plies:1}];
+      st.hands.White = hand;
+    });
+    return p;
+  };
+  let p = pairWithPlague({12:'P'}, 12, []);
+  const illegal = {t:'move', v:p.room.v, from:12, to:4, promo:'r'};
+  assert.equal(p.sess.S.submit(illegal), false);
+  assert.deepEqual(errorsIn(R.intent(p.room, {seat:'White', msg:illegal, now:p.now, random:p.random}).out), ['illegal']);
+  step(p, mv(12, 4, null, 'b'));
+  assert.equal(p.room.m.s.b[4], 'B');
+  p = pairWithPlague({10:'N', 48:'N', 49:'B'}, 10, ['dragon']);
+  step(p, mv(10, 4, 'dragon'));
+  assert.equal(p.room.m.s.b[4], 'D');
+});
+
+test('Pass & Play draw confirmation declines, expires and agrees from the normal session API', () => {
+  const settings = {format: 'Bullet', preset: 'Standard'};
+  const deck = deckFor(settings);
+  let t = 0;
+  const {S, match: m} = loadSession({settings, decks: {White: deck, Black: deck}});
+  assert.ok(S.start({random: mulberry32(9), now: () => t}));
+  assert.ok(S.offerDraw());
+  assert.equal(m.drawOffer.from, 'White');
+  assert.ok(S.respondDraw(m.drawOffer.id, false));
+  assert.equal(m.result, '');
+  assert.ok(S.offerDraw());
+  const id = m.drawOffer.id;
+  assert.ok(S.submit({t:'move', from:52, to:36}));
+  assert.equal(S.respondDraw(id, true), false, 'move presentation keeps its result');
+  assert.ok(S.settle() && S.reveal());
+  t = 400;
+  assert.ok(S.submit({t:'move', from:12, to:28}));
+  assert.ok(S.settle() && S.reveal());
+  assert.equal(S.respondDraw(id, true), false, 'response expired when Black moved');
+  assert.ok(S.offerDraw());
+  t = 700;
+  assert.ok(S.respondDraw(m.drawOffer.id, true));
+  assert.equal(m.result, 'Draw · agreement');
+  assert.deepEqual(json(m.clocks), {White:59700, Black:59600});
+});
+
+test('a Standard flag during promotion confirmation still commits a safe promotion', () => {
+  const settings = {clock:'move', moveSec:15, deckSize:6, preset:'Standard'};
+  const deck = deckFor(settings);
+  const {S, match:m} = loadSession({settings, decks:{White:deck, Black:deck}});
+  let t = 0, timeCalls = 0;
+  assert.ok(S.start({random:mulberry32(7), now:() => t + timeCalls++}));
+  m.s.b.fill(''); m.s.rights = '';
+  Object.assign(m.s.b, {1:'r', 7:'K', 12:'P', 13:'k', 21:'n'});
+  m.s.status = [{kind:'sick', at:12, owner:'Black', plies:1}];
+  assert.ok(S.select(12) && S.select(4));
+  assert.deepEqual(json(m.promotion.choices), ['q','b']);
+  t = 14999 - timeCalls;
+  S.promote('b');
+  assert.equal(m.s.b[4], 'Q');
+  assert.equal(m.lastMove.timeout, true);
+  assert.equal(m.history.length, 1);
+});
+
 test('ordinary chess to mate (fool\'s mate)', () => {
   const p = play(pair({decks: decks(QUIET, QUIET), rng: () => scripted(SKIP)}),
     [mv(53, 45), mv(12, 28), mv(54, 38), mv(3, 39)]);
@@ -489,10 +570,10 @@ test('Split Crown in Pass & Play charges Classic time, adds one increment, and l
   assert.equal(S.arm(0), true);
   t = 500;
   assert.equal(S.select(59), true);
-  assert.equal(m.clocks.White, 179500);
+  assert.equal(m.clocks.White, 180000);
   t = 1300;
   assert.equal(S.select(42), true);
-  assert.equal(m.clocks.White, 180700);
+  assert.equal(m.clocks.White, 182000);
   assert.equal(m.clocks.Black, 180000);
   S.settle(); S.reveal();
   m.hands.Black = ['split'];

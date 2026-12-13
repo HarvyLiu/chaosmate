@@ -80,9 +80,9 @@ async function run(size, lang) {
     const check = async (name, selector = '#screen', shot = false) => {
       await page.waitFor('document.querySelector(' + JSON.stringify(selector) + ')');
       for (const problem of await page.eval(scan, selector, chinese, roomCode)) failures.add(tag + ' ' + name + ' ' + problem);
-      if (shots && chinese && size.mobile && shot) {
+      if (shots && size.mobile && shot && (chinese || name === 'menu' || name.startsWith('draw-'))) {
         await page.wait(420);
-        await page.screenshot(path.join(shots, size.width + '-' + name + '.png'));
+        await page.screenshot(path.join(shots, size.width + '-' + (chinese ? '' : 'en-') + name + '.png'));
       }
       checks++;
     };
@@ -167,6 +167,16 @@ async function run(size, lang) {
     if (size.spread) {
       await click('[data-hand-open]');
       await check('spread', '.hand.is-spread', true);
+      await page.key('Escape');
+      await page.waitFor('!document.querySelector(".hand.is-spread")');
+      await click('[data-menu]');
+      await check('menu', dialog, true);
+      assert.ok(await page.eval(() => {
+        const b = document.querySelector('[data-request-draw]');
+        const offer = b.getBoundingClientRect(), resign = b.previousElementSibling.getBoundingClientRect();
+        const menu = b.closest('dialog');
+        return offer.top >= resign.bottom && offer.left === resign.left && menu.scrollHeight <= menu.clientHeight + 1;
+      }), 'Request draw sits below Resign in landscape');
       return;
     }
     await click('[data-laws-pill]');
@@ -174,6 +184,12 @@ async function run(size, lang) {
     await close();
     await click('[data-menu]');
     await check('menu', dialog, true);
+    assert.deepEqual(await page.eval(() => {
+      const b = document.querySelector('[data-request-draw]');
+      const r = b.getBoundingClientRect();
+      const resign = b.previousElementSibling;
+      return [resign.textContent, b.textContent, b.disabled, r.left >= 0 && r.right <= innerWidth && r.top >= resign.getBoundingClientRect().bottom];
+    }), chinese ? ['認輸', '提議和棋', false, true] : ['Resign', 'Request draw', false, true]);
     if (chinese) {
       const {before, after} = await page.eval(() => {
         // The clock runs while the Menu is open. Take both readings in
@@ -194,7 +210,11 @@ async function run(size, lang) {
       for (const key of ['bar', 'hand', 'menu']) assert.notEqual(after[key], before[key], key + ' switches language');
       await click('.mo-menu__lang [data-lang="zh-TW"]');
     }
-    await close();
+    await click('[data-request-draw]');
+    await check('draw-confirm', '#dialog[open].mo-draw-dialog', true);
+    assert.equal(await page.eval('document.querySelector("#dialog-title").textContent'), chinese ? '黑方，接受和棋嗎？' : 'Black, accept a draw?');
+    await click('.mo-draw-dialog .btn--quiet');
+    await page.waitFor('!document.querySelector("#dialog[open]") && !CM.match.drawOffer');
     await page.eval('CM.session.select(52); CM.session.select(36); true');
     await page.waitFor('document.querySelector("#dialog[open].mo-curtain.is-ready")');
     await check('curtain', '#dialog[open].mo-curtain', true);
@@ -231,6 +251,21 @@ async function run(size, lang) {
     await page.eval('CM.session.resign(); true');
     await check('game-over', '#dialog[open].mo-over-dialog', true);
     await check('winning-bar', '.bar.is-winner');
+    await click('#dialog.mo-over-dialog .btn--quiet');
+    await page.waitFor('CM.shell.current() === "title" && !document.querySelector("#dialog[open]")' + ready);
+
+    await go('setup');
+    await page.eval('CM.settings.set({clock:"game", format:"Bullet"}); CM.session.start(); true');
+    await go('table');
+    await click('[data-menu]');
+    assert.equal(await page.eval('document.querySelector(".mo-menu__note").textContent'),
+      chinese ? '白方走完第一步後開始計時。' : "Clocks start after White's first move.");
+    assert.equal(await page.eval('document.querySelectorAll(".bar.is-running").length'), 0);
+    await click('[data-request-draw]');
+    await click('.mo-draw-dialog .btn--primary');
+    await check('draw-result', '#dialog[open].mo-over-dialog', true);
+    assert.equal(await page.eval('document.querySelector(".mo-over__how").textContent'), chinese ? '雙方同意和棋' : 'By agreement');
+    assert.equal(await page.eval('CM.moments.describe(REPETITION_DRAW).lead'), chinese ? '三次重複局面' : 'By threefold repetition');
     await click('#dialog.mo-over-dialog .btn--quiet');
     await page.waitFor('CM.shell.current() === "title" && !document.querySelector("#dialog[open]")' + ready);
 

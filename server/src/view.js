@@ -24,7 +24,7 @@ import {publicMove} from './gen/engine.js';
 export {publicMove};
 
 const SEATS = ['White', 'Black'];
-const PUBLIC = new Set(['start', 'move', 'world', 'duel', 'over']);
+const PUBLIC = new Set(['start', 'move', 'world', 'duel', 'over', 'draw-offer']);
 const copy = x => x == null ? x : JSON.parse(JSON.stringify(x));
 // An effect result for `seat`: only the drawing seat learns which card an extra draw gave. `hidden` tells the
 // other seat a card was drawn, so it is not mistaken for an empty deck (id null, no flag).
@@ -74,6 +74,7 @@ export function view(room, seat, now, includeHistory = false) {
     fresh: !!m.fresh[seat],
     clocks: {White: clockLeft(m, 'White', now), Black: clockLeft(m, 'Black', now)},
     running: m.running || null,
+    drawOffer: m.drawOffer ? {...m.drawOffer} : null,
     scores: {...m.scores},
     result: m.result,
     lastMove: lastMoveFor(m.lastMove, seat),

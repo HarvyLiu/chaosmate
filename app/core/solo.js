@@ -5,7 +5,8 @@
   let pending = null, idleWorker = null;
 
   function analyze(snapshot, {seed = 0, createWorker, minThink = MIN_THINK, maxThink = MAX_THINK} = {}) {
-    const started = performance.now(), available = Math.max(0, snapshot.clocks[snapshot.seat] - CLOCK_MARGIN);
+    const started = performance.now();
+    const available = snapshot.clockRunning === false ? Infinity : Math.max(0, snapshot.clocks[snapshot.seat] - CLOCK_MARGIN);
     const earliest = started + Math.min(minThink, available);
     const deadline = started + Math.min(maxThink, available);
     const plan = CM.soloPlanner.plan(snapshot, seed);

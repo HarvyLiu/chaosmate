@@ -386,7 +386,7 @@ it('seeded game: start, redaction, rejections each followed by welcome, mate', a
   const [sa, sb] = await begin(r, deck, deckB);
   assert.equal(sa.v, 1);
   assert.deepEqual(sa.events, [{name: 'start', detail: {format: 'Blitz', preset: 'Standard', online: true}}]);
-  assert.equal(sa.view.running, 'White'); assert.ok(sa.startsIn > 0 && sa.startsIn <= 260);
+  assert.equal(sa.view.running, null); assert.equal(sa.startsIn, 0);
   assert.equal(sa.view.phase, 'play'); assert.deepEqual(sa.view.hand, []);
   assert.equal(sb.view.deckCount.White, 10);
   // rejections
@@ -496,14 +496,15 @@ it('a match past 15 min and past 4 h of room age stays open', async () => {
 it('flag falls by alarm with no traffic', async () => {
   const r = await pair();
   await begin(r);
-  await r.A.debug({clocks: {White: 800, Black: 180000}});
+  await move(r.A, r.B, 1, 'e2', 'e4');
+  await r.A.debug({clocks: {White: 182000, Black: 800}});
   const t0 = Date.now();
   const [a, b] = [await r.A.over(4000), await r.B.over(4000)];
   assert.ok(Date.now() - t0 >= 600, 'not before the flag');
   for (const m of [a, b]) {
-    assert.equal(m.view.result, 'Black seat wins \u00b7 time');
+    assert.equal(m.view.result, 'White seat wins \u00b7 time');
     assert.deepEqual(m.events.map(e => e.name), ['over']);
-    assert.equal(m.view.clocks.White, 0);
+    assert.equal(m.view.clocks.Black, 0);
   }
 });
 

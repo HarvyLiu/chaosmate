@@ -881,7 +881,7 @@
     closePromo(false);
     const s = CM.match.s;
     const white = s ? s.turn === 'White' : true;
-    const order = ['q', 'n', 'r', 'b'];
+    const order = ['q', 'n', 'r', 'b'].filter(p => d.choices.includes(p));
     const el = h('div', 'mo-promo');
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-label', CM.t('moments.promo.title'));
@@ -909,14 +909,14 @@
       let size, left, top, up = false;
       if (sq && sq.width) {
         size = sq.width;
-        const total = size * 4 + Math.max(36, size * .5);
+        const total = size * choices.length + Math.max(36, size * .5);
         up = board ? sq.top + sq.height / 2 > board.top + board.height / 2 : sq.top > innerHeight / 2;
         left = sq.left;
         top = up ? sq.bottom - total : sq.top;
         el.classList.remove('is-centred');
       } else {
         size = Math.max(52, Math.min(84, innerHeight / 6));
-        const total = size * 4 + Math.max(36, size * .5);
+        const total = size * choices.length + Math.max(36, size * .5);
         left = innerWidth / 2 - size / 2;
         top = Math.max(8, innerHeight / 2 - total / 2);
         el.classList.add('is-centred');
@@ -955,10 +955,11 @@
 
   // ---------------------------------------------------------------- game over
   // Result wording shared with the table (common.md "Result wording").
-  const HOWS = ['checkmate', 'time', 'resignation', 'abandoned', 'stalemate'];
+  const HOWS = ['checkmate', 'time', 'resignation', 'abandoned', 'stalemate', 'agreement', 'repetition'];
   function describe(result) {
     const p = CM.i18n.parseResult(result), how = p.how;
-    const words = form => !how ? '' : HOWS.includes(how) ? CM.t(`result.${form}.${how}`) // i18n-ok: string-table key built from the result form
+    const key = how === 'threefold repetition' ? 'repetition' : how;
+    const words = form => !how ? '' : HOWS.includes(key) ? CM.t(`result.${form}.${key}`) // i18n-ok: string-table key built from the result form
       : cards[how] ? CM.cardName(how) : CM.t(`result.${form}.other`, {how}); // i18n-ok: string-table key built from the result form
     const out = {detail: words('how'), lead: words('lead'), army: p.army, winner: p.winner, draw: p.draw, how};
     const namedWinner = CM.match.names[p.winner] || (solo() && p.winner === enemy(CM.match.humanSeat));
@@ -1086,6 +1087,55 @@
       {label, kind: 'danger', onClick: act}
     ]});
   }
+
+  function confirmDraw(offer) {
+    const seat = enemy(offer.from);
+    openDialog({title: CM.t('moments.draw.title', {responseSeat: seat}),
+      body: h('p', 'mo-confirm', CM.t('moments.draw.from', {offerSeat: offer.from})),
+      dismissible: true, className: 'mo-draw-dialog', actions: [
+        {label: CM.t('moments.draw.decline'), kind: 'quiet', autofocus: true, onClick: () => { CM.session.respondDraw(offer.id, false); }},
+        {label: CM.t('moments.draw.accept'), kind: 'primary', onClick: () => { CM.session.respondDraw(offer.id, true); }}
+      ]});
+  }
+
+  function paintDrawButton(b = dlg?.element.querySelector('[data-request-draw]')) {
+    if (!b) return;
+    const M = CM.match, offer = M.drawOffer, waiting = offer && offer.from === M.seat;
+    b.textContent = CM.t(waiting ? 'moments.draw.pending' : offer ? 'moments.draw.respond' : 'moments.draw.request');
+    b.disabled = M.phase !== 'play' || !!waiting;
+  }
+
+  function matchMenuNote() {
+    if (CM.session.openingClockHeld()) return CM.t('moments.menu.clock.waiting');
+    return online() ? CM.t('moments.menu.online') : CM.t('moments.menu.to.move', {moverSeat: CM.session.activeSeat()});
+  }
+
+  function paintMatchMenu() {
+    const note = dlg?.element.querySelector('.mo-menu__note');
+    if (note) note.textContent = matchMenuNote();
+    paintDrawButton();
+  }
+
+  function drawButton() {
+    const b = button('btn btn--quiet mo-menu__btn', null, () => {
+      if (CM.match.drawOffer) confirmDraw(CM.match.drawOffer);
+      else if (CM.session.offerDraw()) {
+        if (online()) dlg?.close();
+        else if (CM.match.drawOffer) confirmDraw(CM.match.drawOffer);
+      }
+    });
+    b.dataset.requestDraw = '';
+    paintDrawButton(b);
+    return b;
+  }
+
+  function onDrawOffer(offer) {
+    paintDrawButton();
+    if (!offer && dlg?.element.classList.contains('mo-draw-dialog')) dlg.close();
+    if (offer && online() && offer.from !== CM.match.seat) {
+      CM.shell.toast(CM.t('moments.draw.notice', {offerSeat: offer.from}), {ms: 5000});
+    }
+  }
   // Sound row for both match menus (docs/review/fx-plan.md): Off / Low / Medium / High in a gliding group.
   function soundRow() {
     const row = h('div', 'mo-menu__sound');
@@ -1148,7 +1198,7 @@
     const body = h('div', 'mo-menu');
     if (online()) return onlineMenu();
     const live = M.phase === 'play' || M.phase === 'promote';
-    if (live) body.append(h('p', 'mo-menu__note', CM.t('moments.menu.to.move', {moverSeat: CM.session.activeSeat()})));
+    if (live) body.append(h('p', 'mo-menu__note', matchMenuNote()));
     const resume = button('btn btn--primary btn--large mo-menu__btn', CM.t('moments.menu.resume'), () => dlg && dlg.close());
     const how = button('btn btn--quiet mo-menu__btn', CM.t('moments.menu.how.to'), () => howToPlay({back: pause}));
     body.append(resume, how);
@@ -1166,14 +1216,16 @@
     const quit = button('btn btn--quiet mo-menu__btn', CM.t('moments.menu.quit.title'), () => {
       confirm(CM.t('moments.menu.quit.confirm.title'), CM.t('moments.menu.quit.confirm'), CM.t('moments.menu.quit'), () => { CM.session.quit(); CM.shell.go('title'); });
     });
-    body.append(resign, quit, soundRow(), langRow());
+    body.append(resign);
+    if (!solo()) body.append(drawButton());
+    body.append(quit, soundRow(), langRow());
     return openDialog({title: CM.t('moments.menu.title'), body, actions: [], dismissible: true, className: 'mo-menu-dialog'});
   }
   function onlineMenu() {
     const M = CM.match;
     const body = h('div', 'mo-menu');
     const live = M.phase !== 'over' && M.phase !== 'idle';
-    body.append(h('p', 'mo-menu__note', CM.t('moments.menu.online')));
+    body.append(h('p', 'mo-menu__note', matchMenuNote()));
     body.append(button('btn btn--primary btn--large mo-menu__btn', CM.t('moments.menu.resume'), () => dlg && dlg.close()));
     body.append(button('btn btn--quiet mo-menu__btn', CM.t('moments.menu.how.to'), () => howToPlay({back: pause})));
     if (CM.shell.fullscreen.supported()) {
@@ -1190,7 +1242,7 @@
       if (!live) { leaveRoom(); return; }
       confirm(CM.t('moments.menu.leave.confirm.title'), CM.t('moments.menu.leave.confirm'), CM.t('moments.menu.leave.match'), leaveRoom);
     });
-    body.append(resign, leave, soundRow(), langRow());
+    body.append(resign, drawButton(), leave, soundRow(), langRow());
     const rtt = CM.online.state().rtt;
     if (Number.isFinite(rtt)) body.append(h('p', 'mo-menu__rtt', CM.t('moments.menu.rtt', {rtt: Math.round(rtt)})));
     return openDialog({title: CM.t('moments.menu.title'), body, actions: [], dismissible: true, className: 'mo-menu-dialog'});
@@ -1233,7 +1285,7 @@
     endBanner();
     if (duel) { const D = duel; duel = null; D.handle.close(); }
     if (curtain) { const c = curtain; curtain = null; c.leaving = true; c.handle.element.classList.add('is-leaving'); c.handle.close(); }
-    if (dlg && /mo-over-dialog|mo-curtain|mo-duel|mo-solo-intro/.test(dlg.element.className)) dlg.close();
+    if (dlg && /mo-over-dialog|mo-curtain|mo-duel|mo-solo-intro|mo-draw-dialog/.test(dlg.element.className)) dlg.close();
   }
   const handlers = {
     lang: relang,
@@ -1244,21 +1296,31 @@
       if (duel) { settleDuel('handoff', d, g); return; }
       later(() => whenFree(() => openCurtain(d, g)), 180);
     },
-    reveal() { if (banner && !banner.sweeping) endBanner(); if (curtain && !curtain.leaving) dropCurtain(); },
+    reveal() { paintMatchMenu(); if (banner && !banner.sweeping) endBanner(); if (curtain && !curtain.leaving) dropCurtain(); },
+    settled: paintMatchMenu,
+    'draw-offer': onDrawOffer,
     world(d) { if (!solo()) queueBanner(d.id, !!(d && d.opening), d && d.replaced); },
     duel: onDuel,
     promote: openPromo,
     select() { if (promo && CM.match.phase !== 'promote') closePromo(); },
-    move() { closePromo(false); },
+    move() {
+      closePromo(false);
+      paintMatchMenu();
+      if (dlg?.element.classList.contains('mo-draw-dialog')) dlg.close();
+    },
     over(d) {
       closePromo(false);
+      onDrawOffer(null);
       const g = gen;
       // Online a resignation can end the match mid-duel: nothing to wait for, drop the duel.
       if (duel && (online() || solo()) && duel.d.stage !== 'done' && !duel.queue.some(q => q.stage === 'done')) { const D = duel; duel = null; cover('duel', false); D.handle.close(); }
       if (duel) { settleDuel('over', d, g); return; }
       later(() => whenFree(() => showOver(d, g)), reduced() ? 0 : 420);
     },
-    start(d) { reset(); leaving = false; onlineActive = !!(d && d.online); },
+    start(d) {
+      reset(); leaving = false; onlineActive = !!(d && d.online);
+      onDrawOffer(CM.match.drawOffer);
+    },
     quit() { reset(); onlineActive = false; leaving = false; closeRecon(); },
     net: onNet
   };

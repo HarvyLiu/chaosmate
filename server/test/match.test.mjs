@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import * as R from '../src/match.js';
-import {GAME_SRC, DECKS_SRC, ENGINE_HASH, cards, controller, ending, legal, side, makeDecks, picks} from '../src/gen/engine.js';
+import {GAME_SRC, DECKS_SRC, ENGINE_HASH, cards, controller, ending, legal, side, makeDecks, picks, countPosition} from '../src/gen/engine.js';
 import {read, json, mulberry32, scripted, die, deckFor, startedRoom, errorsIn, msgsTo, eventsOf, drain, moveList,
   promoting, TOKENS, SETTINGS, T0} from './helpers/harness.mjs';
 
@@ -94,7 +94,7 @@ test('lobby: create, join, hello, ready; v and expiresAt rules', () => {
   assert.equal(room.state, 'playing'); assert.equal(room.v, 1); assert.equal(room.expiresAt, null);
   const start = msgsTo(r.out, 'Black', 'update').at(-1);
   assert.deepStrictEqual(start.events, [{name: 'start', detail: {format: 'Rapid', preset: 'Standard', online: true}}]);
-  assert.equal(start.v, 1); assert.equal(start.startsIn, 260); assert.equal(start.view.running, 'White');
+  assert.equal(start.v, 1); assert.equal(start.startsIn, 0); assert.equal(start.view.running, null);
   assert.equal(room.m.decks.White.length, 18);
   // lobby changes while playing leave v alone
   room = R.dropped(room, {seat: 'Black', now: T0 + 8000}).room;
@@ -151,14 +151,14 @@ test('move rejections: stale, not_your_turn, illegal, bad promo, absent or unpla
 
 test('clocks: charge at arrival, increment and watch bonus at commit, settle allowance', () => {
   let {room} = start(BLITZ);
-  assert.equal(room.m.clocks.White, 180000); assert.equal(room.m.since, T0 + 260);
+  assert.equal(room.m.clocks.White, 180000); assert.equal(room.m.running, null);
   let r = go(room, 'White', mv(room, 52, 36), T0 + 5000);
   room = r.room;
-  assert.equal(room.m.clocks.White, 180000 - 4740 + 2000);
+  assert.equal(room.m.clocks.White, 182000);
   assert.equal(room.m.running, 'Black'); assert.equal(room.m.since, T0 + 5000 + 260);
   const u = msgsTo(r.out, 'Black', 'update')[0];
   assert.equal(u.startsIn, 260); assert.equal(u.now, T0 + 5000);
-  assert.deepStrictEqual(u.view.clocks, {White: 180000 - 4740 + 2000, Black: 180000});
+  assert.deepStrictEqual(u.view.clocks, {White: 182000, Black: 180000});
   assert.deepStrictEqual(u.events.map(e => e.name), ['move', 'draw']);
   // an intent inside the allowance charges nothing
   r = go(room, 'White', mv(room, 51, 43), T0 + 5100);
@@ -169,7 +169,7 @@ test('clocks: charge at arrival, increment and watch bonus at commit, settle all
   room.m.hands.White.push('watch');
   r = go(room, 'White', mv(room, 62, 45, 'watch'), T0 + 10000);
   room = r.room;
-  assert.equal(room.m.clocks.White, 180000 - 4740 + 2000 - (10000 - 8520) + 2000 + 5000);
+  assert.equal(room.m.clocks.White, 182000 - (10000 - 8520) + 2000 + 5000);
   assert.equal(room.m.since, T0 + 10000 + 480, 'a card adds the longer allowance');
   assert.equal(room.m.lastMove.bonusMs, 5000);
   assert.equal(msgsTo(r.out, 'White', 'update')[0].startsIn, 480);
@@ -239,19 +239,23 @@ test('duel: sequencing, sealed picks, clocks per chooser with no allowance', () 
 
 test('flag-fall in play: by alarm, and an intent after the flag gets only the result', () => {
   let {room} = start(BULLET);
-  room = R.debugClocks(room, {clocks: {White: 1000, Black: 60000}, now: T0 + 500}).room;
-  assert.equal(R.nextAlarm(room), T0 + 1500);
-  assert.equal(R.alarm(room, {now: T0 + 1499}).room.state, 'playing');
-  let r = R.alarm(room, {now: T0 + 1500});
-  assert.equal(r.room.m.result, 'Black seat wins \u00b7 time');
+  const resumed = R.hello(room, {sid: 'before-first-move', hash: TOKENS.White, now: T0 + 62000});
+  assert.deepStrictEqual(msgsTo(resumed.out, 'White', 'welcome')[0].view.clocks, {White: 60000, Black: 60000});
+  assert.equal(resumed.room.m.running, null);
+  room = go(resumed.room, 'White', mv(resumed.room, 52, 36), T0 + 64000).room;
+  room = R.debugClocks(room, {clocks: {White: 60000, Black: 1000}, now: T0 + 64500}).room;
+  assert.equal(R.nextAlarm(room), T0 + 65500);
+  assert.equal(R.alarm(room, {now: T0 + 65499}).room.state, 'playing');
+  let r = R.alarm(room, {now: T0 + 65500});
+  assert.equal(r.room.m.result, 'White seat wins \u00b7 time');
   assert.equal(r.room.state, 'over'); assert.equal(r.room.v, room.v + 1);
-  assert.equal(r.room.expiresAt, T0 + 1500 + 15 * MIN);
-  assert.deepStrictEqual(eventsOf(r.out), [{name: 'over', detail: {result: 'Black seat wins \u00b7 time'}}]);
-  assert.equal(R.alarm(r.room, {now: T0 + 1600}).out.length, 0, 'alarm is idempotent');
-  r = go(room, 'White', mv(room, 52, 36), T0 + 2000);
+  assert.equal(r.room.expiresAt, T0 + 65500 + 15 * MIN);
+  assert.deepStrictEqual(eventsOf(r.out), [{name: 'over', detail: {result: 'White seat wins \u00b7 time'}}]);
+  assert.equal(R.alarm(r.room, {now: T0 + 65600}).out.length, 0, 'alarm is idempotent');
+  r = go(room, 'Black', mv(room, 12, 28), T0 + 66000);
   assert.deepStrictEqual(errorsIn(r.out), []);
-  assert.equal(overOf(r.out).detail.result, 'Black seat wins \u00b7 time');
-  assert.equal(r.room.m.s.b[52], 'P', 'the move was not applied');
+  assert.equal(overOf(r.out).detail.result, 'White seat wins \u00b7 time');
+  assert.equal(r.room.m.s.b[12], 'p', 'the move was not applied');
 });
 
 test('flag-fall in a duel: the chooser\'s clock', () => {
@@ -278,6 +282,53 @@ test('resign by the waiting seat; leave in a live match is resignation', () => {
   assert.equal(r.room.m.result, 'White seat wins \u00b7 resignation', 'resign works in a duel');
 });
 
+test('draw offers persist through reconnect and expire on the responding seat’s committed move', () => {
+  let {room} = start(BULLET);
+  let r = go(room, 'White', {t: 'offerDraw', v: room.v}, T0 + 5000);
+  const first = r.room.m.drawOffer;
+  assert.equal(r.room.v, room.v);
+  assert.deepEqual(eventsOf(r.out), [{name: 'draw-offer', detail: first}]);
+  assert.deepEqual(msgsTo(r.out, 'Black', 'update')[0].view.drawOffer, first);
+  room = R.dropped(r.room, {seat: 'Black', now: T0 + 5500}).room;
+  r = R.hello(json(room), {sid: 'draw-reconnect', hash: TOKENS.Black, now: T0 + 6000});
+  assert.deepEqual(msgsTo(r.out, 'Black', 'welcome')[0].view.drawOffer, first);
+  assert.equal(Object.hasOwn(msgsTo(r.out, 'Black', 'welcome')[0].view, 'positions'), false);
+  const response = {t: 'respondDraw', id: first.id, accept: true};
+  assert.equal(go(r.room, 'White', response, T0 + 6100).room.state, 'playing', 'offering seat cannot accept');
+  room = go(r.room, 'Black', {...response, accept: false}, T0 + 6200).room;
+  assert.equal(room.m.drawOffer, null);
+  room = go(room, 'White', {t: 'offerDraw', v: room.v}, T0 + 6300).room;
+  const second = room.m.drawOffer;
+  assert.notEqual(second.id, first.id);
+  assert.deepEqual(go(room, 'Black', response, T0 + 6400).room.m.drawOffer, second, 'stale acceptance cannot apply to the new offer');
+  room = go(room, 'White', mv(room, 52, 36), T0 + 6500).room;
+  assert.deepEqual(room.m.drawOffer, second);
+  room = go(room, 'Black', mv(room, 12, 28), T0 + 6900).room;
+  assert.equal(room.m.drawOffer, null);
+  room = go(room, 'Black', {t: 'offerDraw', v: room.v}, T0 + 7000).room;
+  r = go(room, 'White', {t: 'respondDraw', id: room.m.drawOffer.id, accept: true}, T0 + 7350);
+  assert.equal(r.room.m.result, 'Draw · agreement');
+  assert.equal(r.room.m.clocks.White, 59810);
+  assert.equal(r.room.m.drawOffer, null);
+});
+
+test('a draw response respects the flag and cannot interrupt a fight', () => {
+  let {room} = start(BULLET);
+  room = go(room, 'White', mv(room, 52, 36), T0 + 1000).room;
+  room = go(room, 'White', {t: 'offerDraw', v: room.v}, T0 + 1200).room;
+  const response = {t: 'respondDraw', id: room.m.drawOffer.id, accept: true};
+  assert.equal(go(room, 'Black', response, T0 + 61259).room.m.result, 'Draw · agreement');
+  assert.equal(go(room, 'Black', response, T0 + 61260).room.m.result, 'White seat wins · time');
+
+  room = duelRoom(BULLET);
+  room = go(room, 'White', {t: 'offerDraw', v: room.v}, T0 + 2900).room;
+  room = go(room, 'White', mv(room, 36, 27), T0 + 3000).room;
+  const during = go(room, 'Black', {t: 'respondDraw', id: room.m.drawOffer.id, accept: true}, T0 + 3010);
+  assert.equal(during.room.m.phase, 'duel');
+  assert.deepEqual(during.room.m.fight, room.m.fight);
+  assert.deepEqual(during.room.m.drawOffer, room.m.drawOffer);
+});
+
 test('grace: starts on drop, clears on return, abandonment when it runs out', () => {
   let {room} = start();
   let r = R.dropped(room, {seat: 'Black', now: T0 + 1000});
@@ -290,7 +341,7 @@ test('grace: starts on drop, clears on return, abandonment when it runs out', ()
   assert.equal(tick.out.length, 0); assert.equal(tick.room.liveAt, T0 + 60000);
   r = R.alarm(r.room, {now: T0 + 121000});
   assert.equal(r.room.m.result, 'White seat wins \u00b7 abandoned');
-  assert.equal(r.room.m.clocks.White, 600000 - (121000 - 260), 'clocks kept running');
+  assert.deepEqual(r.room.m.clocks, {White: 600000, Black: 600000}, 'abandonment can happen before the Classic clock starts');
   // when it expires later, closed says abandoned
   const gone = R.alarm(r.room, {now: T0 + 121000 + 15 * MIN});
   assert.equal(gone.room, null);
@@ -363,7 +414,9 @@ test('rematch: both ready after over, colours swap, public history resets, v con
   assert.deepStrictEqual(room.rematch, {White: false, Black: false});
   assert.equal(eventsOf(r.out)[0].name, 'start');
   assert.equal(room.m.result, ''); assert.deepStrictEqual(room.m.scores, {White: 0, Black: 0});
-  assert.equal(room.m.running, 'White');
+  assert.equal(room.m.running, null);
+  assert.deepEqual(room.m.clocks, {White: 600000, Black: 600000});
+  assert.deepEqual(Object.values(room.m.positions), [1]);
 });
 
 test('leave in the lobby: joiner frees the seat, creator closes; after over anyone closes', () => {
@@ -431,6 +484,45 @@ function beforeMate(hand) {
 }
 const mate = (b, chunk) => R.intent(b.room, {seat: 'Black', msg: mv(b.room, 3, 39), now: b.t, random: mulberry32(2), chunk});
 const alarmAt = (room, now) => R.alarm(room, {now, random: mulberry32(3)});
+
+test('a third occurrence and a draw acceptance wait for the complete Online end check', () => {
+  for (const hand of [NO_ESCAPE, LAST_ESCAPES]) {
+    const b = beforeMate(hand);
+    const target = mate(b, Infinity).room.m;
+    countPosition(b.room.m.positions, target);
+    countPosition(b.room.m.positions, target);
+    b.room = go(b.room, 'Black', {t: 'offerDraw', v: b.room.v}, b.t - 10).room;
+    const r = mate(b);
+    assert.ok(r.room.pending.repeated);
+    const accept = {t: 'respondDraw', id: r.room.m.drawOffer.id, accept: true};
+    const deferred = go(r.room, 'White', accept, b.t + 10);
+    assert.deepEqual(deferred.out, []);
+    const d = drain(deferred.room, {now: b.t + 30, random: mulberry32(3)});
+    assert.equal(d.room.m.result, hand === NO_ESCAPE ? MATED : 'Draw · threefold repetition');
+    assert.deepEqual(eventsOf(d.out).map(e => e.name), ['over']);
+    if (hand === LAST_ESCAPES) {
+      const escape = go(r.room, 'White', mv(r.room, 45, 53, 'compass'), b.t + 15);
+      assert.equal(escape.room.m.result, 'Draw · threefold repetition');
+      assert.equal(escape.room.m.history.length, r.room.m.history.length);
+    }
+  }
+});
+
+test('an older Online position seeds its tally once and never appears in a seat view', () => {
+  let {room} = start(BULLET);
+  room = go(room, 'White', mv(room, 62, 45), T0 + 1000).room;
+  delete room.m.positions;
+  room.m.s.status = [{kind: 'trap', owner: 'White', seat: 'White', at: 44}];
+  const back = R.hello(room, {sid: 'legacy', hash: TOKENS.Black, now: T0 + 2000});
+  assert.deepEqual(Object.values(back.room.m.positions), [1]);
+  const {view} = msgsTo(back.out, 'Black', 'welcome')[0];
+  assert.equal(Object.hasOwn(view, 'positions'), false);
+  assert.equal(view.s.status?.length || 0, 0);
+  room = alarmAt(back.room, T0 + 2100).room;
+  assert.deepEqual(Object.values(room.m.positions), [1]);
+  room = go(room, 'Black', mv(room, 6, 21), T0 + 2500).room;
+  assert.deepEqual(Object.values(room.m.positions), [1, 1]);
+});
 
 test('end check: a mate with a full hand goes pending, then ends through alarms (v, events, clocks)', () => {
   const b = beforeMate(NO_ESCAPE);

@@ -146,15 +146,15 @@ async function run() {
   ok(!S.movable(60) && S.movable(52) && S.movable(62), 'movable pieces');
   S.select(52); eq(M.selected, 52, 'select e2'); eq(S.targets().all.sort(), [36,44], 'e2 targets'); eq(S.targets().cardOnly, [], 'no card targets');
   S.select(52); eq(M.selected, -1, 'reselect deselects'); S.select(52);
-  t = 3000; S.tick(t); eq(M.clocks.White, 177000, 'clock runs in play');
+  t = 3000; ok(!S.tick(t)); eq(M.clocks.White, 180000, 'Classic clock waits in opening play');
   t = 4000; S.select(36);
   eq([M.phase, M.s.turn, M.hands.White.length, M.s.b[36]], ['resolving', 'Black', 1, 'P'], 'move commits immediately');
-  eq(M.clocks.White, 176000 + 2000, 'elapsed time charged, increment added');
+  eq(M.clocks.White, 182000, 'opening awards the increment with no time charged');
   const mv = last('move'); eq([mv.from, mv.to, mv.piece, mv.captured, mv.gain, mv.card, mv.army, mv.seat], [52, 36, 'P', '', 0, null, 'White', 'White'], 'move event');
   ok(last('draw').seat === 'White' && last('draw').id === M.hands.White[0], 'draw event');
   const handoffs = count('handoff');
   ok(!S.reveal() && !S.select(12) && !S.arm(0) && !S.resign(), 'actions ignored while resolving');
-  t = 9000; S.tick(t); eq([M.clocks.White, M.clocks.Black], [178000, 180000], 'clocks paused while resolving');
+  t = 9000; S.tick(t); eq([M.clocks.White, M.clocks.Black], [182000, 180000], 'clocks paused while resolving');
   eq(count('handoff'), handoffs, 'no handoff before settle');
   ok(S.settle(), 'settle'); eq(M.phase, 'handoff', 'handoff phase'); eq([last('handoff').to, last('handoff').army], ['Black', 'Black'], 'handoff event');
   ok(!S.settle(), 'settle only once');
@@ -284,21 +284,25 @@ async function run() {
   pass(); play(3, 2); pass(); eq(S.activeSeat(), 'Black', 'treaty persists');
 
   // --- promotion
-  begin(); M.s = empty({14: 'P'}); M.s.b[4] = ''; M.s.b[0] = 'k';
-  play(14, 6); eq([M.phase, last('promote')], ['promote', {from: 14, to: 6}], 'promotion choice');
+  function beginTimed() {
+    begin(); play(52, 36); pass(); play(12, 28); pass();
+    M.clocks.White = 180000;
+  }
+  beginTimed(); M.s = empty({14: 'P'}); M.s.b[4] = ''; M.s.b[0] = 'k';
+  play(14, 6); eq([M.phase, last('promote')], ['promote', {from: 14, to: 6, choices: ['q','r','b','n']}], 'promotion choice');
   t += 4000; S.tick(t); eq(M.clocks.White, 176000, 'clock keeps running while promoting');
   ok(!S.promote('x') && !S.promote('qq'), 'invalid piece rejected');
   ok(S.promote(null) && M.phase === 'play' && M.selected === 14, 'cancel keeps the selection');
   t += 1000; S.tick(t); eq(M.clocks.White, 175000, 'clock runs after cancel');
   S.select(6); t += 1000; S.promote('n'); eq([M.s.b[6], last('move').promo, M.phase], ['N', 'n', 'resolving'], 'underpromotion');
   eq(M.clocks.White, 174000 + 2000, 'promotion time charged once, then increment');
-  begin(); M.s = empty({14: 'P'}); M.s.b[4] = ''; M.s.b[0] = 'k'; play(14, 6); const movesBefore = count('move');
+  beginTimed(); M.s = empty({14: 'P'}); M.s.b[4] = ''; M.s.b[0] = 'k'; play(14, 6); const movesBefore = count('move');
   t = 180001; ok(!S.promote('q'), 'promotion after the flag falls is refused');
   eq([M.result, M.phase, M.s.b[14], count('move') - movesBefore], ['Black seat wins · time', 'over', 'P', 0], 'time ran out during promotion');
-  begin(); S.select(52); t = 180001; ok(!S.select(36) && M.s.b[52] === 'P' && M.result === 'Black seat wins · time', 'a move after the flag falls is refused');
+  beginTimed(); S.select(51); t = 180001; ok(!S.select(35) && M.s.b[51] === 'P' && M.result === 'Black seat wins · time', 'a move after the flag falls is refused');
 
   // --- M3 stage 2: Drummer Boy place phase, effects in the curtain copy, Lost and Found readiness
-  begin(); M.s = empty({52: 'P'}); M.hands.White = ['drummer'];
+  beginTimed(); M.s = empty({52: 'P'}); M.hands.White = ['drummer'];
   ok(S.arm(0), 'arm Drummer Boy'); play(52, 44);
   eq([M.phase, last('place').squares], ['place', [48, 49, 50, 51, 52, 53, 54, 55]], 'place phase offers the empty second rank');
   t += 2000; S.tick(t); eq(M.clocks.White, 178000, 'clock runs while placing');
@@ -314,7 +318,9 @@ async function run() {
 
   begin(); ok(S.resign(), 'resign'); eq([M.result, M.phase, last('over').result], ['Black seat wins · resignation', 'over', 'Black seat wins · resignation'], 'resignation');
   begin(); play(52, 36); ok(!S.resign(), 'resign ignored during resolving');
-  begin(); t = 180001; S.tick(t); eq([M.result, M.phase, M.clocks.White], ['Black seat wins · time', 'over', 0], 'timeout');
+  begin(); t = 180001; S.tick(t); eq([M.result, M.phase, M.clocks.White], ['', 'play', 180000], 'no Classic flag before White opens');
+  M.hands.White = ['watch']; S.arm(0); play(52, 36);
+  eq(M.clocks.White, 187000, 'the Classic opening awards the Pocket Watch bonus');
   begin(); play(52, 36); pass(); t = 180000 + 1; S.tick(t); eq(M.result, 'White seat wins · time', 'Black times out after reveal at t=0');
 
   // --- Standard time control (docs/design/time-control.md): a fresh budget each ply, a random move on timeout
@@ -336,6 +342,11 @@ async function run() {
   eq(M.clocks.White, 35000, 'the banked budget waits for the next turn'); t += 2000; play(51, 35); eq(M.clocks.White, 30000, 'then budgets are plain again');
   beginStandard(); M.s = empty({14: 'P'}); M.s.b[4] = ''; M.s.b[0] = 'k'; play(14, 6); eq(M.phase, 'promote', 'promoting');
   t = 30001; S.tick(t); eq([M.s.b[6], M.lastMove.timeout, M.phase], ['Q', true, 'resolving'], 'a timeout while promoting makes a queen');
+  beginStandard(); M.s = empty({1:'r',4:'',7:'K',12:'P',13:'k',21:'n',60:''});
+  M.s.status = [{kind:'sick', at:12, owner:'Black', plies:1}];
+  play(12, 4); eq(M.promotion.choices, ['q','b'], 'plague escape only offers immune promotions');
+  ok(!S.promote('n'), 'the unsafe promotion stays unavailable');
+  t = 30001; S.tick(t); eq([M.s.b[4], M.lastMove.timeout], ['Q', true], 'the timeout picks a safe promotion');
   beginStandard(); M.s = empty({52: 'P'}); M.hands.White = ['drummer']; S.arm(0); play(52, 44); eq(M.phase, 'place', 'placing');
   t = 30001; S.tick(t); const placed = last('effect');
   ok(placed && placed.kind === 'place' && placed.at >= 48 && placed.at <= 55 && M.s.b[placed.at] === 'P' && M.lastMove.timeout, 'a timeout while placing picks a random second-rank square');
