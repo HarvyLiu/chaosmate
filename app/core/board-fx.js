@@ -425,7 +425,7 @@ CM.boardFx = (mount, unmount) => {
     const mover = current?.d.to === z;
     const delay = mover && !current.glide ? (current.d.captured ? 238 : 200) : 0;
     const duration = (current?.d.card ? 680 : 450) - delay;
-    scene(kind, duration, ({draw, delta, reduced, hide}) => {
+    scene(kind, duration, ({draw, delta, reduced, hide, play}) => {
       const p = e.piece || b[z];
       if (reduced) {
         const art = {fuse: pair(at(0, 16, wing, 0, .62)), die: oval(0, 0, 30, 27, '#a5de62'),
@@ -448,6 +448,14 @@ CM.boardFx = (mount, unmount) => {
       } else if (kind === 'fuse') {
         const dragon = p || as(current?.d.piece || 'D', 'd');
         const rise = t => ease(t, .26, .53), spread = t => ease(t, .3, .56) * (1 - glide(t, .63, .9));
+        const board = document.querySelector('[data-board]');
+        if (board) {
+          // Restore the original recoil as the wings open, then settle with the Dragon.
+          const recoil = [[0, 0], [-3, 7], [5, -5], [-4, 3], [3, -2], [-2, 1], [1, -1], [0, 0]];
+          const shake = play(board, recoil.map(([x, y]) => ({transform: `translate(${x}px, ${y}px)`})),
+            Math.min(240, duration / 2), delay + duration / 2);
+          shake.effect.updateTiming({fill: 'none'});
+        }
         hide(z, '.pc__g');
         (e.lost || []).forEach((i, n) => {
           const [x, y] = delta(z, i);

@@ -75,6 +75,17 @@ async function run(width, height, black, reducedMotion) {
         const board = document.querySelector('[data-board]');
         if (board.classList.contains('is-flipped') !== black) return 'orientation';
         if (root.closest('.fx')?.getAttribute('aria-hidden') !== 'true' || getComputedStyle(root).pointerEvents !== 'none') return 'interactive';
+        if (kind === 'fuse') {
+          const shake = board.getAnimations().find(a => a.id === 'cm-board-fuse');
+          if (reduced && shake) return 'board shake in reduced motion';
+          if (!reduced) {
+            const fusion = root.getAnimations().find(a => a.id === 'cm-board-fuse').effect.getTiming();
+            const recoil = shake?.effect.getTiming();
+            if (!recoil || recoil.delay !== fusion.delay + fusion.duration / 2 ||
+                recoil.delay + recoil.duration > fusion.delay + fusion.duration ||
+                !shake.effect.getKeyframes().some(frame => frame.transform === 'translate(-3px, 7px)')) return 'missing fusion recoil';
+          }
+        }
         for (const a of document.getAnimations()) {
           if (!a.id.startsWith('cm-board-') && !a.effect.target.closest('.hand-fly,.fx')) continue;
           if (reduced && a.id.startsWith('cm-board-') && a.effect.getKeyframes().some(k => k.transform || k.clipPath)) return 'movement';
