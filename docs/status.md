@@ -1,6 +1,11 @@
 # Chaosmate status
 
-## Current milestone — Solo playtest fixes review (2026-12-13)
+## Current milestone — Easy Solo build (2026-12-13)
+
+- The user approved Easy as the default in Solo Setup, with Normal retaining the current opponent. Easy looks fewer moves ahead, spends cards less aggressively, and leaves longer openings in Trial by Combat. Rematches keep the choice. The user chose a fresh Balanced main session with zero subagents. [Approved difficulty design](design/solo.md#approved-difficulty-follow-up)
+- Start the build from the committed playtest fixes and this design. Preserve the existing Chaos ideas edit and untracked Claude and token-review files. Finish at a verified local commit.
+
+## Solo playtest fixes review (2026-12-13)
 
 - The user approved the playtest batch in Balanced main-session mode with zero subagents. A king stepping beside an enemy charmed queen immediately turns her and her followers. Dragons are immune to new conversions. The shared engine offers Love Potion conversions that get the mover out of check and counts them as escapes from mate. The end check and timeout action generator also see the escape when Love Potion is still in hand. [Card rules](design/cards-v2.md)
 - Playing Blunderbuss can immediately shoot the piece checking the king exactly two squares away along a clear line. The king stays in place and equips the gun for its usual duration. Other checks and existing capture restrictions still apply.

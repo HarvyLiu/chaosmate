@@ -10,6 +10,15 @@ Approved 2026-12-13. Starts from production match release `ba5865e` (engine `0c1
 - Reuse the table, hand, move history, fighter, Menu, and game-over screens. Show the human's current army at the bottom and the human's hand throughout the game. Reorient when ownership changes, including when the same seat moves again. Show the computer's card and deck counts, its card once played, and a localized thinking status. Solo skips the Pass & Play curtain. Rematch uses the same setup and human deck. Resign concedes the human seat even during the computer's turn.
 - Run each match locally in the browser on the static site, local HTTP, or the documented double-click `index.html` entry. Use the existing rules and keep the match in memory. Add English and Traditional Chinese UI strings through the existing string table and sheet workflow.
 
+## Approved difficulty follow-up
+
+Approved 2026-12-13 for a fresh Balanced main session with zero subagents.
+
+- Add Easy and Normal to Solo Setup with Easy selected by default. Keep the selected difficulty for the match and its rematches, including when Random rerolls the player's side. Reuse the existing Setup controls and localize their labels in English and Traditional Chinese.
+- Easy considers the immediate result of legal actions and favors keeping cards unless spending one clearly helps. It still considers cards required to escape check and uses the same worker, yielding fallback, watchdog, and session validation. Keep Normal's seeded choices and search behavior consistent with the playable release.
+- Easy Trial by Combat reacts more slowly and leaves a longer pause between attacks. Use the same visible fighter state and input interface for both roles, with Normal retaining the current reaction and timing. Both difficulties use the existing board rules, legal deck generation, clocks, and fight outcomes.
+- Verify a position where Normal sees a reply Easy overlooks, a position where Easy keeps a discretionary card, and a card-only defense on Easy. Verify worker and file fallback parity, rematch and Reset of the Solo session, both fighter roles, and the bilingual Setup at desktop and 390 px. Run the relevant engine, fighter, Solo, Setup, smoke, and i18n checks before the local commit.
+
 ## Opponent options
 
 | Approach | Fit with this code |
