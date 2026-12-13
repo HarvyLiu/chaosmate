@@ -1,12 +1,17 @@
 # Chaosmate status
 
+## Current milestone — Solo foundations approved (2026-12-13)
+
+- Approved the [Solo design](design/solo.md) and a fresh Balanced main session with zero subagents. The player chooses White, Black, or Random. The computer gets a fresh legal random deck each game. The design probe generated 1,536 full legal decks across all 24 configurations and verified typed Split Crown cast and merge intents.
+- Start with side assignment, deck generation, the seat-visible snapshot, validated computer intents, and the bounded planner with its worker and yielding fallback. Verify the shared engine path and record the measurements. Stop at a verified local foundations commit for review before Setup UI, table presentation, and the computer fighter. Physical-phone playtesting remains open.
+
 ## Production release — Split Crown and Dragon fixes (2026-12-13)
 
 - Pushed `ba5865e` to GitHub `main` with approval. Verified that [the production site](https://chaosmate.vercel.app) serves the committed engine, board controls, card help, and both languages. Deployed the matching engine `0c18f174` to Cloudflare Worker version `2568fc01-c37b-4626-846e-50725d3634a9`.
 - A production Online smoke room committed Split Crown from d1 to b3. Both seats received the same two distinct pieces. Reconnect restored the saved history and pair marks, then the smoke room was closed.
-- The [Solo design brief](design/solo.md) is the next approval gate. Refresh the draft to use the finished typed move, cast, and merge intents before approval. Physical-phone playtesting remains open.
+- The [Solo design brief](design/solo.md) uses the shipped typed move, cast, and merge intents as its baseline.
 
-## Current milestone — Split Crown second-click UI (2026-12-13)
+## Split Crown second-click UI (2026-12-13)
 
 - Built the [approved chosen landing flow](design/pre-solo.md#split-crown) for Pass & Play and Online in the Balanced main session with zero subagents. Arm Split Crown, select an eligible queen in the army you command, then select an empty marked square in that army's home half. The authority rolls distinct rook, bishop, or knight types for the queen's square and the chosen square in that order.
 - The queen stays selected in the normal play phase. Tapping her again returns to queen choice. Back or Escape clears both the selection and the armed card. Standard timeouts still sample the normal action pool, and Classic still flags on time. Cast intents now require both squares. The saved outcome, pair IDs, merge, public history, turn costs, and private Snare handling use the existing match paths.
