@@ -1,9 +1,20 @@
 # Chaosmate status
 
-## Current milestone — Solo foundations approved (2026-12-13)
+## Current milestone — Solo foundations review (2026-12-13)
 
-- Approved the [Solo design](design/solo.md) and a fresh Balanced main session with zero subagents. The player chooses White, Black, or Random. The computer gets a fresh legal random deck each game. The design probe generated 1,536 full legal decks across all 24 configurations and verified typed Split Crown cast and merge intents.
-- Start with side assignment, deck generation, the seat-visible snapshot, validated computer intents, and the bounded planner with its worker and yielding fallback. Verify the shared engine path and record the measurements. Stop at a verified local foundations commit for review before Setup UI, table presentation, and the computer fighter. Physical-phone playtesting remains open.
+- Built the approved [Solo design](design/solo.md) foundations in a fresh Balanced main session with zero subagents. White opens after the opening presentation. The human's saved White draft follows their seat, including when Random rerolls on rematch. The computer receives a fresh full deck from the original match settings. The deck tests generated 1,536 legal decks across all 24 configurations, covering preset, size, copy caps, and rank quotas. The saved Black draft stayed intact.
+- The session keeps the live board, clocks, decks, and random stream. The computer only receives a detached position with its own hand and Snares, public state, and both seats' counts and clocks. The session rechecks the generation, ply, controller, phase, clock, and legal action before using the shared commit path. The fixtures cover the Drummer Boy card-only defense, cast-only and ordered merge-only escapes, one authority roll per cast, both controlled armies, consecutive plies, and stale or late results.
+- The planner uses the shared action generator with optional yield points and the same search in the worker and on the main thread. It keeps a complete legal fallback while the worker runs, samples public randomness separately, and checks replies against visible state. The tests verify clear wins, avoidance of a visible mating reply, the downside of a defended duel, and identical seeded choices when only private human data changes.
+- The Chrome audit measured 44 turns from actionable play to the session's committed move, including the 300 ms presentation delay. The worker ran on desktop and the yielding fallback used a 390 × 844 touch viewport. The largest fixture had 1,876 actions, seven laws, and a 25-card hand. The slowest worker search was 214.2 ms. The largest yielding slice was 5.7 ms and recorded long-frame work reached 0.9 ms. A real HTTP worker startup error recovered in 304.8 ms. A normal file launch committed an opening move in 314.3 ms and a dense-laws move in 339.7 ms. The silent-worker test verified the watchdog's legal fallback.
+
+  | Fixture | Worker cold / warm p95 (ms) | Yielding cold / warm p95 (ms) |
+  | --- | ---: | ---: |
+  | Opening (20 actions) | 305.3 / 302.6 | 300.9 / 303.2 |
+  | Full hand (800 actions) | 301.7 / 303.3 | 301.8 / 303.0 |
+  | Dense laws and statuses (1,876 actions) | 305.1 / 302.9 | 320.5 / 306.2 |
+
+- The local engine build `985f469e` passed 192 engine, fighter, and Solo tests, 118 server unit tests, 22 local Wrangler room cases, and 6,320 two-browser Online checks. All 41 static JS and CSS paths resolved. Chrome passed Smoke and reduced Smoke (18 each), Title (183), Table (218), Hand (322), Moments (385), Collection (102), FX (62), board FX (80), Help (361), strict i18n (62), and i18n DOM (260). Smoke and i18n DOM passed on an isolated rerun after a handoff Escape failure and a banner timeout in concurrent browser runs. Split Crown passed in both languages and phone orientations. The Moments samples reached handoff before observing the brief disabled Continue state.
+- For the next stage, Setup calls `CM.session.startSolo()` and releases the opening with `readySolo(token)`. Table presentation captures the token when it queues each settle callback and calls `settle(token)` when all blocking presentation has finished. That releases the clock and emits `solo-ready`. The table can then call `CM.solo.playTurn()` for the computer controller. Use `playerSeat()` and `armyOf(seat)` to keep presentation anchored to the human and filter private effects before rendering. The next fresh session needs approval before Setup, table presentation, or the live computer fighter. Full Solo matches, visible move timing, and physical-phone playtesting remain open.
 
 ## Production release — Split Crown and Dragon fixes (2026-12-13)
 

@@ -1,0 +1,455 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const vm = require('node:vm');
+
+const files = ['game.js', ...['bus', 'settings', 'decks', 'session', 'solo-planner', 'solo'].map(id => `app/core/${id}.js`)];
+const scripts = files.map(file => new vm.Script(readFileSync(join(__dirname, '..', file), 'utf8'), {filename: file}));
+const plain = value => JSON.parse(JSON.stringify(value));
+const rng = seed => () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+const sq = name => (8 - Number(name[1])) * 8 + 'abcdefgh'.indexOf(name[0]);
+const move = (from, to, card = null, place = null, promo = null) => ({t: 'move', from: sq(from), to: sq(to), card, promo, place});
+const split = (t, from, to) => ({t, from: sq(from), to: sq(to)});
+
+function app() {
+  const storage = new Map();
+  const localStorage = {getItem: id => storage.get(id), setItem: (id, value) => storage.set(id, value)};
+  const ctx = vm.createContext({performance, localStorage, setTimeout, clearTimeout});
+  ctx.window = ctx;
+  for (const script of scripts) script.runInContext(ctx);
+  const {session: S, match: M, settings, decks, solo, soloPlanner, bus} = ctx.CM;
+  const engine = vm.runInContext('({start, legalActions, actionLegal, ending, resolveAction, controller, cards})', ctx);
+  let clock = 0;
+  function begin(side = 'Black', random = rng(49372)) {
+    assert.ok(S.startSolo({side, random, now: () => clock}));
+    assert.ok(S.readySolo(S.soloToken()));
+  }
+  function board(pieces, flags = {}) {
+    M.s = engine.start();
+    M.s.b.fill('');
+    M.s.rights = '';
+    for (const [at, piece] of Object.entries(pieces)) M.s.b[sq(at)] = piece;
+    Object.assign(M.s, flags);
+  }
+  const advance = ms => { clock += ms; };
+  const settle = () => S.settle(S.soloToken());
+  const computer = action => S.submitComputer(S.soloToken(), action);
+  function decision(seed = 12) {
+    const {snapshot} = S.computerPosition();
+    const plan = soloPlanner.plan(snapshot, seed);
+    let result;
+    do { result = plan.advance(Infinity); } while (!result.done);
+    assert.ok(!result.action || engine.actionLegal(M.s, result.action, M.hands[snapshot.seat], M.used[snapshot.seat]));
+    return plain(result);
+  }
+  return {S, M, settings, decks, solo, soloPlanner, engine, bus, storage, begin, board, advance, settle, computer, decision};
+}
+
+test('Solo assigns White, Black and Random, waits for presentation, and preserves the draft and setup on rematch', () => {
+  const {S, M, settings, decks, storage, begin} = app();
+  settings.set({preset: 'Chaos', world: 'hill', deckSize: 20});
+  const human = plain(decks.starter()).reverse(), savedBlack = decks.starter().slice(1);
+  const stored = JSON.stringify({[decks.key('White')]: human, [decks.key('Black')]: savedBlack});
+  storage.set('cmDecks', stored);
+  decks.reload();
+  for (const seat of ['White', 'Black']) {
+    begin(seat);
+    assert.equal(S.playerSeat(), seat);
+    assert.equal(S.armyOf(seat), seat);
+    assert.equal(S.activeSeat(), 'White');
+    assert.equal(M.s.mode, 'hill');
+    assert.equal(M.seat, null);
+    assert.deepEqual(plain(M.decks[seat]).sort(), human.slice().sort());
+    assert.equal(storage.get('cmDecks'), stored);
+    S.quit();
+  }
+  const samples = [0, .499999, .5, .999999];
+  for (const [i, value] of samples.entries()) {
+    const stream = rng(48092);
+    let next = value;
+    const random = () => { const v = next ?? stream(); next = null; return v; };
+    assert.ok(S.startSolo({side: 'Random', random, now: () => 2000}));
+    const opening = S.soloToken(), seat = i < 2 ? 'White' : 'Black';
+    assert.equal(M.phase, 'opening');
+    assert.equal(S.playerSeat(), seat);
+    assert.equal(S.computerPosition(), null);
+    assert.equal(S.tick(), false);
+    assert.ok(S.readySolo(opening));
+    assert.equal(S.activeSeat(), 'White');
+    assert.equal(M.clocks.White, 30000);
+    const first = plain(M.decks[seat === 'White' ? 'Black' : 'White']).sort();
+    assert.ok(S.resign());
+    assert.equal(M.result, `${seat === 'White' ? 'Black' : 'White'} seat wins · resignation`);
+    next = i < 2 ? .75 : .25;
+    settings.set({preset: 'Standard', deckSize: 6});
+    assert.ok(S.rematchSolo());
+    const other = seat === 'White' ? 'Black' : 'White';
+    assert.equal(S.playerSeat(), other);
+    assert.equal(S.readySolo(opening), false);
+    assert.ok(S.readySolo(S.soloToken()));
+    assert.deepEqual(plain(M.decks[other]).sort(), human.slice().sort());
+    assert.notDeepEqual(plain(M.decks[seat]).sort(), first);
+    assert.equal(M.deckSize, 20);
+    assert.equal(M.s.mode, 'hill');
+    assert.equal(storage.get('cmDecks'), stored);
+    settings.set({preset: 'Chaos', deckSize: 20});
+  }
+  settings.set({preset: 'Standard', deckSize: 10});
+  decks.remove('White', decks.get('White')[0]);
+  assert.equal(S.startSolo(), false, 'an unfinished human deck cannot start over the live game');
+  assert.equal(M.phase, 'play');
+});
+
+test('1,536 random full decks across all 24 configurations obey pool, rank and copy limits', () => {
+  const {decks, settings, engine, storage} = app();
+  for (const preset of settings.presets) {
+    const configs = [
+      ...settings.deckSizes.map(deckSize => ({clock: 'move', deckSize, preset})),
+      ...settings.formats.map(format => ({clock: 'game', format, preset}))
+    ];
+    for (const config of configs) {
+      settings.set(config);
+      const random = rng(827154), choices = new Set(), pool = decks.pool(), quotas = decks.quotas();
+      for (let i = 0; i < 64; i++) {
+        const list = decks.randomDeck(random);
+        assert.equal(list.length, decks.size());
+        assert.ok(decks.valid(list));
+        for (const id of list) {
+          assert.ok(pool.includes(id));
+          assert.ok(list.filter(x => x === id).length <= decks.cap(id));
+          const rank = engine.cards[id][0];
+          assert.ok(list.filter(x => engine.cards[x][0] === rank).length <= quotas[rank]);
+        }
+        choices.add(list.sort().join());
+      }
+      assert.ok(choices.size > 1);
+    }
+  }
+  assert.equal(storage.has('cmDecks'), false);
+});
+
+test('the planner and session resolve a complete card-only Drummer Boy defense', () => {
+  const {S, M, engine, begin, board, bus, computer, decision} = app();
+  begin();
+  board({a8: 'k', h2: 'K', a1: 'r', a2: 'r', a3: 'r', d5: 'N'});
+  M.hands.White = ['drummer'];
+  assert.match(engine.ending(M.s), /checkmate/);
+  assert.equal(engine.ending(M.s, M.hands.White), '');
+  const {action, fallback} = decision();
+  assert.ok(fallback && action);
+  assert.equal(action.card, 'drummer');
+  assert.equal(sq('h2') > action.place && action.place >= sq('b2'), true);
+  let preview = 0;
+  for (const event of ['select', 'arm', 'promote', 'place']) bus.on(event, () => preview++);
+  S.select(sq('d5'));
+  assert.equal(M.selected, -1);
+  assert.equal(S.arm(0), false);
+  assert.equal(S.place(action.place), false);
+  assert.equal(S.promote('q'), false);
+  assert.equal(S.submit(action), false);
+  assert.ok(computer(action));
+  assert.equal(M.s.b[action.place], 'P');
+  assert.equal(M.used.White[0], 'drummer');
+  assert.equal(M.placing, null);
+  assert.equal(M.promotion, null);
+  assert.equal(preview, 0);
+});
+
+test('cast-only and ordered merge-only defenses round-trip with one authority cast roll', () => {
+  const {S, M, engine, begin, board, computer, decision, settle} = app();
+  let calls = 0;
+  begin('Black', () => { calls++; return .99; });
+  board({b7: 'k', d7: 'p', e7: 'p', d8: 'Q', a1: 'r', a2: 'r', a3: 'r', h2: 'K'});
+  M.hands.White = ['split']; M.decks.White = [];
+  assert.match(engine.ending(M.s), /checkmate/);
+  const before = calls, cast = split('cast', 'd8', 'g2');
+  const choice = decision();
+  assert.equal(choice.action.t, 'cast');
+  assert.equal(computer(split('cast', 'd8', 'b3')), false);
+  assert.equal(calls, before);
+  assert.ok(computer(cast));
+  assert.equal(calls - before, 1);
+  assert.deepEqual(plain(M.history[0].split), {id: 1, at: sq('g2'), first: 'n', second: 'b'});
+  assert.equal(M.used.White[0], 'split');
+  assert.ok(settle());
+  assert.ok(S.submit(move('b7', 'c7')));
+  assert.ok(settle());
+  assert.ok(computer(split('merge', 'd8', 'g2')));
+  assert.equal(M.history.at(-1).action, 'merge');
+  assert.equal(M.s.b[sq('g2')], 'Q');
+  assert.equal(M.s.b[sq('d8')], '');
+
+  begin();
+  const marks = ['a8', 'g2'].map(at => ({kind: 'split-link', at: sq(at), id: 8}));
+  board({d8: 'k', a8: 'B', b7: 'b', a1: 'r', a2: 'r', a3: 'r', g2: 'N', h2: 'K', f3: 'n'},
+    {status: [...marks, {kind: 'sick', at: sq('f3'), plies: 1}, {kind: 'shield', at: sq('b7'), owner: 'Black', plies: 3}]});
+  const order = split('merge', 'a8', 'g2');
+  assert.deepEqual(decision().action, order);
+  assert.equal(computer(split('merge', 'g2', 'a8')), false);
+  assert.ok(computer(order));
+  assert.equal(M.s.b[sq('g2')], 'Q');
+  assert.equal(M.s.b[sq('f3')], '');
+  assert.equal(M.scores.White, 0);
+});
+
+test('Borrowed Banners and Treaty can schedule consecutive computer or human plies across army changes', () => {
+  for (const humanSeat of ['White', 'Black']) {
+    const {S, M, begin, settle, computer} = app();
+    begin(humanSeat);
+    M.hands.White = ['borrow', 'swap'];
+    const play = (action, seat) => {
+      const token = S.soloToken();
+      assert.equal(S.activeSeat(), seat);
+      assert.equal(S.computerTurn(token), seat !== humanSeat);
+      assert.ok(seat === humanSeat ? S.submit(action) : computer(action));
+      assert.equal(S.computerPosition(), null);
+      assert.ok(settle());
+      assert.equal(S.computerTurn(token), false);
+      assert.equal(S.settle(token), false);
+    };
+    play(move('e2', 'e4', 'borrow'), 'White');
+    assert.equal(S.armyOf(humanSeat), humanSeat === 'White' ? 'Black' : 'White');
+    assert.equal(M.s.turn, 'Black');
+    assert.equal(S.computerPosition()?.snapshot.previousSeat ?? null, humanSeat === 'Black' ? 'White' : null);
+    const token = S.soloToken();
+    assert.equal(humanSeat === 'White' ? S.submit(move('e7', 'e5', 'swap')) : S.submitComputer(token, move('e7', 'e5', 'swap')), false);
+    play(move('e7', 'e5'), 'White');
+    M.hands.Black = ['swap'];
+    play(move('g1', 'f3', 'swap'), 'Black');
+    assert.equal(M.s.swapped, true);
+    assert.equal(M.s.loanMask, 0);
+    assert.equal(S.armyOf(humanSeat), humanSeat === 'White' ? 'Black' : 'White');
+    assert.equal(S.activeSeat(), 'White');
+  }
+});
+
+test('human and computer submissions share live RNG, commit effects, time, winning seat and history', () => {
+  for (const action of [move('e2', 'e4', 'post'), move('e2', 'e4', 'watch'), move('e2', 'e4', 'changeling'),
+    move('e2', 'e4', 'snare', sq('e3')), move('e2', 'e4', 'drummer', sq('e2')), move('a7', 'a8', null, null, 'n'),
+    move('h2', 'h8', 'swap'), split('cast', 'd1', 'b3')]) {
+    const result = seat => {
+      const {S, M, settings, begin, board, advance, settle, computer} = app();
+      settings.set({clock: 'game', format: 'Blitz'});
+      begin(seat);
+      M.hands.White = [action.t === 'cast' ? 'split' : action.card].filter(Boolean);
+      M.decks.White = ['boots', 'race'];
+      M.decks.Black = ['plague'];
+      if (action.promo) board({a7: 'P', h8: 'k', g1: 'K'});
+      if (action.card === 'swap') board({b6: 'K', a8: 'k', h2: 'R'});
+      advance(520);
+      assert.ok(seat === 'White' ? S.submit(action) : computer(action), JSON.stringify(action));
+      assert.ok(settle());
+      const {s, hands, decks, scores, clocks, result, used, lastMove, history} = M;
+      if (action.card === 'swap') assert.match(result, /^White seat wins \(White army\) · checkmate$/);
+      return plain({s, hands, decks, scores, clocks, result, used, lastMove, history});
+    };
+    assert.deepEqual(result('Black'), result('White'), JSON.stringify(action));
+  }
+});
+
+test('the detached computer payload and seeded plan are invariant to private human state', () => {
+  const {S, M, begin, decision} = app();
+  begin();
+  M.s.status = [{kind: 'trap', at: sq('e3'), owner: 'White', seat: 'White'}, {kind: 'trap', at: sq('e6'), owner: 'Black', seat: 'Black'},
+    {kind: 'shield', at: sq('b1'), owner: 'White', plies: 2}];
+  M.s.lastMove = {mover: 'Black', effects: [{kind: 'spring', result: 'held', at: sq('e6'), by: 'Black'}]};
+  M.hands.White = ['watch']; M.hands.Black = ['boots', 'split']; M.used.Black = ['snare'];
+  M.history.push({seq: 1, seat: 'Black'});
+  const before = S.computerPosition();
+  const action = decision();
+  M.s.status[1].at = sq('d6');
+  M.s.lastMove.effects[0].at = sq('d6');
+  M.s.lastMove.hidden = 'private';
+  M.s.hiddenField = {at: sq('e6')};
+  M.lastMove = {effects: [{kind: 'draw', seat: 'Black', id: 'split'}]};
+  M.history[0].private = 'held Snare report';
+  M.hands.Black.splice(0, 2, 'tin', 'race');
+  M.decks.White.reverse(); M.decks.Black.reverse();
+  M.selected = 42;
+  const after = S.computerPosition();
+  assert.deepEqual(plain(before.token), plain(after.token));
+  assert.deepEqual(plain(before.snapshot), plain(after.snapshot));
+  assert.deepEqual(decision(), action);
+  assert.equal(after.snapshot.previousSeat, 'Black');
+  assert.equal(after.snapshot.state.status.length, 2);
+  assert.deepEqual(plain(after.snapshot.handCount), {White: 1, Black: 2});
+  after.snapshot.hand.length = 0;
+  after.snapshot.state.status[0].at = -1;
+  after.snapshot.state.b.fill('');
+  after.snapshot.used.Black.length = 0;
+  assert.equal(M.s.status[0].at, sq('e3'));
+  assert.equal(M.s.b[sq('e1')], 'K');
+  assert.equal(M.hands.White.length, 1);
+  assert.equal(M.used.Black[0], 'snare');
+});
+
+test('the planner takes public wins, avoids a visible mating reply, and weighs a live duel loss', () => {
+  const {S, M, engine, begin, board, decision, computer, settle} = app();
+  begin();
+  board({b7: 'K', h8: 'k'},{mode: 'race'});
+  const goal = decision().action;
+  assert.ok(goal.to < 8);
+  assert.ok(computer(goal));
+  assert.ok(settle());
+  assert.match(M.result, /White seat wins.*Crown Run/);
+  begin();
+  board({b6: 'K', a8: 'k', h2: 'R'});
+  const mate = decision().action;
+  assert.equal(engine.ending(engine.resolveAction(M.s, mate)), 'White wins · checkmate');
+  assert.ok(computer(mate)); assert.ok(settle());
+  begin();
+  board({a7: 'Q', f7: 'p', e5: 'K', g4: 'q', g3: 'k', d2: 'R'});
+  const replyMates = action => {
+    const next = engine.resolveAction(M.s, action);
+    return [...engine.legalActions(next)].some(reply => engine.ending(engine.resolveAction(next, reply)) === 'Black wins · checkmate');
+  };
+  assert.ok(replyMates(move('d2', 'd5')));
+  assert.equal(replyMates(decision(84).action), false);
+  begin();
+  board({h1: 'K', a8: 'k', d4: 'Q', d5: 'p'});
+  assert.deepEqual(decision().action, move('d4', 'd5'));
+  M.s.mode = 'duel';
+  assert.notDeepEqual(decision().action, move('d4', 'd5'));
+});
+
+test('the Solo session holds the clock through a defended duel and evaluates the actual next position', () => {
+  const {S, M, begin, board, advance, computer, settle} = app();
+  begin();
+  board({h1: 'K', a8: 'k', d4: 'P', c5: 'q'}, {mode: 'duel'});
+  M.decks.White = [];
+  const action = move('d4', 'c5');
+  const token = S.soloToken();
+  assert.ok(computer(action));
+  assert.equal(M.fight.live, true);
+  assert.equal(S.submitComputer(token, action), false);
+  advance(31000);
+  assert.equal(S.tick(), false);
+  assert.ok(S.duelEnd('defended', [0, 2]));
+  assert.equal(M.s.b[sq('c5')], 'q');
+  assert.equal(M.s.b[sq('d4')], '');
+  assert.equal(M.scores.Black, 1);
+  assert.equal(M.clocks.Black, 30000);
+  assert.equal(S.computerPosition(), null);
+  assert.ok(settle());
+  assert.equal(M.result, '');
+});
+
+test('phase, Classic flags, Standard deadlines, reentrant clock, quit and stale settles beat late intents', () => {
+  const {S, M, settings, bus, begin, advance, settle, computer} = app();
+  settings.set({clock: 'game', format: 'Bullet'});
+  begin();
+  let token = S.soloToken();
+  advance(60000);
+  assert.equal(computer(move('e2', 'e4')), false);
+  assert.equal(M.phase, 'over'); assert.match(M.result, /^Black seat wins · time$/);
+  assert.equal(M.history.length, 0);
+  assert.ok(S.rematchSolo()); assert.ok(S.readySolo(S.soloToken()));
+  assert.equal(S.submitComputer(token, move('e2', 'e4')), false);
+  begin('White');
+  advance(60000); assert.ok(S.tick()); assert.match(M.result, /^Black seat wins · time$/);
+  begin('White');
+  assert.ok(S.submit(move('e2', 'e4'))); assert.ok(settle());
+  advance(60000); assert.ok(S.tick()); assert.match(M.result, /^White seat wins · time$/);
+  settings.set({clock: 'move', moveSec: 15});
+  begin();
+  token = S.soloToken();
+  advance(15000);
+  assert.equal(computer(move('e2', 'e4')), false);
+  assert.equal(M.lastMove.timeout, true);
+  assert.equal(M.history.length, 1);
+  const oldSettle = S.soloToken();
+  assert.ok(settle());
+  assert.ok(S.submit(move('e7', 'e5')));
+  assert.equal(S.settle(oldSettle), false);
+  assert.ok(settle());
+  assert.equal(S.submitComputer(token, move('g1', 'f3')), false);
+  const off = bus.on('clock', () => { off(); S.quit(); });
+  assert.equal(computer(move('g1', 'f3')), false);
+  assert.equal(M.phase, 'idle');
+  assert.equal(M.history.length, 0);
+  assert.ok(S.start());
+  assert.ok(S.submit(move('e2', 'e4')));
+  assert.equal(S.settle(oldSettle), false);
+  assert.equal(M.phase, 'resolving');
+  assert.ok(S.settle());
+  assert.equal(M.phase, 'handoff');
+});
+
+test('opening and move presentation release each Solo ply once, after the associated events', () => {
+  const {S, M, settings, bus, computer} = app();
+  settings.set({preset: 'Chaos', world: 'chaos'});
+  const events = [];
+  bus.on('world', ({opening}) => {
+    assert.ok(opening);
+    assert.equal(S.readySolo(S.soloToken()), false);
+    events.push('opening');
+  });
+  bus.on('solo-ready', () => events.push('ready'));
+  assert.ok(S.startSolo({side: 'Black'}));
+  const token = S.soloToken();
+  assert.ok(S.readySolo(token));
+  assert.equal(S.readySolo(token), false);
+  assert.deepEqual(events, ['opening', 'ready']);
+  bus.on('move', () => {
+    events.push('move');
+    assert.equal(S.settle(token), false);
+    assert.ok(S.settle(S.soloToken()));
+    assert.ok(S.settle(S.soloToken()));
+  });
+  bus.on('draw', () => events.push('draw'));
+  assert.ok(computer(move('e2', 'e4')));
+  assert.deepEqual(events, ['opening', 'ready', 'move', 'draw', 'ready']);
+  assert.equal(M.phase, 'play');
+  assert.equal(S.activeSeat(), 'Black');
+});
+
+test('silent worker returns a complete fallback; failures, deadline and route exit report their actual paths', async () => {
+  const {S, M, solo, begin, advance, bus, board, engine} = app();
+  begin();
+  let sent = null, terminated = 0;
+  const silent = () => ({postMessage(data) { sent = data; }, terminate() { terminated++; }});
+  const request = solo.playTurn({createWorker: silent, minThink: 0, maxThink: 25});
+  assert.equal(solo.playTurn(), request);
+  const fallback = await request;
+  assert.equal(sent.snapshot.seat, 'White');
+  assert.equal(Object.hasOwn(sent, 'token'), false);
+  assert.equal(fallback.source, 'fallback'); assert.equal(fallback.reason, 'deadline');
+  assert.equal(terminated, 1); assert.equal(fallback.committed, true);
+  assert.equal(M.history.length, 1);
+  begin();
+  const fail = () => { throw new Error('Worker blocked'); };
+  const local = await solo.playTurn({createWorker: fail, minThink: 0});
+  assert.equal(local.source, 'local'); assert.equal(local.reason, 'worker-unavailable'); assert.equal(local.committed, true);
+  begin();
+  const invalid = () => ({
+    postMessage() { setTimeout(() => this.onmessage({data: {action: move('e7', 'e5')}}), 0); },
+    terminate() {}
+  });
+  const recovered = await solo.playTurn({createWorker: invalid, minThink: 0});
+  assert.equal(recovered.source, 'local'); assert.equal(recovered.reason, 'worker-invalid-action');
+  assert.equal(recovered.committed, true);
+  begin();
+  board({b7: 'k', d7: 'p', e7: 'p', d8: 'Q', a1: 'r', a2: 'r', a3: 'r', h2: 'K'});
+  M.hands.White = ['split'];
+  const forced = await solo.analyze(S.computerPosition().snapshot, {createWorker: silent, minThink: 0, maxThink: 0}).promise;
+  assert.equal(forced.source, 'fallback'); assert.equal(forced.action.t, 'cast');
+  assert.ok(engine.actionLegal(M.s, forced.action, M.hands.White, M.used.White));
+  begin();
+  const late = solo.playTurn({createWorker: silent, minThink: 0, maxThink: 25});
+  advance(30000);
+  S.tick();
+  assert.equal((await late).committed, false); assert.equal(M.history.length, 1);
+  assert.equal(M.lastMove.timeout, true);
+  begin();
+  const leaving = solo.playTurn({createWorker: silent});
+  bus.emit('screen', {name: 'title'});
+  const cancelled = await leaving;
+  assert.equal(cancelled.reason, 'cancelled'); assert.equal(cancelled.committed, false);
+  assert.equal(M.history.length, 0);
+  const restarting = solo.playTurn({createWorker: silent});
+  assert.ok(S.resign()); assert.ok(S.rematchSolo()); assert.ok(S.readySolo(S.soloToken()));
+  assert.equal((await restarting).committed, false);
+  assert.equal(M.history.length, 0);
+});

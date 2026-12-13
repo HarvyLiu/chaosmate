@@ -29,13 +29,15 @@ const KEYS = {
 };
 
 async function open(url, options) {
-  const o = {width: 1280, height: 800, mobile: false, touch: false, reducedMotion: false, deviceScaleFactor: 1, lang: 'en', ...(options || {})};
+  const o = {width: 1280, height: 800, mobile: false, touch: false, reducedMotion: false, deviceScaleFactor: 1, lang: 'en',
+    fileAccess: true, ...(options || {})};
   const base = path.join(process.env.TEMP || os.tmpdir(), 'opencode');
   fs.mkdirSync(base, {recursive: true});
   const profile = fs.mkdtempSync(path.join(base, 'cdp-'));
   const args = ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run',
-    '--no-default-browser-check', '--disable-extensions', '--allow-file-access-from-files', '--hide-scrollbars',
+    '--no-default-browser-check', '--disable-extensions', '--hide-scrollbars',
     `--window-size=${o.width},${o.height}`];
+  if (o.fileAccess) args.push('--allow-file-access-from-files');
   if (o.reducedMotion) args.push('--force-prefers-reduced-motion');
   args.push('about:blank');
   const proc = spawn(CHROME, args, {stdio: 'ignore'});

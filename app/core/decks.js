@@ -34,42 +34,51 @@
   }
   function store() { try { localStorage.setItem('cmDecks', JSON.stringify(saved)); } catch {} }
   const cfg = () => CM.settings;
-  const standard = () => cfg().clock === 'move';
-  const size = () => standard() ? cfg().deckSize : formats[cfg().format][2];
+  const standard = (settings = cfg()) => settings.clock === 'move';
+  const size = (settings = cfg()) => standard(settings) ? settings.deckSize : formats[settings.format][2];
   const cap = id => cards[id][0] >= 4 ? 1 : 2; // Legendary, Chaos and Jester: one copy
   const key = seat => [cfg().preset, standard() ? 'Deck' + size() : cfg().format, WORLDS, seat].join('|');
   // Full Table: every card. Chaos: no world cards (the opening world holds all game; Jester stays). Unhinged: no Pandemonium.
-  function allowed(id) {
-    const {preset} = cfg();
+  function allowed(id, {preset}) {
     return typeof id === 'string' && Object.hasOwn(cards, id) &&
       (preset === 'Chaos' ? cards[id][0] !== 5 : preset !== 'Unhinged' || id !== 'chaos');
   }
-  const pool = () => Object.keys(cards).filter(allowed);
-  function quotas() {
-    const n = size(), tier = n <= 6 ? 'Bullet' : n <= 10 ? 'Blitz' : 'Rapid';
+  const pool = (settings = cfg()) => Object.keys(cards).filter(id => allowed(id, settings));
+  function quotas(settings = cfg()) {
+    const n = size(settings), tier = n <= 6 ? 'Bullet' : n <= 10 ? 'Blitz' : 'Rapid';
     let q = LIMITS[tier].slice();
     if (n > 18) q = q.map(x => Math.ceil(x * n / 18));
-    if (cfg().preset === 'Chaos') q[5] = 0;
-    if (cfg().preset === 'Unhinged') q[5] = Math.min(q[5], pool().filter(id => cards[id][0] === 5).length);
+    if (settings.preset === 'Chaos') q[5] = 0;
+    if (settings.preset === 'Unhinged') q[5] = Math.min(q[5], pool(settings).filter(id => cards[id][0] === 5).length);
     return q;
   }
   const copies = (list, id) => list.filter(k => k === id).length;
   const used = (list, r) => list.filter(k => cards[k][0] === r).length;
-  function reason(list, id) {
-    if (!allowed(id)) return 'Outside preset';
+  function reason(list, id, settings = cfg()) {
+    if (!allowed(id, settings)) return 'Outside preset';
     if (copies(list, id) >= cap(id)) return 'Copy limit';
     const r = cards[id][0];
-    if (used(list, r) >= quotas()[r]) return `${ranks[r]} limit`;
-    return list.length >= size() ? 'Deck full' : '';
+    if (used(list, r) >= quotas(settings)[r]) return `${ranks[r]} limit`;
+    return list.length >= size(settings) ? 'Deck full' : '';
   }
-  function valid(list) {
-    if (!Array.isArray(list) || list.length > size()) return false;
+  function valid(list, settings = cfg()) {
+    if (!Array.isArray(list) || list.length > size(settings)) return false;
     const prefix = [];
     for (const id of list) {
-      if (reason(prefix, id)) return false;
+      if (reason(prefix, id, settings)) return false;
       prefix.push(id);
     }
     return true; // An unfinished deck is a valid saved draft; setup checks its size.
+  }
+  // Match-only deck. Choose among eligible IDs each slot, using the match's settings even on rematch.
+  function randomDeck(random, settings = cfg()) {
+    const list = [], ids = pool(settings), count = size(settings);
+    while (list.length < count) {
+      const eligible = ids.filter(id => !reason(list, id, settings));
+      if (!eligible.length) throw new Error(`Insufficient legal cards for ${settings.preset} / ${count} cards`);
+      list.push(eligible[Math.floor(random() * eligible.length)]);
+    }
+    return list;
   }
   function starter() {
     const list = [], ids = pool();
@@ -130,5 +139,5 @@
   }
   const ready = seat => get(seat).length === size();
   reload();
-  CM.decks = {pool, size, cap, quotas, reason, valid, trim, starter, get, add, remove, reset, ready, key, reload};
+  CM.decks = {pool, size, cap, quotas, reason, valid, trim, starter, randomDeck, get, add, remove, reset, ready, key, reload};
 })();

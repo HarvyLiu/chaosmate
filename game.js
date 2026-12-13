@@ -468,7 +468,7 @@ function actionLegal(s,action,hand=[],used=[]){
 }
 // Move bases share their weight across promotion and placement choices, and each queen
 // has one cast base regardless of how many squares are available.
-function* actionBases(s,card){
+function* actionBases(s,card,checkpoints=false){
  if(card===SPLIT_CROWN){
   const queen=armyPiece('q',s.turn);
   if(s.b.includes(queen)&&castLandings(s,true).length)
@@ -476,6 +476,7 @@ function* actionBases(s,card){
   return;
  }
  for(let from=0;from<64;from++){
+  if(checkpoints&&side(s.b[from])===s.turn)yield null;
   for(const to of legal(s,from,card??undefined))yield {t:'move',from,to,card};
  }
  if(card===null&&s.status)for(const mark of s.status){
@@ -486,8 +487,10 @@ function* actionBases(s,card){
 }
 // Seat-visible engine state, that seat's hand, and its used cards. Each result can be submitted
 // as-is; a planner may simulate each visible legal cast outcome separately on a copy.
-function* legalActions(s,hand=[],used=[]){
- for(const card of [null,...new Set(hand.filter(id=>cardReady(s,id,used)))])for(const action of actionBases(s,card)){
+// Checkpoints let a yielding caller pause even during a scan that finds no legal actions.
+function* legalActions(s,hand=[],used=[],checkpoints=false){
+ for(const card of [null,...new Set(hand.filter(id=>cardReady(s,id,used)))])for(const action of actionBases(s,card,checkpoints)){
+  if(!action){yield null;continue;}
   if(action.t==='cast'){
    for(const to of castSquares(s,action.from))yield {...action,to};
    continue;
@@ -512,9 +515,12 @@ const adds=(s,card)=>(!PLAIN.has(card)||cards[card][0]===5&&s.mode==='chaos'&&!!
 // Order: 1. Claim the Throne for the side to move (its king held a centre square through the other side's ply
 // and is not in check); 2. Crown Run for the side that just moved; 3. mate or stalemate over the hand.
 // withNull false: the caller already knows the no-card scan has no move (the server's later end-check chunks).
-function ending(s,hand=[],withNull=true){const prev=enemy(s.turn),own=s.b.indexOf(s.turn==='White'?'K':'k'),king=s.b.indexOf(prev==='White'?'K':'k');
- if(s.mode==='hill'&&[27,28,35,36].includes(own)&&!threat(s,own,s.turn))return s.turn+' wins · '+cards.hill[1];
- if(s.mode==='race'&&(prev==='White'?king<8:king>=56))return prev+' wins · '+cards.race[1];
+function objectiveWinner(s){const prev=enemy(s.turn),own=kingSquare(s,s.turn),king=kingSquare(s,prev);
+ if(s.mode==='hill'&&[27,28,35,36].includes(own)&&!threat(s,own,s.turn))return s.turn;
+ if(s.mode==='race'&&(prev==='White'?king<8:king>=56))return prev;
+ return null;}
+function ending(s,hand=[],withNull=true){const prev=enemy(s.turn),own=kingSquare(s,s.turn),winner=objectiveWinner(s);
+ if(winner)return winner+' wins · '+cards[s.mode][1];
  if([...(withNull?[null]:[]),...new Set(hand)].some(card=>(card===null||adds(s,card))&&!actionBases(s,card).next().done))return '';
  return threat(s,own,s.turn)?prev+' wins · checkmate':'Draw · stalemate';}
 

@@ -11,7 +11,8 @@
 // start() returns false unless both seats' decks are full (CM.decks.ready).
 // Table rules (docs/design/table-rules.md): Chaos starts with its world in force (Random drawn here) and emits
 // 'world' {id, opening: true} right after 'start'; Unhinged starts the engine with table 'unhinged'.
-// After 'move' the table calls CM.session.settle().
+// After 'move' the table calls CM.session.settle(). Solo releases the opening with readySolo(token) and
+// subsequent plies with settle(token). Capture the token before queuing a presentation callback.
 // Duels (docs/design/chaos-engine.md section 6): health by piece (engine duelStart). Online, and locally in
 // 'picks' mode (duelMode('picks'), the test pages), duelChoose(n, seat) — n is 0 Strike, 1 Guard, 2 Special; seat must
 // be the current chooser (CM.match.fight.chooser, also `seat` in the 'duel' event) or the call returns false.
@@ -26,11 +27,14 @@
     s: null, hands: {White: [], Black: []}, decks: {White: [], Black: []},
     clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, used: {White: [], Black: []}, phase: 'idle',
     selected: -1, held: -1, result: '', lastMove: null, history: [], names: {}, fresh: {White: false, Black: false},
-    fight: null, promotion: null, placing: null, format: null, preset: null, clock: null, moveSec: null, deckSize: null
+    fight: null, promotion: null, placing: null, format: null, preset: null, clock: null, moveSec: null, deckSize: null,
+    mode: 'local', humanSeat: null
   });
   const M = CM.match = blank();
   let random = Math.random, now = () => performance.now(), last = null, duelLive = true;
   let dispatching = false, settleQueued = false, generation = 0, timedOut = false;
+  let charging = false;
+  let soloSetup = null;
   // Online mode (docs/design/online.md section 6): `link` is null in Pass & Play. Online, the server is
   // the authority: intents go out through link.send, state comes back through receive(msg).
   M.seat = null;
@@ -40,6 +44,11 @@
 
   const activeSeat = () => M.s ? controller(M.s, M.s.turn) : null;
   const armyOf = seat => M.s ? SEATS.find(army => controller(M.s, army) === seat) : null;
+  const playerSeat = () => M.humanSeat || M.seat;
+  const playerTurn = () => !playerSeat() || activeSeat() === playerSeat();
+  const soloToken = () => M.mode === 'solo' ? {generation, ply: M.history.length} : null;
+  const soloCurrent = token => M.mode === 'solo' && !!token && token.generation === generation && token.ply === M.history.length;
+  const computerTurn = token => soloCurrent(token) && M.phase === 'play' && activeSeat() === enemy(M.humanSeat);
   // Engine cardReady(): a world card needs its id woken and another (or no) world in force; Banners and Treaty follow
   // locked(); Lost and Found needs a used card. `seat` defaults to the seat to move.
   const playable = (id, seat) => cardReady(M.s, id, M.used[seat || activeSeat()] || []);
@@ -77,13 +86,17 @@
 
   // Charge elapsed time to the active seat. Returns true if that ended the match.
   function charge(t) {
+    if (charging) return true;
     if (link) return false; // online clocks belong to the server
     if (!running() || last == null) return false;
     t = t == null ? now() : t;
-    const seat = activeSeat();
+    const seat = activeSeat(), g = generation, ply = M.history.length, phase = M.phase;
     M.clocks[seat] = Math.max(0, M.clocks[seat] - Math.max(0, t - last));
     last = t;
-    emit('clock', {seat, ms: M.clocks[seat]});
+    charging = true;
+    try { emit('clock', {seat, ms: M.clocks[seat]}); }
+    finally { charging = false; }
+    if (g !== generation || ply !== M.history.length || phase !== M.phase) return true;
     if (M.clocks[seat] > 0) return false;
     if (M.clock === 'move' && timeout()) return true;
     M.result = `${enemy(seat)} seat wins · time`;
@@ -111,7 +124,7 @@
     return true;
   }
   // Stop the clock. Returns true if the final charge ended the match on time.
-  function pause() { const ended = charge(); last = null; return ended; }
+  function pause() { const ended = charge(); if (!ended) last = null; return ended; }
   function resume() { last = now(); }
   function finishMatch() {
     M.phase = 'over'; M.selected = M.held = -1; M.promotion = null; M.placing = null; M.fight = null; last = null;
@@ -121,34 +134,78 @@
   function begin(options) {
     if (link) return false; // online matches start from receive()
     if (!SEATS.every(seat => CM.decks.ready(seat))) return false;
+    const decks = Object.fromEntries(SEATS.map(seat => [seat, CM.decks.get(seat)]));
     const o = options || {};
-    generation++;
     random = typeof o.random === 'function' ? o.random : Math.random;
     now = typeof o.now === 'function' ? o.now : () => performance.now();
+    return startLocal(CM.settings, decks);
+  }
+
+  function startSolo({side = 'White', random: rng = Math.random, now: time = () => performance.now()} = {}) {
+    if (link || !['White', 'Black', 'Random'].includes(side)) return false;
+    const settings = CM.settings.values(), human = CM.decks.get('White');
+    if (human.length !== CM.decks.size(settings) || !CM.decks.valid(human, settings)) return false;
+    return beginSolo({side, settings, human, rng, time});
+  }
+
+  function rematchSolo() {
+    return !link && M.phase === 'over' && !!soloSetup && beginSolo(soloSetup);
+  }
+
+  function beginSolo(setup) {
+    const {side, settings, human, rng, time} = setup;
+    const humanSeat = side === 'Random' ? SEATS[Math.floor(rng() * SEATS.length)] : side;
+    const computer = CM.decks.randomDeck(rng, settings);
+    if (computer.length !== CM.decks.size(settings) || !CM.decks.valid(computer, settings)) return false;
+    random = rng;
+    now = time;
+    return startLocal(settings, {[humanSeat]: human, [enemy(humanSeat)]: computer}, humanSeat, setup);
+  }
+
+  function startLocal(settings, decks, humanSeat = null, setup = null) {
+    const g = ++generation;
+    soloSetup = setup;
     Object.assign(M, blank());
-    M.format = CM.settings.format; M.preset = CM.settings.preset;
-    M.clock = CM.settings.clock === 'move' ? 'move' : 'game';
-    M.moveSec = M.clock === 'move' ? CM.settings.moveSec : null;
-    M.deckSize = M.clock === 'move' ? CM.settings.deckSize : formats[M.format][2];
+    M.humanSeat = humanSeat;
+    M.mode = humanSeat ? 'solo' : 'local';
+    M.format = settings.format; M.preset = settings.preset;
+    M.clock = settings.clock === 'move' ? 'move' : 'game';
+    M.moveSec = M.clock === 'move' ? settings.moveSec : null;
+    M.deckSize = M.clock === 'move' ? settings.deckSize : formats[M.format][2];
     // The opening world: the chosen one, or Random drawn before the shuffles (server match.js startMatch does the same).
-    const worlds = Object.keys(cards).filter(id => cards[id][0] === 5), pick = CM.settings.world;
+    const worlds = Object.keys(cards).filter(id => cards[id][0] === 5), pick = settings.world;
     const opening = M.preset !== 'Chaos' ? null : worlds.includes(pick) ? pick : worlds[Math.floor(random() * worlds.length)];
     M.s = newGame({mode: opening, table: M.preset === 'Unhinged' ? 'unhinged' : null});
     for (const seat of SEATS) {
-      M.decks[seat] = shuffled(CM.decks.get(seat));
+      M.decks[seat] = shuffled(decks[seat]);
       M.clocks[seat] = M.clock === 'move' ? M.moveSec * 1000 : formats[M.format][0] * 1000;
     }
-    dispatching = settleQueued = timedOut = false;
+    settleQueued = timedOut = false;
+    dispatching = !!humanSeat;
+    M.phase = humanSeat ? 'opening' : 'play';
+    last = humanSeat ? null : now();
+    try {
+      emit('start', {format: M.format, preset: M.preset, clock: M.clock});
+      if (opening && g === generation) emit('world', {id: opening, opening: true});
+    } finally { if (g === generation) dispatching = false; }
+    return true;
+  }
+
+  // The opening presentation releases the first ply, with White to move and both clocks still full.
+  function readySolo(token) {
+    if (!soloCurrent(token) || M.phase !== 'opening' || dispatching) return false;
+    return readySoloPly();
+  }
+
+  function readySoloPly() {
     M.phase = 'play';
     resume();
-    const g = generation;
-    emit('start', {format: M.format, preset: M.preset, clock: M.clock});
-    if (opening && g === generation) emit('world', {id: opening, opening: true});
+    emit('solo-ready', {seat: activeSeat(), token: soloToken()});
     return true;
   }
 
   function select(sq, choice) {
-    if (link && activeSeat() !== M.seat) return false;
+    if (!playerTurn()) return false;
     if (M.phase !== 'play') return false;
     sq = Number(sq);
     if (charge()) return false;
@@ -183,7 +240,7 @@
   }
 
   function arm(index) {
-    if (link && activeSeat() !== M.seat) return false;
+    if (!playerTurn()) return false;
     if (M.phase !== 'play') return false;
     index = Number(index);
     const hand = M.hands[activeSeat()];
@@ -200,7 +257,7 @@
   }
 
   function promote(piece) {
-    if (link && activeSeat() !== M.seat) return false;
+    if (!playerTurn()) return false;
     if (M.phase !== 'promote') return false;
     if (charge()) return false;
     const {from, to} = M.promotion;
@@ -226,7 +283,7 @@
     emit('place', {from, to, squares: squares.slice(), kind});
   }
   function place(sq) {
-    if (link && activeSeat() !== M.seat) return false;
+    if (!playerTurn()) return false;
     if (M.phase !== 'place') return false;
     if (charge()) return false;
     const {from, to, promo, squares} = M.placing;
@@ -245,13 +302,50 @@
   function moveIntent(from, to, promo = null, place = null) {
     return {t: 'move', from, to, card: armed() || null, promo, place};
   }
-  // Direct action entry point for the board and future Solo. The wire carries selections only.
   function submit(action) {
-    if (!action || M.phase !== 'play' || (link && activeSeat() !== M.seat) || charge()) return false;
+    if (!action || M.phase !== 'play' || !playerTurn() || charge()) return false;
+    return validateAndAttempt(action);
+  }
+
+  function submitComputer(token, action) {
+    if (!action || !computerTurn(token) || charge() || !computerTurn(token)) return false;
+    return validateAndAttempt(action);
+  }
+
+  function computerPosition() {
+    const token = soloToken();
+    if (!computerTurn(token) || last == null) return null;
+    const seat = activeSeat(), s = M.s;
+    const status = (s.status || []).filter(x => x.kind !== 'trap' || x.seat === seat).map(x => {
+      const {kind, at, owner, seat: ownerSeat, plies, n, id} = x;
+      return {kind, at, ...(owner != null && {owner}), ...(ownerSeat != null && {seat: ownerSeat}),
+        ...(plies != null && {plies}), ...(n != null && {n}), ...(id != null && {id})};
+    });
+    const clocks = {...M.clocks};
+    clocks[seat] = Math.max(0, clocks[seat] - Math.max(0, now() - last));
+    return {
+      token,
+      snapshot: {
+        seat,
+        state: {b: s.b.slice(), turn: s.turn, rights: s.rights, ep: s.ep, mode: s.mode,
+          woken: s.woken.slice(), table: s.table, laws: s.laws?.slice(), loanMask: s.loanMask,
+          swapped: s.swapped, splitId: s.splitId, ...(status.length && {status})},
+        // The previous mover is public and determines whether a control card can be played.
+        previousSeat: s.lastMove?.mover ?? null,
+        hand: M.hands[seat].slice(), used: {White: M.used.White.slice(), Black: M.used.Black.slice()},
+        handCount: {White: M.hands.White.length, Black: M.hands.Black.length},
+        deckCount: {White: M.decks.White.length, Black: M.decks.Black.length}, clocks
+      }
+    };
+  }
+
+  // Both callers validate against live state. Only the authority decides effects, draws and cast results.
+  function validateAndAttempt(action) {
     const {t, from, to, card = null, promo = null, place = null} = action;
     const intent = t === 'cast' || t === 'merge' ? {t, from, to} : {t, from, to, card, promo, place};
-    const seat = activeSeat();
-    return actionLegal(M.s, intent, M.hands[seat], M.used[seat]) && attempt(intent);
+    const seat = activeSeat(), g = generation, ply = M.history.length;
+    return actionLegal(M.s, intent, M.hands[seat], M.used[seat]) && g === generation &&
+      ply === M.history.length && M.phase === 'play' && seat === activeSeat() && attempt(intent);
   }
   // Only an ordinary move can open a duel. The clock stops before a local action commits.
   function attempt(action) {
@@ -266,7 +360,7 @@
       M.fight = {
         from, to, promo: promo || null, place: at == null ? null : at, card: card || null, army, attacker,
         defender: controller(M.s, enemy(army)), chooser: attacker, round: 1,
-        ...duelStart(M.s, from, to), choices: [], last: null, hit: null, end: null, live: duelLive
+        ...duelStart(M.s, from, to), choices: [], last: null, hit: null, end: null, live: M.mode === 'solo' || duelLive
       };
       emit('duel', duelDetail('choose'));
       return true;
@@ -315,7 +409,7 @@
     M.fight = null;
     const g = generation;
     emit('duel', detail);
-    if (g === generation) commit({t: 'move', from: f.from, to: f.to, promo: f.promo, card: f.card, place: f.place}, outcome);
+    if (g === generation && M.phase === 'duel') commit({t: 'move', from: f.from, to: f.to, promo: f.promo, card: f.card, place: f.place}, outcome);
     return true;
   }
   // 'live' (default) or 'picks' for local duels; online is always picks. Takes effect at the next duel.
@@ -362,14 +456,16 @@
       if ((dealt || roll) && g === generation) emit('draw', {seat, id: drawn, roll});
     } finally { if (g === generation) dispatching = false; }
     if (g !== generation) return;
-    if (settleQueued) { settleQueued = false; settle(); }
+    if (settleQueued) { settleQueued = false; settle(soloToken()); }
   }
 
-  function settle() {
+  function settle(token) {
+    if ((token != null || M.mode === 'solo') && !soloCurrent(token)) return false;
     if (link) return onlineSettle();
     if (M.phase !== 'resolving') return false;
     if (dispatching) { settleQueued = true; return true; }
     if (M.result) { finishMatch(); return true; }
+    if (M.mode === 'solo') return readySoloPly();
     M.phase = 'handoff';
     emit('handoff', {to: activeSeat(), army: M.s.turn, from: M.lastMove.seat, move: {...M.lastMove}});
     return true;
@@ -389,9 +485,9 @@
 
   function resign() {
     if (link) return onlineResign();
-    if (!running()) return false;
+    if (!running() && !(M.mode === 'solo' && !M.result && ['opening', 'resolving', 'duel'].includes(M.phase))) return false;
     if (charge()) return false;
-    M.result = `${enemy(activeSeat())} seat wins · resignation`;
+    M.result = `${enemy(M.humanSeat || activeSeat())} seat wins · resignation`;
     finishMatch();
     return true;
   }
@@ -406,6 +502,7 @@
   function quit() {
     if (link) { detach(); return quit(); }
     generation++;
+    soloSetup = null;
     Object.assign(M, blank());
     last = null; dispatching = settleQueued = false;
     emit('quit', {});
@@ -432,7 +529,7 @@
       clocks: {White: num(v.clocks, 'White'), Black: num(v.clocks, 'Black')},
       scores: {White: num(v.scores, 'White'), Black: num(v.scores, 'Black')},
       used: {White: Array.isArray(v.used && v.used.White) ? v.used.White.slice() : [], Black: Array.isArray(v.used && v.used.Black) ? v.used.Black.slice() : []},
-      phase: phaseOf(v), selected: -1, held: -1, result: v.result || '', lastMove: v.lastMove || null,
+      mode: 'online', phase: phaseOf(v), selected: -1, held: -1, result: v.result || '', lastMove: v.lastMove || null,
       names: v.names || {}, fresh,
       fight: v.fight ? {...v.fight, choices: []} : null, promotion: null, placing: null, format: v.format || null, preset: v.preset || null,
       clock: v.clock === 'move' ? 'move' : 'game', moveSec: v.moveSec || null, deckSize: v.deckSize || null
@@ -449,13 +546,15 @@
   }
   function attach(o) {
     if (!o || !SEATS.includes(o.seat) || typeof o.send !== 'function') return false;
-    if (!link) { // a Pass & Play match in progress stops here
+    if (!link) { // a local match in progress stops here
       generation++;
+      soloSetup = null;
       Object.assign(M, blank());
       last = null; dispatching = settleQueued = false; view = null; clockBase = null; version = 0; awaiting = false;
     }
     link = {seat: o.seat, send: o.send};
     onlineNow = typeof o.now === 'function' ? o.now : () => performance.now();
+    M.mode = 'online';
     M.seat = o.seat;
     return true;
   }
@@ -579,6 +678,7 @@
   CM.session = {
     start: begin, select, submit, arm, promote, place, reveal, duelChoose, duelEnd, duelMode, resign, tick, quit, settle,
     activeSeat, armyOf, playable, targets: moveTargets, movable, armed, castTargets, mergeTarget,
-    attach, detach, receive, fromView
+    attach, detach, receive, fromView,
+    startSolo, rematchSolo, readySolo, soloToken, computerTurn, computerPosition, submitComputer, playerSeat
   };
 })();
