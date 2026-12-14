@@ -1,11 +1,17 @@
 # Chaosmate status
 
-## Current milestone — Production match rules follow-up (2026-12-13)
+## Current milestone — Approved tutorial design (2026-12-15)
+
+- The user reported that the production phone playtest worked and approved a fresh tutorial design session. Production remains at `a12eb50`. Local commit `6eb59de` records the release.
+- The user approved one untimed lesson from the title's How to play guide. Move a pawn and draw Rain Boots, use the card to free the blocked pawn, then escape a scripted bishop check. The current engine accepted both card landings and five replies to the resulting check. [Approved design and build acceptance checks](design/tutorial.md)
+- Next action is a fresh build session using the approved brief, after the user chooses the build workflow. Keep the existing idea and token-review edits separate.
+
+## Production match rules follow-up (2026-12-13)
 
 - With the user's approval, pushed `a12eb50` to GitHub `main`. Vercel reported Ready after a two-second build and assigned the production alias. All 12 checked public files matched the commit. The deployment's 30-minute query returned zero error or fatal records. [Production site](https://chaosmate.vercel.app) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/BQ59AXRaNeNSfqpS8urVh4g7xVcj)
 - After verifying the site, deployed the matching engine `27019df0` to Cloudflare Worker version `483ab99e-52e1-497c-a757-c3a02876173a`. Cloudflare confirmed the new version receives 100% of production traffic. [Production Worker](https://chaosmate.chaosmate-play.workers.dev)
 - Two production Chrome clients verified that both Classic clocks stayed full before White opened, then synced e2–e4. Black reloaded, recovered the pending draw offer, and accepted it. Both clients displayed the agreed draw in their selected language and the test room closed. In Traditional Chinese at 390 px with emulated touch, the shipped Solo browser worker opened as White while the Classic clocks were stopped.
-- Next action is a physical-phone playtest of the Classic opening, Solo as Black, and an Online draw offer across reconnect. The tutorial design follows the playtest.
+- The release handoff called for a physical-phone playtest of the Classic opening, Solo as Black, and an Online draw offer across reconnect.
 
 ## Match rules follow-up build (2026-12-13)
 
