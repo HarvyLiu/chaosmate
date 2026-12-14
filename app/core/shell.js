@@ -1,7 +1,7 @@
 'use strict';
 // CM.shell: screen router, dialog, toast, fullscreen, viewport classes and the clock loop.
 // CM.motion: reduced-motion query, motion tokens and a WAAPI FLIP helper (transform only).
-// Screens register as CM.screens[name] = {mount(root, params), unmount()}.
+// Screens register as CM.screens[name] = {mount(root, params), unmount(), beforeLeave?()}.
 // Overlay layers that live for the whole app (moments) register as CM.layers[name] = {mount(root), unmount()}.
 CM.screens = CM.screens || {};
 CM.layers = CM.layers || {};
@@ -99,6 +99,7 @@ CM.layers = CM.layers || {};
     const next = CM.screens[name];
     if (!next) return Promise.reject(new Error('Unknown screen ' + name)); // i18n-ok: developer error, never shown
     const seq = ++goSeq; // only the newest go() may swap; an older pending swap becomes a no-op
+    current?.screen.beforeLeave?.();
     const swap = () => {
       if (seq !== goSeq) return;
       const el = root();

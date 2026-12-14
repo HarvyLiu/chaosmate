@@ -465,6 +465,7 @@
 
 .mo-howto-dialog { width: min(760px, calc(100vw - 32px)); }
 .mo-howto { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); }
+.mo-howto__start { grid-column: 1 / -1; justify-self: start; min-height: 44px; }
 .mo-howto__step { display: grid; align-content: start; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-panel); background: var(--felt-1); box-shadow: inset 0 0 0 1px rgba(255, 250, 240, .08); }
 .mo-howto__art { display: grid; place-items: center; height: 84px; border-radius: 10px; background: var(--felt-3); }
 .mo-howto__svg { width: 72px; height: 72px; }

@@ -1,10 +1,12 @@
 # Chaosmate status
 
-## Current milestone — Approved tutorial design (2026-12-15)
+## Current milestone — First playable tutorial (2026-12-15)
 
-- The user reported that the production phone playtest worked and approved a fresh tutorial design session. Production remains at `a12eb50`. Local commit `6eb59de` records the release.
-- The user approved one untimed lesson from the title's How to play guide. Move a pawn and draw Rain Boots, use the card to free the blocked pawn, then escape a scripted bishop check. The current engine accepted both card landings and five replies to the resulting check. [Approved design and build acceptance checks](design/tutorial.md)
-- Next action is a fresh build session using the approved brief, after the user chooses the build workflow. Keep the existing idea and token-review edits separate.
+- Built the approved lesson from `a7414c5` in a fresh Balanced main session with zero subagents. Start tutorial sits at the top of How to play. White moves e2–e4 to draw Rain Boots, uses the card to move to d4 or f4, then escapes a live bishop check. Completion freezes the safe position. Play opens regular Setup, Replay resets the lesson, and Exit returns to the title. [Approved design and build acceptance checks](design/tutorial.md)
+- The in-memory lesson uses the table's normal engine, hand, move validation, draw, spend and presentation paths. The authority restricts the first two White moves and submits each legal scripted reply after the previous move settles. A generation and ply check rejects stale callbacks, and route changes cancel the attempt before the transition. The saved decks, preferences, and room resume entry were verified across exit, replay, reload and a regular game started from completion.
+- Imported 14 Traditional Chinese strings through the translation sheet. Consulted the computer-use skill and used the project's Chrome harness to check DOM text, focus and hit areas before reviewing felt screenshots. On phones the hint has reserved room so it can open without shifting the board. The 117 tutorial checks covered both landings, king and pawn escapes, rejected attempts, dismissing card details, disarming, keyboard and mouse, emulated 390 px touch in both languages, compact landscape with reduced motion, and the ordinary file and localhost HTTP entries. All 41 local entry paths resolved. The ordinary file entry still logs the existing Online engine hash fetch errors in Chrome.
+- Passed 208 engine, fighter and Solo unit tests, 62 strict i18n checks, and Chrome Solo play (127), i18n DOM (270), Table (219), Hand (322), Help (361), Title (183), and both smoke runs (18 each). Each smoke run also passed 362 local flow checks and 133 Online flow checks. Hand and the 44-turn Solo timing benchmark passed their dedicated reruns after initial timing misses.
+- Production is at `a12eb50`. Next is the release-gate playtest on a physical phone, including the touch card details and both orientations. The build was checked in Windows Chrome with emulated touch. Safari, Firefox, and touch hardware remain untested.
 
 ## Production match rules follow-up (2026-12-13)
 

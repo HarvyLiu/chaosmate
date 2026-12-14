@@ -443,6 +443,74 @@ body:has(> .fx-table > .fx-played-card) .tbl__played-face { opacity: 0; }
 .is-portrait .bar__clock { min-width: 96px; height: 40px; font-size: 1.45rem; }
 .is-portrait .tbl__hand { margin-top: var(--space-2); }
 .is-portrait .hand { min-height: 0; }
+
+/* The lesson takes the edge of the same table. Its controls sit outside the board and the hand. */
+.tbl.is-tutorial {
+  grid-template-areas:
+    ".    .      ."
+    ".    top    lesson"
+    ".    board  lesson"
+    ".    bottom lesson"
+    ".    .      ."
+    "hand hand   hand";
+}
+.is-tutorial :is(.tbl__left, .tbl__right, .tbl__controls, .bar__clock, .bar__stack--hand) { display: none; }
+.tbl__lesson:not([hidden]) {
+  grid-area: lesson;
+  position: relative;
+  display: grid;
+  gap: var(--space-2);
+  align-self: center;
+  align-content: start;
+  width: min(100%, 260px);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid rgba(251, 241, 217, .24);
+  border-radius: var(--radius-panel);
+  background: var(--felt-0);
+  color: var(--cream-1);
+}
+.lesson__instructions { display: grid; gap: 4px; }
+.lesson__instructions h2 { font: 800 1.22rem/1.15 var(--font-display); }
+.lesson__instructions p { font-size: .92rem; line-height: 1.35; }
+.lesson__instructions p:empty { display: none; }
+.lesson__instructions .lesson__progress {
+  display: flex; align-items: center; min-height: 44px; padding-inline-end: 114px;
+  color: var(--gold); font-weight: 700;
+}
+.lesson__exit { position: absolute; inset: var(--space-3) var(--space-3) auto auto; }
+.lesson__exit, .lesson__hint, .lesson__actions .btn { min-height: 44px; padding-inline: 8px; font-size: .85rem; }
+.lesson__hint { justify-self: start; }
+.lesson__hint-text { color: var(--gold); }
+.lesson__actions:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; }
+.lesson__instructions:has(.lesson__progress:empty) { padding-top: 48px; }
+.sq.is-lesson-cue:not(:focus-visible) { box-shadow: inset 0 0 0 3px var(--ink-0), inset 0 0 0 6px var(--gold); }
+.is-lesson-card .hand__slot:not(.is-armed) .hand__anim::after {
+  opacity: 1; box-shadow: 0 0 0 2px var(--gold), 0 0 0 4px var(--felt-0);
+}
+.is-compact .tbl.is-tutorial {
+  grid-template-rows: var(--bar-h) minmax(0, 1fr) var(--bar-h);
+  grid-template-areas: "top board hand" "lesson board hand" "bottom board hand";
+}
+.is-compact .tbl__lesson:not([hidden]) { justify-self: center; padding: 6px; }
+.is-compact .lesson__exit { inset: 6px 6px auto auto; }
+.is-compact .lesson__instructions h2 { font-size: 1.03rem; }
+.is-compact .lesson__instructions p { font-size: .82rem; }
+.is-portrait .tbl.is-tutorial {
+  --bar-h: 44px;
+  --board: min(calc(100vw - 16px), max(160px, calc(100dvh - 407px)), 640px);
+  grid-template-rows: auto var(--bar-row) var(--board) var(--bar-row) minmax(0, 1fr);
+  grid-template-areas: "lesson lesson" "top top" "board board" "bottom bottom" "hand hand";
+}
+.is-portrait .tbl__lesson:not([hidden]) {
+  justify-self: center;
+  width: var(--board);
+  min-height: 200px;
+  margin-bottom: var(--space-2);
+}
+.is-portrait .lesson__instructions h2 { display: flex; align-items: center; min-height: 44px; }
+.is-portrait .tbl__lesson:has(.lesson__hint:not([hidden])) h2 { padding-inline-end: 76px; }
+.is-portrait .lesson__hint { position: absolute; inset: calc(var(--space-3) + 48px) var(--space-3) auto auto; }
 /* Match notices can appear over a full table without taking its input. */
 html[data-screen="table"] #toast.is-shown { pointer-events: none; }
 html[data-screen="table"]:has(.hand.is-spread) #toast { opacity: 0; }

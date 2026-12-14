@@ -11,8 +11,8 @@
 // start() returns false unless both seats' decks are full (CM.decks.ready).
 // Table rules (docs/design/table-rules.md): Chaos starts with its world in force (Random drawn here) and emits
 // 'world' {id, opening: true} right after 'start'; Unhinged starts the engine with table 'unhinged'.
-// After 'move' the table calls CM.session.settle(). Solo releases the opening with readySolo(token) and
-// subsequent plies with settle(token). Capture the token before queuing a presentation callback.
+// After 'move' the table calls CM.session.settle(). Fixed-seat local games include a generation/ply token
+// captured before queuing the presentation callback. Solo also releases its opening with readySolo(token).
 // Duels (docs/design/chaos-engine.md section 6): health by piece (engine duelStart). Online, and locally in
 // 'picks' mode (duelMode('picks'), the test pages), duelChoose(n, seat) — n is 0 Strike, 1 Guard, 2 Special; seat must
 // be the current chooser (CM.match.fight.chooser, also `seat` in the 'duel' event) or the call returns false.
@@ -23,6 +23,11 @@
   const SEATS = ['White', 'Black'];
   const emit = (name, detail) => CM.bus.emit(name, detail);
   const newGame = start; // engine start(); local names below avoid the engine's globals.
+  const E2 = xy(4, 6), E4 = xy(4, 4);
+  const TUTORIAL_REPLIES = [
+    {t: 'move', from: xy(4, 1), to: xy(4, 3)},
+    {t: 'move', from: xy(5, 0), to: xy(1, 4)}
+  ];
   const blank = () => ({
     s: null, hands: {White: [], Black: []}, decks: {White: [], Black: []},
     clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, used: {White: [], Black: []}, phase: 'idle',
@@ -47,8 +52,10 @@
   const armyOf = seat => M.s ? SEATS.find(army => controller(M.s, army) === seat) : null;
   const playerSeat = () => M.humanSeat || M.seat;
   const playerTurn = () => !playerSeat() || activeSeat() === playerSeat();
-  const soloToken = () => M.mode === 'solo' ? {generation, ply: M.history.length} : null;
-  const soloCurrent = token => M.mode === 'solo' && !!token && token.generation === generation && token.ply === M.history.length;
+  const settleToken = () => M.humanSeat ? {generation, ply: M.history.length} : null;
+  const currentPly = token => !!token && token.generation === generation && token.ply === M.history.length;
+  const soloToken = () => M.mode === 'solo' ? settleToken() : null;
+  const soloCurrent = token => M.mode === 'solo' && currentPly(token);
   const computerTurn = token => soloCurrent(token) && M.phase === 'play' && activeSeat() === enemy(M.humanSeat);
   // Engine cardReady(): a world card needs its id woken and another (or no) world in force; Banners and Treaty follow
   // locked(); Lost and Found needs a used card. `seat` defaults to the seat to move.
@@ -59,17 +66,34 @@
 
   function movable(sq) {
     return M.phase === 'play' && !!M.s && armed() !== SPLIT_CROWN && side(M.s.b[sq]) === M.s.turn &&
-      (splitPartner(M.s, sq) >= 0 || legal(M.s, sq, armed()).length > 0);
+      (splitPartner(M.s, sq) >= 0 || availableMoves(sq, armed()).length > 0);
+  }
+  function tutorialMove(from, to, card) {
+    if (M.history.length === 0) return from === E2 && to === E4 && !card;
+    if (M.history.length === 2) return from === E4 && (to === E4 - 1 || to === E4 + 1) && card === 'boots';
+    return M.history.length === 4;
+  }
+  function tutorialCue() {
+    if (M.mode !== 'tutorial' || M.phase !== 'play' || !playerTurn()) return -1;
+    if (!M.history.length) return M.selected === E2 ? E4 : E2;
+    if (M.history.length === 2 && armed() === 'boots' && M.selected < 0) return E4;
+    return -1;
   }
   function castTargets() {
     if (M.phase !== 'play' || armed() !== SPLIT_CROWN || !playable(SPLIT_CROWN)) return [];
     return M.selected < 0 ? Array.from(actionBases(M.s, SPLIT_CROWN), action => action.from) : castSquares(M.s, M.selected);
   }
+  function availableMoves(from, card) {
+    const all = legal(M.s, from, card);
+    if (M.mode !== 'tutorial' || !playerTurn()) return all;
+    return all.filter(to => tutorialMove(from, to, card));
+  }
   function moveTargets() {
-    if (!M.s || M.selected < 0) return {all: [], cardOnly: []};
-    const all = legal(M.s, M.selected, armed());
-    if (M.held < 0) return {all, cardOnly: []};
-    const ordinary = legal(M.s, M.selected);
+    const from = M.selected;
+    if (!M.s || from < 0) return {all: [], cardOnly: []};
+    const card = armed(), all = availableMoves(from, card);
+    if (!card) return {all, cardOnly: []};
+    const ordinary = legal(M.s, from);
     return {all, cardOnly: all.filter(j => !ordinary.includes(j))};
   }
   function mergeTarget() {
@@ -162,6 +186,27 @@
     random = rng;
     now = time;
     return startLocal(settings, {[humanSeat]: human, [enemy(humanSeat)]: computer}, humanSeat, setup);
+  }
+
+  function startTutorial() {
+    if (link || (M.phase !== 'idle' && M.mode !== 'tutorial')) return false;
+    generation++;
+    soloSetup = null;
+    Object.assign(M, blank());
+    M.mode = 'tutorial'; M.humanSeat = 'White'; M.phase = 'play';
+    M.s = newGame();
+    M.s.b.fill('');
+    for (const [at, piece] of [[xy(4, 0), 'k'], [xy(5, 0), 'b'], [xy(4, 1), 'p'], [xy(2, 6), 'P'], [E2, 'P'], [xy(4, 7), 'K']]) {
+      M.s.b[at] = piece;
+    }
+    M.s.rights = '';
+    M.decks.White = ['boots'];
+    random = Math.random;
+    last = null; dispatching = settleQueued = timedOut = false;
+    positions = {};
+    countPosition(positions, M);
+    emit('start', {});
+    return true;
   }
 
   function startLocal(settings, decks, humanSeat = null, setup = null) {
@@ -355,6 +400,7 @@
   // Only an ordinary move can open a duel. The clock stops before a local action commits.
   function attempt(action) {
     if (link) return onlineAttempt(action);
+    if (M.mode === 'tutorial' && playerTurn() && (action.t !== 'move' || !tutorialMove(action.from, action.to, action.card))) return false;
     if (pause()) return false;
     M.promotion = null; M.placing = null;
     const {t, from, to, promo, card, place: at} = action;
@@ -443,8 +489,10 @@
     }
     const effects = applyEffects(M, seat, s.lastMove.effects, random);
     // Standard refills the mover's next budget (plus a banked Pocket Watch); Classic adds increment and the bonus.
-    M.clocks[seat] = M.clock === 'move' ? M.moveSec * 1000 + s.lastMove.clockBonusMs
-      : M.clocks[seat] + formats[M.format][1] * 1000 + s.lastMove.clockBonusMs;
+    if (M.clock) {
+      M.clocks[seat] = M.clock === 'move' ? M.moveSec * 1000 + s.lastMove.clockBonusMs
+        : M.clocks[seat] + formats[M.format][1] * 1000 + s.lastMove.clockBonusMs;
+    }
     const wasTimeout = timedOut;
     timedOut = false;
     const dealt = M.decks[seat].length > 0;
@@ -476,14 +524,21 @@
       if (expiredOffer && g === generation) emit('draw-offer', null);
     } finally { if (g === generation) dispatching = false; }
     if (g !== generation) return;
-    if (settleQueued) { settleQueued = false; settle(soloToken()); }
+    if (settleQueued) { settleQueued = false; settle(settleToken()); }
   }
 
   function settle(token) {
-    if ((token != null || M.mode === 'solo') && !soloCurrent(token)) return false;
+    if (M.humanSeat ? !currentPly(token) : token != null) return false;
     if (link) return onlineSettle();
     if (M.phase !== 'resolving') return false;
     if (dispatching) { settleQueued = true; return true; }
+    if (M.mode === 'tutorial') {
+      const ply = M.history.length;
+      M.phase = ply === 5 ? 'complete' : 'play';
+      if (ply === 1 || ply === 3) return validateAndAttempt(TUTORIAL_REPLIES[(ply - 1) / 2]);
+      emit('settled', {});
+      return true;
+    }
     if (M.result) { finishMatch(); return true; }
     if (M.mode === 'solo') return readySoloPly();
     M.phase = 'handoff';
@@ -505,6 +560,7 @@
 
   function resign() {
     if (link) return onlineResign();
+    if (M.mode === 'tutorial') return false;
     if (!running() && !(M.mode === 'solo' && !M.result && ['opening', 'resolving', 'duel'].includes(M.phase))) return false;
     const g = generation;
     if (charge() && (!M.humanSeat || g !== generation || M.result)) return false;
@@ -726,7 +782,7 @@
     return true;
   }
 
-  CM.playerName = seat => M.humanSeat && seat === enemy(M.humanSeat) ? CM.t('solo.computer') : M.names[seat] || CM.seatName(seat);
+  CM.playerName = seat => M.mode === 'solo' && seat === enemy(M.humanSeat) ? CM.t('solo.computer') : M.names[seat] || CM.seatName(seat);
   CM.rulePreview = (id, banner = false) => id === 'duel'
     ? CM.t(banner ? 'rules.duel.banner' : 'rules.duel.preview', {format: CM.t(M.seat || (!M.humanSeat && !duelLive) ? 'rules.duel.picks' : 'rules.duel.live')})
     : CM.t(id === 'potion' ? 'rules.potion.preview' : 'rules.dragon.preview');
@@ -734,6 +790,7 @@
     start: begin, select, submit, arm, promote, place, reveal, duelChoose, duelEnd, duelMode, resign, offerDraw, respondDraw, tick, quit, settle,
     activeSeat, armyOf, playable, targets: moveTargets, movable, armed, castTargets, mergeTarget, openingClockHeld,
     attach, detach, receive, fromView,
-    startSolo, rematchSolo, readySolo, soloToken, soloCurrent, computerTurn, computerPosition, submitComputer, playerSeat
+    startSolo, rematchSolo, readySolo, soloToken, soloCurrent, computerTurn, computerPosition, submitComputer, playerSeat,
+    startTutorial, tutorialCue, settleToken
   };
 })();

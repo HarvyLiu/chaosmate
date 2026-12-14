@@ -42,7 +42,7 @@
 
   // Provided by the hand component (CM.inspect) and the moments layer (CM.moments.howToPlay).
   const inspect = id => CM.inspect(id);
-  const howToPlay = () => CM.moments.howToPlay();
+  const howToPlay = () => CM.moments.howToPlay({tutorial: true});
   const OTHER = () => CM.i18n.lang() === 'en' ? 'zh-TW' : 'en';
   function build() {
     const el = document.createElement('div');

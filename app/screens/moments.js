@@ -1260,6 +1260,16 @@
   function howToPlay(options) {
     const o = options || {};
     const body = h('div', 'mo-howto');
+    if (o.tutorial) {
+      const launch = button('btn btn--primary mo-howto__start', CM.t('tutorial.start'), () => {
+        if (handle.closing) return;
+        handle.close().then(() => {
+          if (CM.shell.current() === 'title') CM.shell.go('table', {tutorial: true});
+        });
+      });
+      launch.autofocus = true;
+      body.append(launch);
+    }
     HOW.forEach((sec, i) => {
       const s = h('section', 'mo-howto__step');
       const art = h('div', 'mo-howto__art');
@@ -1271,7 +1281,9 @@
     });
     const actions = o.back ? [{label: CM.t('moments.menu.back.menu'), kind: 'quiet', onClick: () => { o.back(); return false; }}] : [];
     actions.push({label: CM.t('moments.menu.got.it'), kind: 'primary'});
-    return openDialog({title: CM.t('moments.menu.how.to'), body, actions, dismissible: true, className: 'mo-howto-dialog'});
+    const handle = openDialog({title: CM.t('moments.menu.how.to'), body, actions, dismissible: true, className: 'mo-howto-dialog'});
+    if (o.tutorial) handle.element.scrollTop = 0;
+    return handle;
   }
 
   // ---------------------------------------------------------------- wiring

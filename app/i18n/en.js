@@ -4,6 +4,21 @@
 // a var ending in Piece, PieceLabel, Card, Seat or Army holds an id (see app/i18n/i18n.js). Plurals: key.one and
 // key.other. Every template is a whole sentence: never join fragments in code. Non-ASCII as \u escapes.
 CM.i18n.add('en', {
+  // Optional practice table.
+  'tutorial.start': 'Start tutorial',
+  'tutorial.exit': 'Exit tutorial',
+  'tutorial.replay': 'Replay tutorial',
+  'tutorial.progress': '{n} of 3',
+  'tutorial.title.1': 'Make a move',
+  'tutorial.title.2': 'Play a card',
+  'tutorial.title.3': 'Escape check',
+  'tutorial.prompt.1': 'Select the highlighted pawn, then move it two squares forward.',
+  'tutorial.prompt.2': 'Select {card:boots}, then move the blocked pawn to either gold diamond.',
+  'tutorial.prompt.3': "The bishop is attacking your king. Move the king to safety or block the bishop's diagonal.",
+  'tutorial.hint': 'Hint',
+  'tutorial.hint.text': 'Try moving the pawn from c2 to c3.',
+  'tutorial.square': 'Tutorial cue',
+  'tutorial.complete': 'Tutorial complete',
   'hand.control': 'Hand ({n})',
   'table.details': 'Details',
   'table.obj.selected': 'Selected card',

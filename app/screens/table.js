@@ -47,6 +47,20 @@
       <ol class="effects__list" data-effects></ol>
     </section>
   </div>
+  <section class="tbl__lesson" data-lesson hidden aria-labelledby="lesson-title">
+    <button type="button" class="btn btn--quiet lesson__exit" data-lesson-exit data-i18n="tutorial.exit"></button>
+    <div class="lesson__instructions" role="status" aria-atomic="true">
+      <p class="lesson__progress" data-lesson-progress></p>
+      <h2 id="lesson-title" tabindex="-1" aria-describedby="lesson-prompt"></h2>
+      <p id="lesson-prompt"></p>
+      <p class="lesson__hint-text" id="lesson-hint" hidden data-i18n="tutorial.hint.text"></p>
+    </div>
+    <button type="button" class="btn btn--quiet lesson__hint" data-lesson-hint aria-expanded="false" aria-controls="lesson-hint" data-i18n="tutorial.hint" hidden></button>
+    <div class="lesson__actions" data-lesson-actions hidden>
+      <button type="button" class="btn btn--primary" data-lesson-play data-i18n="title.play"></button>
+      <button type="button" class="btn btn--quiet" data-lesson-replay data-i18n="tutorial.replay"></button>
+    </div>
+  </section>
   <div class="bar bar--top" data-bar="top"></div>
   <div class="board" data-board role="group" data-i18n-aria="table.board.aria">
     <div class="board__squares" data-squares></div>
@@ -97,8 +111,9 @@
       '<span class="bar__clock clock" data-clock><span class="bar__time" data-time></span><span class="bar__bank" data-bank></span></span>';
   }
 
-  function mount(root) {
+  function mount(root, params = {}) {
     const M = CM.match;
+    const tutorial = !!params.tutorial;
     root.innerHTML = TEMPLATE;
     const q = s => root.querySelector(s);
     // Static labels of the built HTML (data-i18n: text, data-i18n-aria: aria-label); rerun on a language switch.
@@ -126,8 +141,46 @@
       lawKey: null, lawBy: {}, preview: null, ghost: null, snares: []
     };
     el.table.classList.toggle('is-solo', !!M.humanSeat);
+    el.table.classList.toggle('is-tutorial', tutorial);
     const later = (fn, ms) => { const t = setTimeout(() => { st.timers.delete(t); fn(); }, ms); st.timers.add(t); return t; };
     const clearTimers = () => { st.timers.forEach(clearTimeout); st.timers.clear(); };
+    const lesson = q('[data-lesson]'), lessonTitle = q('#lesson-title'), lessonPrompt = q('#lesson-prompt');
+    const progress = q('[data-lesson-progress]'), hint = q('[data-lesson-hint]'), hintText = q('#lesson-hint');
+    function closeHint() {
+      hint.setAttribute('aria-expanded', 'false');
+      hintText.hidden = true;
+    }
+    function paintLesson() {
+      const complete = M.phase === 'complete';
+      // Hold the previous instruction until Black's move has finished presenting.
+      const settled = M.history.length - (M.phase === 'resolving' ? 1 : 0);
+      const step = Math.min(3, Math.floor(settled / 2) + 1);
+      const title = CM.t(complete ? 'tutorial.complete' : 'tutorial.title.' + step);
+      const message = complete ? '' : CM.t('tutorial.prompt.' + step);
+      const count = complete ? '' : CM.t('tutorial.progress', {n: step});
+      el.table.classList.toggle('is-lesson-card', step === 2 && M.phase === 'play');
+      if (progress.textContent !== count) progress.textContent = count;
+      if (lessonTitle.textContent !== title) lessonTitle.textContent = title;
+      if (lessonPrompt.textContent !== message) lessonPrompt.textContent = message;
+      hint.hidden = complete || step !== 3;
+      if (hint.hidden) closeHint();
+      q('[data-lesson-actions]').hidden = !complete;
+    }
+    if (tutorial) {
+      lesson.hidden = false;
+      for (const selector of ['.tbl__left', '.tbl__right', '.tbl__controls']) q(selector).hidden = true;
+      const leave = name => {
+        if (M.mode !== 'tutorial') return;
+        CM.shell.go(name, {back: 'title'});
+      };
+      q('[data-lesson-exit]').addEventListener('click', () => leave('title'));
+      q('[data-lesson-play]').addEventListener('click', () => { if (M.phase === 'complete') leave('setup'); });
+      q('[data-lesson-replay]').addEventListener('click', () => { if (M.phase === 'complete') CM.session.startTutorial(); });
+      hint.addEventListener('click', () => {
+        hintText.hidden = !hintText.hidden;
+        hint.setAttribute('aria-expanded', String(!hintText.hidden));
+      });
+    }
 
     // ---------- build: bars ----------
     for (const pos of ['top', 'bottom']) {
@@ -376,6 +429,7 @@
       }
       const kingAt = s.b.indexOf(s.turn === 'White' ? 'K' : 'k');
       const check = kingAt >= 0 && threat(s, kingAt, s.turn);
+      const cue = tutorial ? CM.session.tutorialCue() : -1;
       const words = badges(), pk = placing ? placing.kind || 'place' : '';
       st.squares.forEach((b, i) => {
         const p = s.b[i], target = all.includes(i), cast = casts.includes(i), movable = myTurn() && CM.session.movable(i);
@@ -387,6 +441,7 @@
         t.toggle('is-cap', (cast && sel < 0) || (target && !!p) || (!!placing && cardOnly.includes(i) && !!p));
         t.toggle('is-card', cast || cardOnly.includes(i));
         t.toggle('is-check', check && i === kingAt);
+        t.toggle('is-lesson-cue', i === cue);
         t.toggle('is-movable', movable || (M.phase === 'play' && !casting && myTurn() && splitPartner(s, i) >= 0));
         t.toggle('is-target', target || cast || i === merge);
         t.toggle('is-split-partner', i === partner);
@@ -401,7 +456,8 @@
         const hint = placing && cardOnly.includes(i) ? CM.t(HINT[pk] || HINT.place) : target ? CM.t(fightTargets.get(i) || (cardOnly.includes(i) ? 'table.sq.hint.card' : 'table.sq.hint.legal')) : '';
         const splitLabel = cast ? CM.t(sel < 0 ? 'table.split.cast' : 'table.split.landing') :
           i === partner ? CM.t(merge < 0 ? 'table.split.partner' : target ? 'table.split.either' : 'table.split.merge') : '';
-        const label = [who, i === sel ? CM.t('table.sq.selected') : '', splitLabel, i === merge ? '' : hint, ...(words[i] || [])].filter(Boolean).join(CM.t('table.sep'));
+        const label = [who, i === sel ? CM.t('table.sq.selected') : '', splitLabel, i === merge ? '' : hint,
+          i === cue ? CM.t('tutorial.square') : '', ...(words[i] || [])].filter(Boolean).join(CM.t('table.sep'));
         if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
         if (i === sel) b.setAttribute('aria-pressed', 'true');
         else b.removeAttribute('aria-pressed');
@@ -415,6 +471,7 @@
       objective(false);
       details.update();
       status();
+      if (tutorial) paintLesson();
     }
     function hoverAt(i) {
       const prev = st.hover;
@@ -426,6 +483,7 @@
     // ---------- bars, clocks ----------
     const seatAt = pos => pos === 'bottom' ? st.view.seat : enemy(st.view.seat);
     function clock(pos) {
+      if (tutorial) return;
       const B = st.bars[pos], seat = B.seat;
       if (!seat) return;
       const ms = M.clocks[seat] || 0, run = running() && !CM.session.openingClockHeld() && CM.session.activeSeat() === seat;
@@ -455,7 +513,7 @@
         const army = M.s ? CM.session.armyOf(seat) : seat;
         let armyTxt = army && army !== seat ? CM.t(M.s.loanMask ? 'table.army.banners' : 'table.army.treaty', {playArmy: army}) : '';
         if (pos === 'top' && st.grace) armyTxt = CM.t('table.reconnecting', {time: mmss(st.grace - Date.now())});
-        if (pos === 'top' && M.humanSeat && M.phase === 'play' && !myTurn()) armyTxt = CM.t('solo.thinking.short');
+        if (pos === 'top' && M.mode === 'solo' && M.phase === 'play' && !myTurn()) armyTxt = CM.t('solo.thinking.short');
         if (B.army.textContent !== armyTxt) B.army.textContent = armyTxt;
         B.bar.classList.toggle('is-swapped', !!armyTxt);
         const pts = M.scores[seat] || 0;
@@ -476,11 +534,12 @@
       [...el.fan.children].forEach((c, i) => c.classList.toggle('is-out', i >= shown));
       el.oppN.textContent = String(n); el.oppWord.textContent = CM.t('table.cards', {n});
       const cpuDeck = (M.decks[top] || []).length;
-      el.cpuDeck.hidden = !M.humanSeat;
-      el.cpuDeck.textContent = M.humanSeat ? CM.t('solo.deck.short', {n: cpuDeck}) : '';
-      if (M.humanSeat) el.handStack.setAttribute('role', 'img');
+      const solo = M.mode === 'solo';
+      el.cpuDeck.hidden = !solo;
+      el.cpuDeck.textContent = solo ? CM.t('solo.deck.short', {n: cpuDeck}) : '';
+      if (solo) el.handStack.setAttribute('role', 'img');
       else el.handStack.removeAttribute('role');
-      el.handStack.setAttribute('aria-label', CM.t(M.humanSeat ? 'solo.counts' : 'table.opp.hand', {ownerSeat: top, n, deck: cpuDeck}));
+      el.handStack.setAttribute('aria-label', CM.t(solo ? 'solo.counts' : 'table.opp.hand', {ownerSeat: top, n, deck: cpuDeck}));
       const d = (M.decks[bottom] || []).length;
       [...el.pile.children].forEach((c, i) => c.classList.toggle('is-out', i >= Math.min(d, 3)));
       el.pile.classList.toggle('is-empty', d === 0);
@@ -542,6 +601,7 @@
         el.board.classList.toggle('is-loan', !!(M.s && M.s.loanMask));
         el.board.classList.toggle('is-treaty', !!(M.s && M.s.swapped && !M.s.loanMask));
       }
+      if (tutorial) return; // the lesson announces each instruction through its own status region
       let t = '';
       const player = CM.session.playerSeat(), played = M.phase === 'resolving' && player && M.lastMove?.seat !== player && M.lastMove?.card;
       if (M.phase === 'over') { const r = describe(M.result); t = r.detail ? CM.t('table.status.over', {headline: r.headline, detail: r.detail}) : CM.t('table.status.over.bare', {headline: r.headline}); }
@@ -798,9 +858,10 @@
       }, 0);
     }
     function reset() {
-      el.table.classList.toggle('is-solo', !!M.humanSeat);
+      el.table.classList.toggle('is-solo', M.mode === 'solo');
       closeMergeChoice();
       cancelDrag();
+      st.swallow = false;
       clearTimers();
       st.covered = false;
       details.close();
@@ -810,7 +871,11 @@
       st.pieces = new Array(64).fill(null);
       adoptView(); reconcile(null, false);
       format(); objective(false); laws(false); paint(); status();
-      if (M.humanSeat && M.phase === 'opening') startSoloPresentation();
+      if (tutorial) {
+        setRoving(CM.session.tutorialCue(), false);
+        lessonTitle.focus({preventScroll: true});
+      }
+      if (M.mode === 'solo' && M.phase === 'opening') startSoloPresentation();
     }
     const on = (name, fn) => st.offs.push(CM.bus.on(name, fn));
     on('start', reset);
@@ -844,7 +909,7 @@
       if (pos) clock(pos); else { clock('top'); clock('bottom'); }
     });
     on('move', d => {
-      const token = CM.session.soloToken();
+      const token = CM.session.settleToken();
       const beat = reduced() ? 150 : d.card ? 480 : 260;
       if (token) cancelDrag();
       closeMergeChoice();
@@ -860,6 +925,13 @@
       const mine = CM.session.playerSeat();
       if (mine && M.lastMove?.timeout) CM.shell.toast(d.seat === mine ? CM.t('table.toast.timeout.you')
         : M.humanSeat ? CM.t('solo.timeout') : CM.t('table.toast.timeout.other', {timeSeat: d.seat}));
+      if (tutorial) {
+        later(async () => {
+          await CM.fx?.boardIdle();
+          if (el.table.isConnected) CM.session.settle(token);
+        }, beat);
+        return;
+      }
       if (!token) { later(() => CM.session.settle(token), beat); return; }
       const {world, replaced} = M.lastMove;
       CM.moments.afterSoloDuel(() => {
@@ -913,7 +985,10 @@
     on('reveal', () => {
       adoptView(); reconcile(null, false); paint(); objective(true); laws(false); status();
     });
-    on('settled', () => { adoptView(); paint(); status(); });
+    on('settled', () => {
+      adoptView(); paint(); status();
+      if (tutorial && M.phase === 'complete') lessonTitle.focus({preventScroll: true});
+    });
     // Online: the opponent's reconnect countdown rides in the opponent bar's second line.
     function graceTick() {
       const o = CM.online && CM.online.state ? CM.online.state() : null, lob = o && o.lobby, mine = M.seat;
@@ -944,13 +1019,15 @@
     st.roving = fromCell(7, 0);
     st.squares[st.roving].tabIndex = 0;
     st.hand = CM.hand && CM.hand.mount ? CM.hand.mount(el.hand, q('[data-hand-open]')) : null;
-    if (M.s) {
+    if (tutorial) {
+      if (!CM.session.startTutorial()) later(() => CM.shell.go('title'), 0);
+    } else if (M.s) {
       adoptView(); reconcile(null, false);
       format(); objective(false); laws(false); paint(); status();
       if (M.humanSeat && M.phase === 'opening') startSoloPresentation();
     }
     st.cleanup = () => { closeMergeChoice(); details.destroy(); clearTimers(); clearInterval(st.graceTimer); };
-    if (document.documentElement.classList.contains('is-portrait') && matchMedia('(pointer: coarse)').matches && !rotateHinted) {
+    if (!tutorial && document.documentElement.classList.contains('is-portrait') && matchMedia('(pointer: coarse)').matches && !rotateHinted) {
       rotateHinted = true;
       later(() => CM.shell.toast(CM.t('table.toast.rotate')), 600);
     }
@@ -968,7 +1045,10 @@
     if (CM.match.humanSeat) CM.session.quit();
   }
 
-  CM.screens.table = {mount, unmount};
+  CM.screens.table = {mount, unmount, beforeLeave() {
+    // Stop the script before a route transition can defer unmounting the table.
+    if (CM.match.mode === 'tutorial') CM.session.quit();
+  }};
   CM.table = {
     squareRect: sq => ui && ui.st.squares[sq] ? ui.st.squares[sq].getBoundingClientRect() : null,
     boardRect: () => ui ? ui.el.board.getBoundingClientRect() : null,
