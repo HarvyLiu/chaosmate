@@ -1,6 +1,13 @@
 # Chaosmate status
 
-## Current milestone — Title credit build review (2026-12-17)
+## Current milestone — Contributor documentation review (2026-12-17)
+
+- Refreshed the README for players and contributors with a production gameplay screenshot, the three play modes, tutorial and deck sharing entry points, local setup, and current check commands. Added a contribution guide, security reporting policy, and pull request checklist for focused review of dependencies, scripts, network access, and deployment changes.
+- Updated the public GitHub About description and added chess, card-game, browser-game, board-game, and javascript topics. Confirmed that the homepage points to the production site and enabled private vulnerability reporting for the route linked in the policy. [GitHub repository](https://github.com/HarvyLiu/chaosmate)
+- Reviewed the captured screenshot, verified all 10 local links and anchors, and resolved the new repository security policy with the Codex Security policy helper. The 208 engine, fighter, and Solo tests passed.
+- Next action is to review the documentation before publishing it. GitHub confirms that `main` currently has no active protection rules. Required checks and branch protection are a separate follow-up. The title credit is in local commit `3b6611c`, after the production deck-sharing release.
+
+## Title credit build review (2026-12-17)
 
 - The user confirmed deck sharing worked on production and approved a creator credit beside the title screen's existing version label. Built **Made by HarvyLiu** and **Contribute on GitHub** in Balanced main-session mode with zero subagents. The footer sits below the menu in portrait and the repository link opens in a new tab. [Contribution destination](https://github.com/HarvyLiu/chaosmate)
 - Imported both Traditional Chinese strings through the review sheet tool. Consulted the computer-use skill and used the project's Chrome harness to check the focused link, 44 px target, and footer placement. Reviewed screenshots at 390 × 844 in English and Traditional Chinese. A touch tap in each language opened the repository in a separate tab, and the repository returned HTTP 200 without authentication.
