@@ -138,6 +138,17 @@ test('spectator snapshots and events protect both seats', () => {
   assert.equal(v.fight.sealed, true);
   for (const key of ['choices', 'place', 'card']) assert.ok(!(key in v.fight), key);
   assert.equal(room.m.fight.choices[0], 2);
+  room.watch = 'public';
+  room.watchId = 'current';
+  assert.equal(R.watchWelcome(room, T0, 'stale'), null);
+  room.seats.White.nickname = 'Example nickname';
+  const randomWelcome = R.watchWelcome(room, T0, 'current');
+  assert.equal(randomWelcome.watchId, 'current');
+  assert.deepEqual(randomWelcome.view.names, {});
+  assert.equal(R.watchWelcome(room, T0).view.names.White, 'Example nickname');
+  room.state = 'over';
+  assert.equal(R.watchWelcome(room, T0, 'current'), null);
+  assert.ok(R.watchWelcome(room, T0), 'code watchers can still view the result');
   const move = {name: 'move', detail: room.m.history[0]};
   assert.deepEqual(redact([
     move, {name: 'draw', detail: {...extra, roll}}, ...effects.map(detail => ({name: 'effect', detail}))

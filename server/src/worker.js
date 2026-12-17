@@ -5,18 +5,20 @@
 //   GET  /api/rooms/:code/ws?p=1    Upgrade       -> 101 (then `hello` within 10 s); subprotocols
 //                                   ['cm1', 'tok.<token>'] offered, 'cm1' answered (protocol.js)
 //   GET  /api/rooms/:code/watch?p=1&engine=<hash>  Upgrade as a read-only spectator (no seat token).
+//   GET  /api/watch/{random|id}?p=1&engine=<hash>  Discover or reconnect to an active public match.
 // HTTP errors are JSON {code, message[, retryAfter]}. On the socket path a wrong `p` and an unknown
 // or closed room are answered by a socket that sends `error` and closes 4001 / 4004, because a
 // browser cannot read the status of a refused upgrade.
 import {P, CLOSE, validSettings, parseNickname, offeredProtocols, protocolHeaders} from './protocol.js';
-import {newCode, newToken, hashToken, parseCode} from './codes.js';
-import {gateStub, ipKey} from './gate.js';
+import {newCode, newToken, hashToken, parseCode, TOKEN_RE} from './codes.js';
+import {gateStub, ipKey, publicWatchStub} from './gate.js';
 import {ENGINE_HASH} from './gen/engine.js';
 
 export {Room} from './room.js';
 export {Gate} from './gate.js';
 
 const CODE_TRIES = 8;
+const DISCOVERY_TRIES = 8;
 const MAX_BODY = 4096;
 const TOO_BIG = Symbol('too big');
 const COPY = {
@@ -30,6 +32,8 @@ const COPY = {
   server: 'Server error',
   outdated: 'A new version is out. Reload to watch.',
   watch_unavailable: 'This match is unavailable to watch.',
+  no_public_matches: 'No public matches are active right now.',
+  public_match_ended: 'This public match is no longer available.',
   origin: 'This page may not use the server.'
 };
 
@@ -168,14 +172,43 @@ async function upgrade(request, env, origin, key, rawCode, url) {
   return res;
 }
 
+async function upgradePublicWatch(request, env, key, destination, url) {
+  if (request.headers.get('Upgrade') !== 'websocket') return fail(426, 'bad_request', null);
+  if (url.searchParams.get('p') !== String(P)) return refuseSocket(request, CLOSE.protocol, 'protocol', 'protocol');
+  if (url.searchParams.get('engine') !== ENGINE_HASH) return refuseSocket(request, CLOSE.protocol, 'outdated', 'outdated');
+  if (!(await gateStub(env).check(key, 'publicWatch')).ok) {
+    return refuseSocket(request, CLOSE.rate_limited, 'rate_limited', 'rate_limited');
+  }
+  const directory = publicWatchStub(env), random = destination === 'random';
+  let candidates, more = false;
+  if (random) ({candidates, more} = await directory.publicWatchSample(DISCOVERY_TRIES));
+  else {
+    const room = await directory.publicWatchRoom(destination);
+    candidates = room ? [{id: destination, room}] : [];
+  }
+  let full = false;
+  for (const {id, room} of candidates) {
+    url.pathname = `/api/watch/${id}`;
+    const result = await env.ROOM.get(env.ROOM.idFromString(room)).fetch(new Request(url, request));
+    if (result.status === 101) return result;
+    if (result.status === 404) await directory.retirePublicWatch(id);
+    else if (result.status === 429) full = true;
+    else throw new Error('Unexpected public watch upgrade response');
+  }
+  if (full || more) return refuseSocket(request, CLOSE.rate_limited, 'rate_limited', 'rate_limited');
+  const error = random ? 'no_public_matches' : 'public_match_ended';
+  return refuseSocket(request, CLOSE.gone, error, 'gone');
+}
+
 async function route(request, env) {
   const url = new URL(request.url);
   const m = url.pathname.match(/^\/api\/rooms(?:\/([^/]{1,64})\/(join|ws|watch))?\/?$/);
-  if (!m) return fail(404, 'not_found', null);
-  const [, rawCode, action] = m;
+  const publicWatch = url.pathname.match(/^\/api\/watch\/([A-Za-z0-9_-]{1,22})\/?$/)?.[1];
+  if (!m && publicWatch !== 'random' && !TOKEN_RE.test(publicWatch || '')) return fail(404, 'not_found', null);
+  const [, rawCode, action] = m || [];
   const origin = request.headers.get('Origin');
   const ok = originAllowed(origin, env);
-  const isWs = action === 'ws' || action === 'watch';
+  const isWs = !!publicWatch || action === 'ws' || action === 'watch';
   if (request.method === 'OPTIONS' && !isWs) {
     if (!ok) return new Response(null, {status: 403});
     return new Response(null, {status: 204, headers: {...cors(origin), 'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -185,7 +218,7 @@ async function route(request, env) {
   const key = await ipKey(request.headers.get('CF-Connecting-IP'), env.GATE_KEY);
   if (isWs) {
     if (request.method !== 'GET') return fail(405, 'bad_request', null);
-    return upgrade(request, env, origin, key, rawCode, url);
+    return publicWatch ? upgradePublicWatch(request, env, key, publicWatch, url) : upgrade(request, env, origin, key, rawCode, url);
   }
   if (request.method !== 'POST') return fail(405, 'bad_request', origin);
   return action === 'join' ? join(request, env, origin, key, rawCode) : create(request, env, origin, key);

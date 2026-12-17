@@ -949,13 +949,68 @@ async function spectator() {
   } finally { await closePlayer(guest); await closePlayer(host); await closePlayer(player); }
 }
 
+async function randomSpectator() {
+  let host, player, guest;
+  const phone = {width: 390, height: 844, mobile: true, touch: true, deviceScaleFactor: 2, lang: 'zh-TW'};
+  try {
+    host = await openPlayer('host');
+    player = await openPlayer('player');
+    guest = await openPlayer('random spectator', phone);
+    const code = await createRoom(host, 'classic');
+    await host.waitFor('CM.online.state().lobby?.watch === "off"');
+    await press(host, '[data-watch-mode="public"]');
+    await host.waitFor('document.querySelector("[data-watch-mode=public]").getAttribute("aria-pressed") === "true"');
+
+    await toSetupOnline(guest, true);
+    await press(guest, '[data-watch-random]', true);
+    await guest.waitFor('document.querySelector("[data-note-text]")?.textContent === CM.t("online.watch.none")');
+    await idle(guest);
+    ok(await guest.eval(() => document.activeElement === document.querySelector('[data-retry]') &&
+      document.querySelector('[data-title]').textContent === CM.t('online.watch.random')), 'no active Public match shows a localized message and focuses Retry');
+    await guest.screenshot(path.join(shots, 'b5-watch-random-empty-390.png'));
+
+    await joinRoom(player, code);
+    await setDeck(player, 'Black', DECKS.classic.Black);
+    await player.waitFor('!document.querySelector(".online [data-ready]").disabled');
+    await press(player, '.online [data-ready]');
+    for (const p of [host, player]) await p.waitFor('CM.shell.current() === "table" && CM.match.phase === "play"');
+    await press(guest, '[data-retry]', true);
+    await guest.waitFor('CM.shell.current() === "table" && CM.match.spectator && CM.match.seat === null');
+    await idle(guest);
+    await play(host, 'e2', 'e4');
+    await guest.waitFor('CM.match.history.length === 1 && CM.match.phase === "play"');
+    const watch = await waitFrame(guest, f => f.t === 'welcome');
+    ok(Object.keys(watch).every(k => !['code', 'lobby', 'seat', 'token'].includes(k)) && /^[A-Za-z0-9_-]{22}$/.test(watch.watchId) &&
+      Object.keys(watch.view.names).length === 0 && await guest.eval(() => Object.keys(CM.match.names).length === 0),
+      'random welcome and live updates omit the room code, player credentials, and nicknames');
+    ok(await guest.eval(() => CM.online.state().code === null &&
+      CM.online.storedWatch()?.mode === 'random' && CM.online.stored() === null &&
+      window.__socks.every(ws => new URL(ws.url).pathname.startsWith('/api/watch/'))),
+      'the random destination and transport contain no room-code route');
+
+    await guest.send('Page.reload');
+    await guest.waitFor('window.CM?.shell?.current() === "table" && CM.match.spectator && CM.match.history.length === 1', 10000);
+    ok(await guest.eval(() => CM.match.s.b[36] === 'P' && CM.online.state().code === null), 'refresh restores the selected public match without a room code');
+    await idle(guest);
+    await guest.screenshot(path.join(shots, 'b5-watch-random-table-390.png'));
+    await host.eval('CM.session.resign()');
+    await guest.waitFor('CM.match.phase === "over"');
+    ok(await guest.eval('CM.match.result.includes("resignation")'), 'the connected spectator receives the result');
+    await guest.send('Page.reload');
+    await guest.waitFor('window.CM?.shell?.current() === "online" && document.querySelector("[data-note-text]")?.textContent === CM.t("online.watch.ended")', 10000);
+    ok(await guest.eval('CM.online.storedWatch() === null'), 'a finished match ID is removed from the tab after a failed refresh');
+    await host.eval('CM.online.leave()');
+    await player.eval('CM.online.leave()');
+  } finally { await closePlayer(guest); await closePlayer(host); await closePlayer(player); }
+}
+
 (async () => {
   fs.mkdirSync(shots, {recursive: true});
   try {
     await startWrangler();
     // Optional scenario names on the command line run only those (e.g. \`node tests/audit/online.cjs post\`).
     const only = process.argv.slice(2);
-    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone], ['split', splitCrown], ['dragon', dragon], ['spectator', spectator]]) {
+    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone], ['split', splitCrown], ['dragon', dragon], ['spectator', spectator], ['random', randomSpectator]]) {
       if (only.length && !only.includes(name)) continue;
       try { await fn(); console.log(`ok   ${name} (passed so far ${passed})`); } catch (e) { console.error(`FAIL ${name}: ${e.message}`); throw e; }
     }

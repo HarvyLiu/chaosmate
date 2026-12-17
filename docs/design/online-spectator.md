@@ -12,6 +12,10 @@ The Worker sends a public projection from authoritative state. The spectator con
 
 Checks cover the creator's lobby settings, rejection before play and with Off, server redaction, the separate connection role, live board and clock updates, public card history, refresh, and normal player actions after a spectator leaves. The mobile review uses the existing felt components at 390 px.
 
-## Random discovery gate
+## Public visibility and random discovery
 
-Review the Watch by code build before starting Public visibility and random discovery. At that stage verify eligibility when the room starts and ends, authoritative rechecks at selection and connection, and cleanup or recovery if a discovery entry goes stale. A random spectator must receive neither the join code nor a player credential.
+The creator can select Public in the lobby. Public allows the existing code-based watch flow and makes the match eligible for the random button while the match is playing and at least one player is connected. An open random watch can display the final result. A refreshed tab can reopen its selected match while that match remains eligible. Code-based spectators can still reopen the completed table until the room closes.
+
+The existing Gate binding hosts the discovery directory in a dedicated Durable Object instance. The Room publishes a two-minute lease for an opaque watch ID and renews it through the existing liveness alarm. It retires the ID when eligibility ends. Retirement records outlive pending lease renewals, and the directory sweeps expired leases and retirement records. When a player makes the room eligible again or a rematch begins, the Room issues a fresh ID.
+
+The random socket samples directory entries and asks each selected Room to verify the ID and eligibility before opening a spectator connection. A Room can reject an expired match immediately even if its directory entry remains, and the Worker retires that entry when it gets the rejection. The tab stores the opaque ID for reconnect. Random viewers see the names White and Black. The request path, spectator frames, and tab storage omit the join code and player tokens.

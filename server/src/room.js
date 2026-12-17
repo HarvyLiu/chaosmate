@@ -18,8 +18,8 @@
 import {DurableObject} from 'cloudflare:workers';
 import * as M from './match.js';
 import {parseFrame, takeFrame, CLOSE, protocolHeaders, parseNickname} from './protocol.js';
-import {hashToken} from './codes.js';
-import {isLoopback} from './gate.js';
+import {hashToken, newToken, TOKEN_RE} from './codes.js';
+import {isLoopback, publicWatchStub, WATCH_LEASE} from './gate.js';
 import {ENGINE_HASH} from './gen/engine.js';
 
 const STALE_MS = 45000; // liveness: last auto-response (or frame) older than this closes the socket
@@ -51,6 +51,7 @@ export class Room extends DurableObject {
     this.room = null;
     this.rng = null;
     this.alarmAt = null;
+    this.publicLease = null;
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => {
       const got = await ctx.storage.get(['room', 'rng']);
@@ -78,7 +79,10 @@ export class Room extends DurableObject {
   // ---- persistence and output ----
   // r = {room, out}. Persists (or deletes) before anything is sent. `prev` is the room before the change.
   async apply(r, prev = this.room) {
-    const room = r.room;
+    const room = r.room, previousId = prev?.watchId;
+    if (M.publicWatchActive(room)) {
+      if (!room.watchId || room.matches !== prev?.matches) room.watchId = newToken();
+    } else if (room?.watchId) delete room.watchId;
     this.room = room || null;
     if (room) {
       await this.ctx.storage.put(this.rng == null ? {room} : {room, rng: this.rng});
@@ -95,6 +99,23 @@ export class Room extends DurableObject {
       if (this.hooks) console.log(`CMSTORE ${prev.code} deleted keys=${(await this.ctx.storage.list()).size} alarm=${await this.ctx.storage.getAlarm()}`);
     }
     this.dispatch(r.out || [], prev, this.room);
+    this.syncPublicWatch(previousId, this.room?.watchId);
+  }
+
+  syncPublicWatch(previousId, id) {
+    if (!previousId && !id) return;
+    const directory = publicWatchStub(this.env);
+    if (previousId && previousId !== id) {
+      this.ctx.waitUntil(directory.retirePublicWatch(previousId).catch(() => console.warn('public watch retirement failed')));
+    }
+    if (!id) { this.publicLease = null; return; }
+    const now = Date.now();
+    if (this.publicLease?.id === id && this.publicLease.until - now > WATCH_LEASE / 2) return;
+    const lease = this.publicLease = {id, until: now + WATCH_LEASE};
+    this.ctx.waitUntil(directory.publishPublicWatch(id, this.ctx.id.toString(), lease.until).catch(() => {
+      if (this.publicLease === lease) this.publicLease = null;
+      console.warn('public watch publication failed');
+    }));
   }
 
   sockets() { return this.ctx.getWebSockets().filter(ws => ws.readyState === OPEN); }
@@ -110,8 +131,21 @@ export class Room extends DurableObject {
     for (const o of out) {
       if (startUpdate(o)) after = true;
       if (o.spectators) {
-        const text = JSON.stringify(o.msg);
-        for (const ws of this.ctx.getWebSockets(WATCH_TAG)) if (ws.readyState === OPEN) this.send(ws, text);
+        let byCodeText, randomText;
+        for (const ws of this.ctx.getWebSockets(WATCH_TAG)) {
+          if (ws.readyState !== OPEN) continue;
+          const id = attOf(ws).watchId;
+          if (startUpdate(o) && id && id !== next?.watchId) {
+            this.reply(ws, {t: 'closed', reason: 'gone'});
+            this.close(ws, CLOSE.gone, 'gone');
+          } else if (id) {
+            randomText ??= JSON.stringify(M.randomWatchMessage(o.msg));
+            this.send(ws, randomText);
+          } else {
+            byCodeText ??= JSON.stringify(o.msg);
+            this.send(ws, byCodeText);
+          }
+        }
       } else if (o.to) {
         const hash = hashOf(o.to);
         if (!hash) continue;
@@ -189,7 +223,12 @@ export class Room extends DurableObject {
   async fetch(request) {
     const now = Date.now();
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', {status: 400});
-    if (/\/watch\/?$/.test(new URL(request.url).pathname)) return this.watch(request, now);
+    const path = new URL(request.url).pathname;
+    if (path.startsWith('/api/watch/')) {
+      const id = path.slice('/api/watch/'.length);
+      return TOKEN_RE.test(id) ? this.watch(request, now, id) : new Response(null, {status: 404});
+    }
+    if (/\/watch\/?$/.test(path)) return this.watch(request, now);
     if (this.room && !M.isLive(this.room, now)) await this.apply(M.alarm(this.room, {now}));
     if (!this.room) return new Response('room gone', {status: 404});
     const [client, server] = Object.values(new WebSocketPair());
@@ -201,8 +240,8 @@ export class Room extends DurableObject {
     return new Response(null, {status: 101, webSocket: client, headers: protocolHeaders(request.headers.get('Sec-WebSocket-Protocol'))});
   }
 
-  watch(request, now) {
-    const welcome = M.watchWelcome(this.room, now);
+  watch(request, now, watchId = null) {
+    const welcome = M.watchWelcome(this.room, now, watchId);
     if (!welcome) return new Response(null, {status: 404});
     let active = 0;
     for (const ws of this.ctx.getWebSockets(WATCH_TAG)) {
@@ -213,7 +252,7 @@ export class Room extends DurableObject {
     if (active >= MAX_SPECTATORS) return new Response(null, {status: 429});
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [WATCH_TAG]);
-    server.serializeAttachment({spectator: true, seen: now});
+    server.serializeAttachment({spectator: true, watchId, seen: now});
     this.reply(server, welcome);
     return new Response(null, {status: 101, webSocket: client, headers: protocolHeaders(request.headers.get('Sec-WebSocket-Protocol'))});
   }

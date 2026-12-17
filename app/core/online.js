@@ -15,16 +15,17 @@ window.CM = window.CM || {};
 (function () {
   const WATCH_KEY = 'cm.online.watch';
   const CODE = /^[A-HJ-NP-Z]{4,6}$/;
+  const PUBLIC_WATCH_ID = /^[A-Za-z0-9_-]{22}$/;
   const KEY = 'cm.online', MAX_AGE = 4 * 3600 * 1000, P = 1;
   const PING_MS = 20000, PONG_MS = 10000, BACKOFF = [500, 1000, 2000, 4000, 8000];
   const SEATS = ['White', 'Black'];
   const STATUS = {400: 'bad_request', 404: 'not_found', 426: 'protocol', 429: 'rate_limited'};
   const CODES = ['bad_request', 'protocol', 'bad_settings', 'bad_code', 'not_found', 'rate_limited', 'bad_token',
-    'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server', 'outdated', 'watch_unavailable'];
+    'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server', 'outdated', 'watch_unavailable', 'no_public_matches', 'public_match_ended'];
   const st = {state: 'closed', code: null, seat: null, lobby: null, error: null, reason: null, spectator: false};
   let sock = null, token = null, server = null, retry = 0, retryTimer = null, pingTimer = null, pongTimer = null;
   let pingAt = 0, rtt = null, own = null, roomSettings = null, pendingDeck = null, welcomed = false;
-  let seatAtOver = null, watchTimer = null, watched = false, connectionGeneration = 0;
+  let seatAtOver = null, watchTimer = null, watched = false, watchDestination = null, connectionGeneration = 0;
   // Engine version (chaos-engine design 3.5): FNV-1a 32 over the game.js and decks.js this page loaded, \r
   // removed, the same as server/scripts/gen-engine.mjs engineHash(). Sent in `hello`; a server with other
   // rules answers `error outdated`. undefined while loading, null when the files cannot be read.
@@ -150,12 +151,21 @@ window.CM = window.CM || {};
   }
   function watch(input, resume = false) {
     const code = String(input ?? '').toUpperCase().replace(/[\s-]+/g, '');
-    if (busy() || !CODE.test(code)) return false;
+    return CODE.test(code) && startWatch(code, null, resume);
+  }
+
+  function watchRandom(id = null) {
+    return (id == null || PUBLIC_WATCH_ID.test(id)) && startWatch(null, id || 'random', id != null);
+  }
+
+  function startWatch(code, destination, resume) {
+    if (busy()) return false;
     server = CM.config.server();
     if (!server) return false;
     retry = 0;
+    watchDestination = destination;
+    watched = resume;
     set({state: 'connecting', code, seat: null, lobby: null, error: null, reason: null, spectator: true});
-    if (resume) watched = true;
     open();
     return true;
   }
@@ -163,7 +173,9 @@ window.CM = window.CM || {};
   function storedWatch() {
     try {
       const saved = JSON.parse(sessionStorage.getItem(WATCH_KEY));
-      return saved?.server === CM.config.server() && typeof saved?.code === 'string' && CODE.test(saved.code) ? saved.code : null;
+      if (!saved || saved.server !== CM.config.server()) return null;
+      if (typeof saved.watchId === 'string' && PUBLIC_WATCH_ID.test(saved.watchId)) return {mode: 'random', watchId: saved.watchId};
+      return typeof saved.code === 'string' && CODE.test(saved.code) ? {mode: 'watch', code: saved.code} : null;
     } catch { return null; }
   }
 
@@ -188,11 +200,12 @@ window.CM = window.CM || {};
     stopTimers(); drop();
     welcomed = false;
     if (st.spectator) {
-      const code = st.code, generation = connectionGeneration;
+      const path = watchDestination ? `/api/watch/${watchDestination}` : `/api/rooms/${st.code}/watch`;
+      const generation = connectionGeneration;
       engineReady.then(hash => {
         if (generation !== connectionGeneration) return;
         if (!hash) { end(null, failure('outdated')); return; }
-        connect(`${server}/api/rooms/${code}/watch?p=${P}&engine=${hash}`, ['cm1']);
+        connect(`${server}${path}?p=${P}&engine=${hash}`, ['cm1']);
         if (sock) watchTimer = setTimeout(() => end(null, failure('server')), 10000);
       });
       return;
@@ -248,6 +261,7 @@ window.CM = window.CM || {};
     if (st.spectator) {
       if (!opts.keep) { try { sessionStorage.removeItem(WATCH_KEY); } catch {} }
       watched = false;
+      watchDestination = null;
       st.spectator = false;
       st.code = null;
     } else {
@@ -332,9 +346,17 @@ window.CM = window.CM || {};
 
   function spectatorMessage(msg) {
     if (msg.t === 'welcome' && msg.view) {
+      if (watchDestination) {
+        if (!PUBLIC_WATCH_ID.test(msg.watchId || '') || (watchDestination !== 'random' && watchDestination !== msg.watchId)) {
+          end(null, failure('watch_unavailable'));
+          return;
+        }
+        watchDestination = msg.watchId;
+      }
       clearTimeout(watchTimer);
       watched = true; welcomed = true; retry = 0;
-      try { sessionStorage.setItem(WATCH_KEY, JSON.stringify({server, code: st.code})); } catch {}
+      const destination = watchDestination ? {watchId: watchDestination} : {code: st.code};
+      try { sessionStorage.setItem(WATCH_KEY, JSON.stringify({server, ...destination})); } catch {}
       CM.session.attach({spectator: true});
       CM.session.receive(msg);
       set({state: 'playing', error: null});
@@ -385,5 +407,5 @@ window.CM = window.CM || {};
   })();
   addEventListener('online', () => { if (st.state === 'reconnecting') { retry = 0; open(); } });
 
-  CM.online = {create, join, watch, storedWatch, setWatchVisibility, ready, resume, leave, state, stored, engineHash, engine: () => engine, engineReady: () => engineReady};
+  CM.online = {create, join, watch, watchRandom, storedWatch, setWatchVisibility, ready, resume, leave, state, stored, engineHash, engine: () => engine, engineReady: () => engineReady};
 })();

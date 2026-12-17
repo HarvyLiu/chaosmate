@@ -1,6 +1,15 @@
 # Chaosmate status
 
-## Current milestone — Watch by code (2026-12-17)
+## Current milestone — Public spectator discovery (2026-12-17)
+
+- Built Public visibility and **Watch a random match** on top of `6ec7caa` in Balanced main-session mode with zero subagents. Off remains the default. Code-only rooms stay out of discovery. A Public match is discoverable while it is playing and at least one player is connected. The random entry shows a retryable empty state when none are active. [Approved scope and directory design](design/online-spectator.md)
+- A dedicated instance of the existing Gate Durable Object hosts the discovery leases. The Room rechecks the opaque ID and eligibility at connection, retires the entry on match end or when both players disconnect, and issues a fresh ID on restored eligibility or a rematch. Random guests see White and Black in place of nicknames. Reconnect uses the watch ID and the existing read-only public table.
+- Imported five Traditional Chinese strings through the review sheet. Used the computer-use skill and existing Chrome harness to review the 390 px visibility controls, empty state, and public table.
+- Passed 208 engine, fighter, and Solo tests, 128 Worker unit tests, 24 Wrangler integration cases, 62 strict i18n checks, and 95 Chrome checks across the phone, by-code, and random scenarios. The Worker tests covered visibility changes before play, private and finished-room exclusion, fresh rematch IDs, and discovery after both players leave and one returns. Chrome checked empty-state retry, live updates, refresh, and redaction of the room code, player credentials, and nicknames. Physical devices and production behavior remain unverified.
+- Passed 270 i18n DOM checks and 187 Title and Setup checks. Both smoke modes passed 18 checks, and each included 362 local flow checks and 133 Online flow checks. Normal-motion smoke passed on the isolated rerun after earlier timeouts on the transition from Setup to the table.
+- The shared engine is still `65b7fe54`. Production remains at `2cc8b90`. Next action is review of the combined spectator feature before any site or Worker release. A release needs the updated site and Worker together.
+
+## Watch by code (2026-12-17)
 
 - Built the approved first spectator stage in a fresh Balanced main session with zero subagents. The creator can enable **By code** in the lobby. Existing rooms and newly created rooms default to **Off**. Visibility locks at the first start and carries through rematches. [Approved scope and stage checks](design/online-spectator.md)
 - A separate Worker connection uses the room's authoritative visibility, shares the public board, clocks, played cards, and move history, and holds no seat token. It omits hands, deck contents, private draws, hidden traps, and sealed picks. The tab can refresh into the same watch session. The room caps simultaneous spectators at 16 and applies the existing upgrade limits.

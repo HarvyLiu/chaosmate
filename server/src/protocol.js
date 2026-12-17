@@ -43,6 +43,7 @@ export const PRESETS = Object.freeze(['Standard', 'Chaos', 'Unhinged']); // docs
 export const CHAOS = Object.freeze(Object.keys(cards).filter(id => cards[id][0] === 5));
 export const WORLDS = Object.freeze(['random', ...CHAOS]); // a Chaos room's world: drawn by the server at each start
 export const SEATS = Object.freeze(['White', 'Black']);
+export const WATCH_VISIBILITIES = Object.freeze(['off', 'code', 'public']);
 
 const PROMOS = ['q', 'r', 'b', 'n'];
 const BAD = Object.freeze({ok: false, code: ERR.bad_request});
@@ -93,7 +94,7 @@ const SCHEMA = {
   respondDraw: {id: x => [Number.isSafeInteger(x) && x > 0, x], accept: x => [typeof x === 'boolean', x]},
   resign: {},
   leave: {},
-  watchVisibility: {visibility: x => [x === 'off' || x === 'code', x]},
+  watchVisibility: {visibility: x => [WATCH_VISIBILITIES.includes(x), x]},
   debug: debugField // Accepted by schema only; the room rejects it unless TEST_HOOKS and loopback.
 };
 

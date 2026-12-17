@@ -313,7 +313,7 @@ CM.layers = CM.layers || {};
   document.addEventListener('DOMContentLoaded', () => {
     wireDialog();
     if (html.hasAttribute('data-no-boot')) return;
-    const code = CM.online?.storedWatch();
-    boot(code ? {screen: 'online', params: {mode: 'watch', code}} : undefined);
+    const watch = CM.online?.storedWatch();
+    boot(watch ? {screen: 'online', params: watch} : undefined);
   });
 })();
