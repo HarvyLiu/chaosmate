@@ -1,13 +1,18 @@
 # Chaosmate status
 
-## Current milestone — First playable tutorial (2026-12-15)
+## Current milestone — Approved deck sharing design (2026-12-17)
+
+- The user deferred the physical-phone tutorial playtest and approved deck import and export as the next milestone. The design adds Share deck to Collection with a versioned text code, a preview, and explicit confirmation before replacing a saved draft. It accepts legal unfinished drafts and rejects invalid imports as a whole. [Approved design and build acceptance checks](design/deck-sharing.md)
+- Next is a fresh build session after the user chooses the workflow. The production tutorial is at `3d418cc`.
+
+## First playable tutorial (2026-12-15)
 
 - Built the approved lesson from `a7414c5` in a fresh Balanced main session with zero subagents. Start tutorial sits at the top of How to play. White moves e2–e4 to draw Rain Boots, uses the card to move to d4 or f4, then escapes a live bishop check. Completion freezes the safe position. Play opens regular Setup, Replay resets the lesson, and Exit returns to the title. [Approved design and build acceptance checks](design/tutorial.md)
 - The in-memory lesson uses the table's normal engine, hand, move validation, draw, spend and presentation paths. The authority restricts the first two White moves and submits each legal scripted reply after the previous move settles. A generation and ply check rejects stale callbacks, and route changes cancel the attempt before the transition. The saved decks, preferences, and room resume entry were verified across exit, replay, reload and a regular game started from completion.
 - Imported 14 Traditional Chinese strings through the translation sheet. Consulted the computer-use skill and used the project's Chrome harness to check DOM text, focus and hit areas before reviewing felt screenshots. On phones the hint has reserved room so it can open without shifting the board. The 117 tutorial checks covered both landings, king and pawn escapes, rejected attempts, dismissing card details, disarming, keyboard and mouse, emulated 390 px touch in both languages, compact landscape with reduced motion, and the ordinary file and localhost HTTP entries. All 41 local entry paths resolved. The ordinary file entry still logs the existing Online engine hash fetch errors in Chrome.
 - Passed 208 engine, fighter and Solo unit tests, 62 strict i18n checks, and Chrome Solo play (127), i18n DOM (270), Table (219), Hand (322), Help (361), Title (183), and both smoke runs (18 each). Each smoke run also passed 362 local flow checks and 133 Online flow checks. Hand and the 44-turn Solo timing benchmark passed their dedicated reruns after initial timing misses.
 - With the user's approval, pushed `3d418cc` to GitHub `main`. Vercel reported Ready after a two-second production build, and all 12 checked public files matched the commit. The Online engine inputs and Worker sources match the previous release's engine `27019df0`. [Production site](https://chaosmate.vercel.app) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/2YZxh6jD2X7UiZmMPKXwVX6wpPvK)
-- On the public URL, Chrome at 390 × 844 with emulated touch completed the Traditional Chinese tutorial via e4–f4 and c2–c3, then replayed and exited successfully. Next is the physical-phone playtest, including the touch card details and both orientations.
+- On the public URL, Chrome at 390 × 844 with emulated touch completed the Traditional Chinese tutorial via e4–f4 and c2–c3, then replayed and exited successfully. The user deferred the physical-phone playtest.
 
 ## Production match rules follow-up (2026-12-13)
 
