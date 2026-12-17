@@ -1,6 +1,11 @@
 # Chaosmate status
 
-## Current milestone — Contributor documentation release (2026-12-17)
+## Current milestone — Contribution checks review (2026-12-17)
+
+- The user approved one read-only GitHub Actions check and a two-stage rollout in Balanced main-session mode with zero subagents. The check runs on pull requests to `main` with Node 22 and covers the engine, fighter, Solo, and strict i18n. It pins both official Actions by commit, keeps checkout credentials out of the working copy, and uses no repository or deployment secrets.
+- Once checked in a draft PR, the intended production rules require pull requests and a passing **Engine and strict i18n** check from GitHub Actions. The rules apply to admins. HarvyLiu reviews outside contributions manually as the sole maintainer.
+
+## Contributor documentation release (2026-12-17)
 
 - Refreshed the README for players and contributors with a production gameplay screenshot, the three play modes, tutorial and deck sharing entry points, local setup, and current check commands. Added a contribution guide, security reporting policy, and pull request checklist for focused review of dependencies, scripts, network access, and deployment changes.
 - Updated the public GitHub About description and added chess, card-game, browser-game, board-game, and javascript topics. Confirmed that the homepage points to the production site and enabled private vulnerability reporting for the route linked in the policy. [GitHub repository](https://github.com/HarvyLiu/chaosmate)
