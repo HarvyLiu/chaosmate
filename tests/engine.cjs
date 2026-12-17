@@ -8,7 +8,6 @@ const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRoun
 function board(extra){const s=start();s.rights='';s.b.fill('');Object.assign(s.b,{0:'k',63:'K'},extra);return s;}
 function move(s,i,j,card,p,outcome){assert.ok(legal(s,i,card).includes(j),`${card||'chess'}: ${i} → ${j}`);return resolveMove(s,i,j,p,card,outcome);}
 test('45 cards in the visible catalogue',()=>assert.equal(Object.keys(cards).length,45));
-test('temporary CI failure probe',()=>assert.fail('Intentional failure for the draft PR'));
 for(const [card,p,i,j,extra] of [
  ['relay','N',35,27],['slip','B',35,36],['vault','R',35,19,{27:'P'}],['ram','P',35,27,{27:'p'}],
  ['echo','N',35,17],['anchor','B',35,51],['escort','P',54,45],['ferryman','N',33,38],
