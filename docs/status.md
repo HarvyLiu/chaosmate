@@ -1,10 +1,11 @@
 # Chaosmate status
 
-## Current milestone — Contribution checks review (2026-12-17)
+## Current milestone — Contribution checks enforced (2026-12-17)
 
 - The user approved one read-only GitHub Actions check and a two-stage rollout in Balanced main-session mode with zero subagents. The check runs on pull requests to `main` with Node 22 and covers the engine, fighter, Solo, and strict i18n. It pins both official Actions by commit, keeps checkout credentials out of the working copy, and uses no repository or deployment secrets.
-- Once checked in a draft PR, the intended production rules require pull requests and a passing **Engine and strict i18n** check from GitHub Actions. The rules apply to admins. HarvyLiu reviews outside contributions manually as the sole maintainer.
-- Verified that the temporary failure probe made the engine step fail on GitHub, then removed the probe. The clean revision passed 208 local tests and 62 strict i18n checks. The draft PR records hosted check results. Next stage needs approval to merge the workflow and enable the rules on `main`, since the merge triggers Vercel production. [Draft PR and checks](https://github.com/HarvyLiu/chaosmate/pull/1/checks) · [Intentional failure run](https://github.com/HarvyLiu/chaosmate/actions/runs/49990144257)
+- Verified that the temporary failure probe made the engine step fail on GitHub. After removing it, the clean revision passed 208 local tests and 62 strict i18n checks, and both hosted test steps passed. [Passing run](https://github.com/HarvyLiu/chaosmate/actions/runs/49990285037) · [Intentional failure run](https://github.com/HarvyLiu/chaosmate/actions/runs/49990144257)
+- With the user's approval, merged PR #1 at `2cc8b90`. Vercel marked that commit Ready on the production alias. The merge changed the workflow and handoff only. [Merged PR](https://github.com/HarvyLiu/chaosmate/pull/1) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/Bi7fWpC55T34R4nG88iDF3bjrVQQ)
+- GitHub confirmed that rule set `29777897` is active on `main` with no bypass actors. It requires a pull request and a passing **Engine and strict i18n** check from GitHub Actions on an up-to-date branch. HarvyLiu reviews outside contributions manually as the sole maintainer. Next feature for design review is spectator mode.
 
 ## Contributor documentation release (2026-12-17)
 
