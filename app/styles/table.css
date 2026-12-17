@@ -366,6 +366,7 @@ body:has(> .fx-table > .fx-played-card) .tbl__played-face { opacity: 0; }
 }
 
 /* ---------- Hand slot ---------- */
+[data-stack][hidden], .tbl__hand[hidden] { display: none; }
 .tbl__hand { grid-area: hand; position: relative; z-index: 6; min-width: 0; min-height: 0; }
 .tbl__hand:has(.hand.is-spread) { z-index: 9; }
 
@@ -425,6 +426,8 @@ body:has(> .fx-table > .fx-played-card) .tbl__played-face { opacity: 0; }
 .is-portrait .tbl__left, .is-portrait .tbl__right { display: contents; }
 .is-portrait .tbl__menu-row { grid-area: menu; height: auto; margin-bottom: var(--space-2); }
 .is-portrait .tbl__format { display: none; }
+.is-portrait .is-spectator .tbl__format { display: inline-flex; white-space: nowrap; }
+.is-portrait .is-spectator .tbl__menu-row { gap: 6px; }
 .is-portrait .tbl__obj {
   grid-area: obj; align-self: center; display: flex; align-items: baseline; gap: var(--space-2);
   min-height: var(--hit-min); margin-bottom: var(--space-2); padding: 6px var(--space-4); border-radius: var(--radius-pill);

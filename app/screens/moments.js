@@ -41,7 +41,7 @@
   let curtain = null, duel = null, banner = null, promo = null, dlg = null;
   let queue = [];
   let onlineActive = false, leaving = false, recon = null, reconTimer = 0;
-  const online = () => !!CM.match.seat;
+  const online = () => !!CM.match.seat || CM.match.spectator;
   const solo = () => !!CM.match.humanSeat;
 
   const reduced = () => CM.motion.reduced();
@@ -772,6 +772,7 @@
     later(run, 120);
   }
   function onDuel(d) {
+    if (CM.match.spectator) return;
     if (!duel) openDuel(d);
     if (duel.acting && !duel.live) { duel.queue.push(d); return; }
     const D = duel;
@@ -992,6 +993,13 @@
       scores.append(tile);
     }
     body.append(scores);
+    if (CM.match.spectator) {
+      openDialog({title: v.headline, body, dismissible: true, className: 'mo-over-dialog', actions: [
+        {label: CM.t('online.watch.leave'), kind: 'quiet', onClick: leaveRoom},
+        {label: CM.t('shell.close'), kind: 'primary'}
+      ]});
+      return;
+    }
     if (online()) { showOverOnline(v, body); return; }
     const handle = openDialog({title: v.headline, body, dismissible: false, className: 'mo-over-dialog', actions: [
       {label: CM.t('moments.over.title'), kind: 'quiet', onClick: () => { CM.session.quit(); CM.shell.go('title'); }},
@@ -1062,9 +1070,10 @@
       reconTimer = setTimeout(() => {
         reconTimer = 0;
         if (!onlineActive) return;
-        const body = h('p', 'mo-confirm', CM.t('moments.recon.body'));
+        const watching = CM.match.spectator;
+        const body = watching ? '' : h('p', 'mo-confirm', CM.t('moments.recon.body'));
         const handle = recon = openDialog({title: CM.t('moments.recon.title'), body, dismissible: false, className: 'mo-reconnect-dialog', actions: [
-          {label: CM.t('moments.menu.leave.match'), kind: 'danger', onClick: () => { leaveRoom(); }}
+          {label: CM.t(watching ? 'online.watch.leave' : 'moments.menu.leave.match'), kind: watching ? 'quiet' : 'danger', onClick: leaveRoom}
         ]});
         handle.closed.then(() => { if (recon === handle) recon = null; });
       }, 3000);
@@ -1225,7 +1234,7 @@
     const M = CM.match;
     const body = h('div', 'mo-menu');
     const live = M.phase !== 'over' && M.phase !== 'idle';
-    body.append(h('p', 'mo-menu__note', matchMenuNote()));
+    if (!M.spectator) body.append(h('p', 'mo-menu__note', matchMenuNote()));
     body.append(button('btn btn--primary btn--large mo-menu__btn', CM.t('moments.menu.resume'), () => dlg && dlg.close()));
     body.append(button('btn btn--quiet mo-menu__btn', CM.t('moments.menu.how.to'), () => howToPlay({back: pause})));
     if (CM.shell.fullscreen.supported()) {
@@ -1233,6 +1242,10 @@
       fs.dataset.fullscreen = '';
       fs.setAttribute('aria-pressed', String(CM.shell.fullscreen.active()));
       body.append(fs);
+    }
+    if (M.spectator) {
+      body.append(button('btn btn--quiet mo-menu__btn', CM.t('online.watch.leave'), leaveRoom), soundRow(), langRow());
+      return openDialog({title: CM.t('online.watch.watching'), body, actions: [], dismissible: true, className: 'mo-menu-dialog'});
     }
     const resign = button('btn btn--quiet mo-menu__btn mo-menu__btn--danger', CM.t('moments.menu.resign'), () => {
       confirm(CM.t('moments.menu.resign.title'), CM.t('moments.menu.you.concede', {winnerSeat: enemy(M.seat)}), CM.t('moments.menu.resign'), () => { CM.session.resign(); });
@@ -1311,7 +1324,7 @@
     reveal() { paintMatchMenu(); if (banner && !banner.sweeping) endBanner(); if (curtain && !curtain.leaving) dropCurtain(); },
     settled: paintMatchMenu,
     'draw-offer': onDrawOffer,
-    world(d) { if (!solo()) queueBanner(d.id, !!(d && d.opening), d && d.replaced); },
+    world(d) { if (!solo() && !CM.match.spectator) queueBanner(d.id, !!(d && d.opening), d && d.replaced); },
     duel: onDuel,
     promote: openPromo,
     select() { if (promo && CM.match.phase !== 'promote') closePromo(); },

@@ -1,6 +1,15 @@
 # Chaosmate status
 
-## Current milestone — Contribution checks enforced (2026-12-17)
+## Current milestone — Watch by code (2026-12-17)
+
+- Built the approved first spectator stage in a fresh Balanced main session with zero subagents. The creator can enable **By code** in the lobby. Existing rooms and newly created rooms default to **Off**. Visibility locks at the first start and carries through rematches. [Approved scope and stage checks](design/online-spectator.md)
+- A separate Worker connection uses the room's authoritative visibility, shares the public board, clocks, played cards, and move history, and holds no seat token. It omits hands, deck contents, private draws, hidden traps, and sealed picks. The tab can refresh into the same watch session. The room caps simultaneous spectators at 16 and applies the existing upgrade limits.
+- Imported nine Traditional Chinese strings through the review sheet. Consulted the computer-use skill and used the project's headless Chrome harness to review the 390 px watch form, table, and creator lobby. The watch table keeps White's army at the bottom, and its menu lets the spectator leave without sending a player action.
+- Passed 208 engine, fighter, and Solo tests, 128 Worker unit tests, 62 strict i18n checks, 270 i18n DOM checks, and 187 Title and Setup checks. Both smoke runs passed 18 checks and included 362 local flow checks and 133 Online flow checks. Classic and phone Online passed 996 browser checks. The three-browser spectator run passed 38 checks, covering rejection before start, emulated touch, public clocks and card moves, simulated connection loss, full refresh, and continued play after the spectator leaves. Physical phones remain untested.
+- All 23 local Wrangler integration cases passed on the isolated rerun. An earlier run passed all functional cases and missed the CPU ratio at 4 ms chunked versus 7 ms unchunked. The isolated rerun measured 3 ms versus 14 ms and passed the ratio.
+- The shared engine is still `65b7fe54`. Production remains at `2cc8b90`. Releasing the watch flow requires the site and the Worker with its new watch endpoint. The next stage is Public visibility and random discovery after review of Watch by code. Verify the discovery index against authoritative room visibility, match end, and stale entries before enabling public selection.
+
+## Contribution checks enforced (2026-12-17)
 
 - The user approved one read-only GitHub Actions check and a two-stage rollout in Balanced main-session mode with zero subagents. The check runs on pull requests to `main` with Node 22 and covers the engine, fighter, Solo, and strict i18n. It pins both official Actions by commit, keeps checkout credentials out of the working copy, and uses no repository or deployment secrets.
 - Verified that the temporary failure probe made the engine step fail on GitHub. After removing it, the clean revision passed 208 local tests and 62 strict i18n checks, and both hosted test steps passed. [Passing run](https://github.com/HarvyLiu/chaosmate/actions/runs/49990285037) · [Intentional failure run](https://github.com/HarvyLiu/chaosmate/actions/runs/49990144257)

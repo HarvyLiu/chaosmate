@@ -4,12 +4,14 @@
 //   POST /api/rooms/:code/join      {p, nickname?} -> 200 {code, seat, token, settings}
 //   GET  /api/rooms/:code/ws?p=1    Upgrade       -> 101 (then `hello` within 10 s); subprotocols
 //                                   ['cm1', 'tok.<token>'] offered, 'cm1' answered (protocol.js)
+//   GET  /api/rooms/:code/watch?p=1&engine=<hash>  Upgrade as a read-only spectator (no seat token).
 // HTTP errors are JSON {code, message[, retryAfter]}. On the socket path a wrong `p` and an unknown
 // or closed room are answered by a socket that sends `error` and closes 4001 / 4004, because a
 // browser cannot read the status of a refused upgrade.
 import {P, CLOSE, validSettings, parseNickname, offeredProtocols, protocolHeaders} from './protocol.js';
 import {newCode, newToken, hashToken, parseCode} from './codes.js';
 import {gateStub, ipKey} from './gate.js';
+import {ENGINE_HASH} from './gen/engine.js';
 
 export {Room} from './room.js';
 export {Gate} from './gate.js';
@@ -26,6 +28,8 @@ const COPY = {
   rate_limited: 'Too many tries - wait a moment.',
   no_code: 'No free room code - try again.',
   server: 'Server error',
+  outdated: 'A new version is out. Reload to watch.',
+  watch_unavailable: 'This match is unavailable to watch.',
   origin: 'This page may not use the server.'
 };
 
@@ -142,32 +146,36 @@ async function upgrade(request, env, origin, key, rawCode, url) {
   const parsed = parseCode(rawCode);
   if (!parsed.ok) return json(400, {code: 'bad_code', message: parsed.message});
   if (url.searchParams.get('p') !== String(P)) return refuseSocket(request, CLOSE.protocol, 'protocol', 'protocol');
+  const watching = /\/watch\/?$/.test(url.pathname);
+  if (watching && url.searchParams.get('engine') !== ENGINE_HASH) return refuseSocket(request, CLOSE.protocol, 'outdated', 'outdated');
   const room = roomStub(env, parsed.code);
   const verdict = await gateStub(env).check(key, 'upgrade');
   if (!verdict.ok) {
     // Past the global failed-join budget only a seated player's reconnect gets through: its seat token
     // rides in the subprotocol list and the Room checks the hash. An unknown code and a live code
     // without a valid token get the same 429, so there is still no oracle for live codes.
-    const token = verdict.budget ? offeredProtocols(request.headers.get('Sec-WebSocket-Protocol')).token : null;
+    const token = !watching && verdict.budget ? offeredProtocols(request.headers.get('Sec-WebSocket-Protocol')).token : null;
     const seated = token ? await room.seated({hash: await hashToken(token)}) : false;
-    if (!seated) return fail(429, 'rate_limited', null, {retryAfter: verdict.retryAfter});
+    if (!seated) return watching ? refuseSocket(request, CLOSE.rate_limited, 'rate_limited', 'rate_limited') :
+      fail(429, 'rate_limited', null, {retryAfter: verdict.retryAfter});
   }
   const res = await room.fetch(request);
+  if (watching && res.status === 429) return refuseSocket(request, CLOSE.rate_limited, 'rate_limited', 'rate_limited');
   if (res.status === 404) { // counts like a failed join, so /ws cannot list live codes past the budget
     await gateStub(env).failedJoin();
-    return refuseSocket(request, CLOSE.gone, null, 'gone');
+    return refuseSocket(request, CLOSE.gone, watching ? 'watch_unavailable' : null, 'gone');
   }
   return res;
 }
 
 async function route(request, env) {
   const url = new URL(request.url);
-  const m = url.pathname.match(/^\/api\/rooms(?:\/([^/]{1,64})\/(join|ws))?\/?$/);
+  const m = url.pathname.match(/^\/api\/rooms(?:\/([^/]{1,64})\/(join|ws|watch))?\/?$/);
   if (!m) return fail(404, 'not_found', null);
   const [, rawCode, action] = m;
   const origin = request.headers.get('Origin');
   const ok = originAllowed(origin, env);
-  const isWs = action === 'ws';
+  const isWs = action === 'ws' || action === 'watch';
   if (request.method === 'OPTIONS' && !isWs) {
     if (!ok) return new Response(null, {status: 403});
     return new Response(null, {status: 204, headers: {...cors(origin), 'Access-Control-Allow-Methods': 'POST, OPTIONS',

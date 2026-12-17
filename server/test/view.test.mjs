@@ -105,6 +105,45 @@ test('view: fields, own hand, counts, sealed fight without choices, clocks as of
   assert.deepStrictEqual(lobby(room).seats.White, {taken: true, connected: true, ready: false, graceUntil: null, nickname: ''});
 });
 
+test('spectator snapshots and events protect both seats', () => {
+  const deck = makeDecks(SETTINGS).starter();
+  const {room} = startedRoom({decks: {White: deck, Black: deck}, random: mulberry32(7)});
+  assert.equal(R.watchWelcome(room, T0), null, 'older rooms default to Off');
+  room.watch = 'code';
+  const trap = {kind: 'trap', seat: 'White', at: 18};
+  const held = {kind: 'spring', result: 'held', by: 'Black', at: 41};
+  const sprung = {...held, result: 'sprung'};
+  const extra = {kind: 'draw', seat: 'White', id: 'boots'};
+  const discard = {kind: 'discard', seat: 'Black', id: 'watch'};
+  const roll = {die: 1, sides: 6, woke: 'race'};
+  const effects = [trap, held, extra, discard, sprung];
+  room.m.s.status = [trap, {...trap, seat: 'Black', at: 41}];
+  room.m.s.woken = ['race'];
+  room.m.s.lastMove = {mover: 'White', effects};
+  room.m.lastMove = {from: 52, to: 36, card: 'snare', effects, roll, dealt: true};
+  room.m.history = [{seq: 1, from: 52, to: 36, card: 'snare'}];
+  room.m.fight = {card: 'snare', attacker: 'White', defender: 'Black', place: 18, choices: [2], round: 1, h: [2, 2], chooser: 'Black'};
+  const welcome = JSON.parse(JSON.stringify(R.watchWelcome(room, T0)));
+  for (const key of ['code', 'seat', 'lobby']) assert.ok(!(key in welcome), key);
+  const v = welcome.view;
+  for (const key of ['hand', 'handCount', 'deckCount', 'used', 'fresh']) assert.ok(!(key in v), key);
+  assert.deepEqual(v.s.b, room.m.s.b);
+  assert.deepEqual(v.s.status, []);
+  assert.ok(!('woken' in v.s));
+  assert.deepEqual(v.s.lastMove.effects, [sprung]);
+  assert.deepEqual(v.lastMove.effects, [sprung]);
+  assert.ok(!('roll' in v.lastMove));
+  assert.deepEqual(v.history, room.m.history);
+  assert.equal(v.lastMove.card, 'snare');
+  assert.equal(v.fight.sealed, true);
+  for (const key of ['choices', 'place', 'card']) assert.ok(!(key in v.fight), key);
+  assert.equal(room.m.fight.choices[0], 2);
+  const move = {name: 'move', detail: room.m.history[0]};
+  assert.deepEqual(redact([
+    move, {name: 'draw', detail: {...extra, roll}}, ...effects.map(detail => ({name: 'effect', detail}))
+  ], null), [move, {name: 'effect', detail: sprung}]);
+});
+
 test('every message of seeded games is redacted for its seat', () => {
   const runs = [[SETTINGS, 6], [{format: 'Blitz', preset: 'Unhinged'}, 4]];
   let messages = 0, duels = 0;

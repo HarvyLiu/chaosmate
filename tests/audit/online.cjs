@@ -873,13 +873,89 @@ async function dragon() {
   } finally { await closePlayer(white); await closePlayer(black); }
 }
 
+async function spectator() {
+  let host, player, guest;
+  const phone = {width: 390, height: 844, mobile: true, touch: true, deviceScaleFactor: 2, lang: 'zh-TW'};
+  try {
+    host = await openPlayer('host');
+    player = await openPlayer('player');
+    guest = await openPlayer('spectator', phone);
+    const code = await createRoom(host, 'classic');
+    await host.waitFor('CM.online.state().lobby?.watch === "off"');
+    await host.eval(seed => window.__socks.at(-1).send(JSON.stringify({t: 'debug', seed})), SEEDS.classic);
+    await waitFrame(host, f => f.t === 'debug' && f.ok);
+    await press(host, '[data-watch-mode="code"]');
+    await host.waitFor('document.querySelector("[data-watch-mode=code]").getAttribute("aria-pressed") === "true"');
+
+    await toSetupOnline(guest, true);
+    await press(guest, '[data-watch]', true);
+    await guest.waitFor('CM.shell.current() === "online" && !document.querySelector("[data-panel=join]").hidden');
+    await idle(guest);
+    ok(await guest.eval(() => document.querySelector('[data-title]').textContent === CM.t('online.watch.title') &&
+      document.querySelector('[data-nickname=join]').hidden && document.activeElement === document.querySelector('[data-code]')), 'localized watch form has focus and no nickname field');
+    await guest.send('Input.insertText', {text: code});
+    await guest.screenshot(path.join(shots, 'b5-watch-form-390.png'));
+    await press(guest, '.online [data-join]', true);
+    await guest.waitFor('document.querySelector("[data-code-error]").textContent === CM.t("online.watch.unavailable")');
+
+    await joinRoom(player, code);
+    ok(await player.eval(() => document.querySelector('[data-visibility]').hidden), 'the joining player has no visibility controls');
+    await setDeck(player, 'Black', DECKS.classic.Black);
+    await player.waitFor('!document.querySelector(".online [data-ready]").disabled');
+    await press(player, '.online [data-ready]');
+    for (const page of [host, player]) await page.waitFor('CM.shell.current() === "table" && CM.match.phase === "play"');
+    await press(guest, '.online [data-join]', true);
+    await guest.waitFor('CM.shell.current() === "table" && CM.match.spectator');
+    await idle(guest);
+    ok(await guest.eval(() => CM.match.seat === null && CM.online.stored() === null &&
+      document.querySelector('[data-hand-open]').hidden &&
+      document.querySelector('[data-format]').getClientRects().length > 0 &&
+      document.querySelector('[data-format]').textContent === CM.t('online.watch.watching')), 'spectator has a public table and no seat or hand');
+    await press(guest, `[data-sq="${sq('e2')}"]`, true);
+    ok(await guest.eval(() => CM.match.selected === -1 && !CM.session.resign() && !CM.session.offerDraw()), 'spectator input and session actions are inert');
+
+    await play(host, 'e2', 'e4');
+    await guest.waitFor('CM.match.history.length === 1 && CM.match.phase === "play"');
+    const clock = await guest.eval('CM.match.clocks.Black');
+    await guest.waitFor(`CM.match.clocks.Black < ${clock}`);
+    await play(player, 'e7', 'e5');
+    await play(host, 'e4', 'd4', {card: 'boots'});
+    await guest.waitFor('CM.match.history.length === 3 && CM.match.phase === "play"');
+    ok(await guest.eval(() => CM.match.lastMove.card === 'boots' && CM.match.hands.White.length === 0 && CM.match.hands.Black.length === 0),
+      'the publicly played card reaches the spectator without any hand cards');
+    await guest.screenshot(path.join(shots, 'b5-watch-table-390.png'));
+
+    const board = await guest.eval('CM.match.s.b.join(",")');
+    await guest.eval(() => window.__socks.at(-1).dispatchEvent(new CloseEvent('close', {code: 1006})));
+    await guest.waitFor('CM.online.state().state === "reconnecting"');
+    await guest.waitFor('CM.online.state().state === "playing" && CM.match.history.length === 3');
+    await guest.send('Page.reload');
+    await guest.waitFor('window.CM?.shell?.current() === "table" && CM.match.spectator && CM.match.history.length === 3', 10000);
+    await idle(guest);
+    ok(await guest.eval(board => CM.match.s.b.join(',') === board && !document.querySelector('[data-board]').classList.contains('is-flipped'), board),
+      'full refresh restores the public history and fixed board orientation');
+    await press(guest, '[data-menu]', true);
+    await guest.waitFor('document.querySelector("#dialog[open].mo-menu-dialog")');
+    ok(await guest.eval(() => !document.querySelector('[data-request-draw]') &&
+      !document.querySelector('.mo-menu__btn--danger')), 'watch menu has no player actions');
+    await pressText(guest, '#dialog', await guest.eval('CM.t("online.watch.leave")'));
+    await guest.waitFor('CM.shell.current() === "title" && CM.online.storedWatch() === null');
+    await play(player, 'g8', 'f6');
+    await host.waitFor('CM.match.history.length === 4');
+    ok(await host.eval('CM.match.history.length === 4') && await player.eval('CM.match.history.length === 4'), 'both players continue after the spectator leaves');
+    ok(problems(guest).length === 0, `spectator page errors: ${problems(guest).join(' | ')}`);
+    await host.eval('CM.online.leave()');
+    await player.eval('CM.online.leave()');
+  } finally { await closePlayer(guest); await closePlayer(host); await closePlayer(player); }
+}
+
 (async () => {
   fs.mkdirSync(shots, {recursive: true});
   try {
     await startWrangler();
     // Optional scenario names on the command line run only those (e.g. \`node tests/audit/online.cjs post\`).
     const only = process.argv.slice(2);
-    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone], ['split', splitCrown], ['dragon', dragon]]) {
+    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone], ['split', splitCrown], ['dragon', dragon], ['spectator', spectator]]) {
       if (only.length && !only.includes(name)) continue;
       try { await fn(); console.log(`ok   ${name} (passed so far ${passed})`); } catch (e) { console.error(`FAIL ${name}: ${e.message}`); throw e; }
     }

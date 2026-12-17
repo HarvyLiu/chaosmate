@@ -93,6 +93,7 @@ const SCHEMA = {
   respondDraw: {id: x => [Number.isSafeInteger(x) && x > 0, x], accept: x => [typeof x === 'boolean', x]},
   resign: {},
   leave: {},
+  watchVisibility: {visibility: x => [x === 'off' || x === 'code', x]},
   debug: debugField // Accepted by schema only; the room rejects it unless TEST_HOOKS and loopback.
 };
 

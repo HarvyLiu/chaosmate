@@ -23,7 +23,7 @@
   // Result wording comes from CM.moments.describe (shared with the game-over dialog; moments is always loaded).
   const describe = result => CM.moments.describe(result);
   const reduced = () => CM.motion.reduced();
-  const myTurn = () => !CM.session.playerSeat() || CM.session.activeSeat() === CM.session.playerSeat();
+  const myTurn = () => !CM.match.spectator && (!CM.session.playerSeat() || CM.session.activeSeat() === CM.session.playerSeat());
   const mmss = ms => { const v = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
   const running = () => CM.match.phase === 'play' || CM.match.phase === 'promote' || CM.match.phase === 'place';
 
@@ -141,6 +141,7 @@
       lawKey: null, lawBy: {}, preview: null, ghost: null, snares: []
     };
     el.table.classList.toggle('is-solo', !!M.humanSeat);
+    el.table.classList.toggle('is-spectator', M.spectator);
     el.table.classList.toggle('is-tutorial', tutorial);
     const later = (fn, ms) => { const t = setTimeout(() => { st.timers.delete(t); fn(); }, ms); st.timers.add(t); return t; };
     const clearTimers = () => { st.timers.forEach(clearTimeout); st.timers.clear(); };
@@ -405,7 +406,7 @@
       const s = M.s;
       if (!s) return;
       // Drummer Boy's place phase: the move's squares stay lit and the empty second-rank squares get the card diamond.
-      const input = !M.humanSeat || myTurn() && (M.phase === 'play' || M.phase === 'place');
+      const input = !M.spectator && (!M.humanSeat || myTurn() && (M.phase === 'play' || M.phase === 'place'));
       const placing = input && M.phase === 'place' && M.placing ? M.placing : null;
       const sel = placing || !input ? -1 : M.selected, lm = placing ? {from: placing.from, to: placing.to} : M.lastMove;
       const {all, cardOnly} = placing ? {all: [], cardOnly: placing.squares} : input ? CM.session.targets() : {all: [], cardOnly: []};
@@ -486,7 +487,9 @@
       if (tutorial) return;
       const B = st.bars[pos], seat = B.seat;
       if (!seat) return;
-      const ms = M.clocks[seat] || 0, run = running() && !CM.session.openingClockHeld() && CM.session.activeSeat() === seat;
+      const ms = M.clocks[seat] || 0;
+      const run = M.spectator ? CM.session.onlineClockSeat() === seat
+        : running() && !CM.session.openingClockHeld() && CM.session.activeSeat() === seat;
       // Standard: time banked by Pocket Watch belongs to the seat's next turn, so a waiting clock shows the usual
       // budget plus a "+5 s next turn" pill; the turn itself then starts from the larger budget.
       const base = M.clock === 'move' && M.moveSec ? M.moveSec * 1000 : 0;
@@ -527,6 +530,7 @@
 
     // ---------- side columns ----------
     function counts() {
+      if (M.spectator) return;
       const top = seatAt('top'), bottom = seatAt('bottom');
       const n = (M.hands[top] || []).length, shown = Math.min(n, FAN_MAX);
       el.fan.style.setProperty('--n', shown);
@@ -592,7 +596,7 @@
       }
     }
     function format() {
-      el.format.textContent = CM.settings.label(M);
+      el.format.textContent = M.spectator ? CM.t('online.watch.watching') : CM.settings.label(M);
     }
     function status() {
       // Control aura: Borrowed Banners breathes while its loan runs, a Treaty glows steady; it fades when the swap ends.
@@ -603,9 +607,10 @@
       }
       if (tutorial) return; // the lesson announces each instruction through its own status region
       let t = '';
-      const player = CM.session.playerSeat(), played = M.phase === 'resolving' && player && M.lastMove?.seat !== player && M.lastMove?.card;
+      const player = CM.session.playerSeat(), played = M.phase === 'resolving' && (M.spectator || (player && M.lastMove?.seat !== player)) && M.lastMove?.card;
       if (M.phase === 'over') { const r = describe(M.result); t = r.detail ? CM.t('table.status.over', {headline: r.headline, detail: r.detail}) : CM.t('table.status.over.bare', {headline: r.headline}); }
       else if (played) t = CM.t('table.played.by', {player: CM.playerName(M.lastMove.seat), playedCard: played});
+      else if (M.spectator && M.phase === 'duel') t = CM.t('moments.duel.waiting', {waitSeat: M.fight?.chooser});
       else if (M.seat && M.phase === 'resolving') t = CM.t('table.status.wait');
       else if (M.humanSeat && M.phase === 'play' && !myTurn()) t = CM.t('solo.thinking', {turnArmy: M.s.turn});
       else if (M.s && M.phase === 'play') t = st.splitHint || CM.t('table.status.move', {moverSeat: CM.session.activeSeat(), turnArmy: M.s.turn});
@@ -616,7 +621,8 @@
       if (!M.s) return;
       // A fixed seat follows its own army; Pass & Play follows the active army.
       const player = CM.session.playerSeat(), own = player && CM.session.armyOf(player);
-      const army = own || M.s.turn, seat = player || CM.session.activeSeat() || army;
+      const army = M.spectator ? 'White' : own || M.s.turn;
+      const seat = M.spectator ? controller(M.s, army) : player || CM.session.activeSeat() || army;
       const changed = army !== st.view.army;
       st.view = {army, seat};
       if (changed) {
@@ -954,6 +960,7 @@
       if (seat !== CM.session.playerSeat()) CM.solo.playTurn();
     });
     on('world', () => objective(true));
+    on('duel', () => { if (M.spectator) { bars(); status(); } });
     // Online there is no curtain: say what the other seat's card did (a stolen card is named to its owner).
     const NEW_FX = new Set(['trap', 'spring', 'die', 'convert', 'defect', 'grow', 'fuse', 'burn', 'scorch', 'shot']); // sentences that stand alone, for both seats
     on('effect', e => {
@@ -1018,7 +1025,10 @@
     orient();
     st.roving = fromCell(7, 0);
     st.squares[st.roving].tabIndex = 0;
-    st.hand = CM.hand && CM.hand.mount ? CM.hand.mount(el.hand, q('[data-hand-open]')) : null;
+    if (M.spectator) {
+      q('[data-hand-open]').hidden = true;
+      el.hand.hidden = el.handStack.hidden = el.deckStack.hidden = true;
+    } else st.hand = CM.hand && CM.hand.mount ? CM.hand.mount(el.hand, q('[data-hand-open]')) : null;
     if (tutorial) {
       if (!CM.session.startTutorial()) later(() => CM.shell.go('title'), 0);
     } else if (M.s) {

@@ -1,10 +1,11 @@
-// Per-seat views and event redaction (docs/design/online.md section 1). This module is the only
+// Seat and spectator views and event redaction (docs/design/online.md section 1). This module is the only
 // way game state leaves the room: match.js builds every outgoing `update`/`welcome` through it.
 //
 // Exports
 //   clockLeft(m, seat, now)  ms left for `seat` as of `now` (the running seat is charged up to now)
 //   startsIn(m, now)         ms until the running clock starts counting (settle allowance), 0..480
-//   view(room, seat, now, includeHistory)    redacted view for a seat, or null before a match:
+//   view(room, seat, now, includeHistory)    redacted view, or null before a match. Pass seat=null
+//     for a spectator projection, which omits both players' private card information.
 //     {s, hand, handCount, deckCount, used, fresh, clocks, running, scores, result, lastMove, format,
 //      names, preset, clock, moveSec, deckSize, world, phase, fight}  (clock 'move' = Standard, docs/design/time-control.md;
 //      in Standard `clocks` are per-move budgets: the running seat's time left, the other seat's next budget)
@@ -32,17 +33,26 @@ const hideEffect = (e, seat) => e && e.kind === 'draw' && e.seat !== seat ? (e.i
 // Snare (cards v2 2.5): a snare's square reaches only the seat that hid it. secret() is true for an effect the other seat
 // must not get: the placement (seat = who hid it; raw engine effects carry no seat, so `mover` stands in) and a snare
 // that held (by = the snare's seat). A sprung or cleared snare is public.
-const secret = (e, seat, mover) => !!e && (e.kind === 'trap' && (e.seat || mover) !== seat || e.kind === 'spring' && e.result === 'held' && e.by !== seat);
+const secret = (e, seat, mover) => !!e && (e.kind === 'trap' && (seat === null || (e.seat || mover) !== seat) || e.kind === 'spring' && e.result === 'held' && (seat === null || e.by !== seat));
 function stateFor(s, seat) {
   const out = copy(s);
-  if (Array.isArray(out.status)) out.status = out.status.filter(x => x.kind !== 'trap' || x.seat === seat);
-  if (out.lastMove && Array.isArray(out.lastMove.effects)) out.lastMove.effects = out.lastMove.effects.filter(e => !secret(e, seat, out.lastMove.mover));
+  if (Array.isArray(out.status)) out.status = out.status.filter(x => x.kind !== 'trap' || (seat !== null && x.seat === seat));
+  if (out.lastMove && Array.isArray(out.lastMove.effects)) out.lastMove.effects = out.lastMove.effects.filter(e => seat === null ? spectatorEffect(e) : !secret(e, seat, out.lastMove.mover));
+  if (seat === null) delete out.woken;
   return out;
 }
 function lastMoveFor(lm, seat) {
   const out = copy(lm);
   if (out && Array.isArray(out.effects)) out.effects = out.effects.filter(e => !secret(e, seat)).map(e => hideEffect(e, seat));
   return out;
+}
+
+const spectatorEffect = e => !secret(e, null) && !['draw', 'discard', 'return'].includes(e.kind);
+
+function spectatorLastMove(lm) {
+  if (!lm) return null;
+  const {gain, scorer, world, replaced, bonusMs, timeout, effects} = lm;
+  return {...publicMove(lm), gain, scorer, world, replaced, bonusMs, timeout, effects: copy((effects || []).filter(spectatorEffect))};
 }
 
 export function clockLeft(m, seat, now) {
@@ -62,22 +72,27 @@ export function view(room, seat, now, includeHistory = false) {
   let fight = null;
   if (m.fight) {
     const {choices, ...rest} = m.fight;
-    fight = {...copy(rest), sealed: choices.length === 1};
-    if (fight.card === 'snare' && fight.attacker !== seat) fight.place = null; // a duel before the snare is hidden
+    if (seat === null) {
+      const {attacker, defender, army, from, to, h, max, round, chooser, last, hit, end} = rest;
+      fight = {...copy({attacker, defender, army, from, to, h, max, round, chooser, last, hit, end}), sealed: choices.length === 1};
+    } else fight = {...copy(rest), sealed: choices.length === 1};
+    if (seat !== null && fight.card === 'snare' && fight.attacker !== seat) fight.place = null; // a duel before the snare is hidden
   }
   return {
     s: stateFor(m.s, seat),
-    hand: m.hands[seat].slice(),
-    handCount: {White: m.hands.White.length, Black: m.hands.Black.length},
-    deckCount: {White: m.decks.White.length, Black: m.decks.Black.length},
-    used: copy(m.used || {White: [], Black: []}),
-    fresh: !!m.fresh[seat],
+    ...(seat === null ? {} : {
+      hand: m.hands[seat].slice(),
+      handCount: {White: m.hands.White.length, Black: m.hands.Black.length},
+      deckCount: {White: m.decks.White.length, Black: m.decks.Black.length},
+      used: copy(m.used || {White: [], Black: []}),
+      fresh: !!m.fresh[seat]
+    }),
     clocks: {White: clockLeft(m, 'White', now), Black: clockLeft(m, 'Black', now)},
     running: m.running || null,
-    drawOffer: m.drawOffer ? {...m.drawOffer} : null,
+    drawOffer: seat !== null && m.drawOffer ? {...m.drawOffer} : null,
     scores: {...m.scores},
     result: m.result,
-    lastMove: lastMoveFor(m.lastMove, seat),
+    lastMove: seat === null ? spectatorLastMove(m.lastMove) : lastMoveFor(m.lastMove, seat),
     ...(includeHistory ? {history: copy(m.history || (m.lastMove ? [publicMove(m.lastMove, 1)] : []))} : {}),
     names: Object.fromEntries(SEATS.map(k => [k, room.seats[k].nickname || ''])),
     format: m.format,
@@ -94,6 +109,8 @@ export function view(room, seat, now, includeHistory = false) {
 export function redact(events, seat) {
   const out = [];
   for (const e of events || []) {
+    if (seat === null && (e.name === 'draw' || e.name === 'draw-offer' ||
+      (e.name === 'effect' && !spectatorEffect(e.detail)))) continue;
     if (PUBLIC.has(e.name)) out.push({name: e.name, detail: copy(e.detail)});
     else if (e.name === 'draw') {
       const detail = copy(e.detail);
@@ -110,5 +127,5 @@ export function lobby(room) {
     const r = room.seats[seat];
     seats[seat] = {taken: !!r.hash, connected: !!r.connected, ready: !!r.ready, graceUntil: r.graceUntil ?? null, nickname: r.nickname || ''};
   }
-  return {state: room.state, seats, expiresAt: room.expiresAt ?? null, rematch: {...room.rematch}};
+  return {state: room.state, seats, watch: room.watch || 'off', expiresAt: room.expiresAt ?? null, rematch: {...room.rematch}};
 }
