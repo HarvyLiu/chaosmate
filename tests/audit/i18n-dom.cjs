@@ -24,15 +24,16 @@ function scan(selector, chinese, fixtureCode) {
   if (!root) throw new Error('Missing audit scope: ' + selector);
   const allow = /\b(?:Chaosmate|EN)\b/g;
   const languageLabels = new Set([CM.t('lang.toggle'), CM.t('lang.name.en')]);
-  const overflowTargets = '.cm-card__name, .cm-card__rule, .inspect__name, .inspect__rule, .ch__say, .ch__steps li, .ch__why, .ch__fine li, button, .bar__name, .bar__army, .cm-dialog__title, .cl-deck__name, .cl-row__name, .deck-slot__seat, .mo-banner__band, .mo-gesture__face, .online__title, .online__code, .online__error';
+  const overflowTargets = '.cm-card__name, .cm-card__rule, .inspect__name, .inspect__rule, .ch__say, .ch__steps li, .ch__why, .ch__fine li, button, .title__credit a, .bar__name, .bar__army, .cm-dialog__title, .cl-deck__name, .cl-row__name, .deck-slot__seat, .mo-banner__band, .mo-gesture__face, .online__title, .online__code, .online__error';
   const problems = new Set();
   const visit = el => {
     const css = getComputedStyle(el);
     if (css.display === 'none' || css.visibility === 'hidden' || el.matches('script, style, template, svg')) return;
     const label = el.className.split(/\s+/)[0] || el.tagName.toLowerCase();
     function checkText(str) {
-      const text = el.matches('[data-title], [data-share-code]') && el.closest('.online')
+      let text = el.matches('[data-title], [data-share-code]') && el.closest('.online')
         ? str.replace(fixtureCode, '') : str;
+      if (el.closest('.title__credit')) text = text.replace(/\b(?:HarvyLiu|GitHub)\b/g, '');
       if (chinese && !languageLabels.has(str.trim()) && /[A-Za-z]{3,}/.test(text.replace(allow, ''))) {
         problems.add(label + ' English: ' + str.trim());
       }
@@ -94,6 +95,8 @@ async function run(size, lang) {
     await page.waitFor('window.CM?.shell?.current() === "title"' + ready);
     assert.deepEqual(await page.eval('[innerWidth, innerHeight, CM.i18n.lang()]'), [size.width, size.height, lang]);
     await check('title', '#screen', true);
+    assert.deepEqual(await page.eval(() => [...document.querySelector('.title__credit').children].map(el => el.textContent)),
+      chinese ? ['由 HarvyLiu 製作', '到 GitHub 參與專案'] : ['Made by HarvyLiu', 'Contribute on GitHub']);
     await go('setup');
     await check('setup', '#screen', true);
     await go('collection');

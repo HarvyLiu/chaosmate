@@ -29,12 +29,16 @@ function titleLayout() {
       if (r.left < -1 || r.top < -1 || r.right > vw + 1 || r.bottom > vh + 1) out.push(`${sel} outside (${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)})`);
     }
   };
-  ['.title__logo', '.title__tagline', '.title__menu > button', '.title-card', '.title__version', '.title__fs'].forEach(inside);
+  ['.title__logo', '.title__tagline', '.title__menu > button', '.title-card', '.title__footer', '.title__credit a', '.title__fs'].forEach(inside);
   const slots = [...document.querySelectorAll('.title-card')].map(el => el.getBoundingClientRect());
   for (let i = 1; i < slots.length; i++) if (slots[i].left < slots[i - 1].right - 0.5) out.push(`slots ${i - 1}/${i} overlap`);
   const boxes = ['.title__logo', '.title__menu', '.title__fan'].map(s => document.querySelector(s).getBoundingClientRect());
   const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
   if (hit(boxes[0], boxes[1]) || hit(boxes[0], boxes[2]) || hit(boxes[1], boxes[2])) out.push('logo/menu/fan overlap');
+  const footer = document.querySelector('.title__footer').getBoundingClientRect();
+  if (boxes.some(box => box.width && hit(box, footer))) out.push('footer overlaps title content');
+  const link = document.querySelector('.title__credit a').getBoundingClientRect();
+  if (link.width < 44 || link.height < 44) out.push('contribution link smaller than 44 px');
   return out;
 }
 function setupFits() { // Start must be visible without scrolling at every size
@@ -140,6 +144,21 @@ async function interactions() {
     await page.key('ArrowUp'); await page.key('ArrowUp');
     ok(await page.eval('document.activeElement.hasAttribute("data-howto")'), 'ArrowUp wraps \u2192 How to play');
     await page.wait(800);
+    await page.eval(() => {
+      document.querySelector('[data-lang-toggle]').focus();
+      document.querySelector('.title__credit a').addEventListener('click', event => {
+        event.preventDefault();
+        document.body.dataset.contributionActivated = 'yes';
+      }, {once: true});
+    });
+    await page.key('Tab');
+    ok(await page.eval(() => {
+      const link = document.activeElement;
+      return link.matches('.title__credit a') && link.href === 'https://github.com/HarvyLiu/chaosmate' &&
+        link.target === '_blank' && link.relList.contains('noopener');
+    }), 'contribution link has a keyboard stop and opens the project in a new tab');
+    await page.key('Enter');
+    ok(await page.eval(() => document.body.dataset.contributionActivated === 'yes'), 'Enter activates the contribution link');
 
     // Hover stability on each sample card (spec 7.4) + frame pacing (spec 7.5)
     const slots = await page.eval(() => [...document.querySelectorAll('.title-card')].map(el => { const r = el.getBoundingClientRect(); return {x: r.left, y: r.top, w: r.width, h: r.height}; }));
@@ -274,6 +293,36 @@ async function interactions() {
   });
 }
 
+async function shortTitle() {
+  await cdp.run(url, {width: 320, height: 568, mobile: true, touch: true, reducedMotion: true}, async page => {
+    await settled(page, 'title');
+    await page.eval(() => {
+      localStorage.setItem('cm.online', JSON.stringify({
+        server: CM.config.server(), code: 'KXRT', seat: 'White', token: 't', at: Date.now()
+      }));
+      location.reload();
+    });
+    await page.waitFor('!!document.querySelector("[data-return]")');
+    ok(await page.eval(() => {
+      const menu = document.querySelector('.title__menu').getBoundingClientRect();
+      const footer = document.querySelector('.title__footer').getBoundingClientRect();
+      return footer.top >= menu.bottom && document.documentElement.scrollWidth <= innerWidth;
+    }), 'short portrait footer follows the menu when Return to room is present');
+    const point = await page.eval(() => {
+      const link = document.querySelector('.title__contribute');
+      link.scrollIntoView({block: 'nearest'});
+      link.addEventListener('click', event => {
+        event.preventDefault();
+        document.body.dataset.contributionActivated = 'yes';
+      }, {once: true});
+      const r = link.getBoundingClientRect();
+      return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+    });
+    await page.tap(point.x, point.y);
+    ok(await page.eval(() => document.body.dataset.contributionActivated === 'yes'), 'short portrait link can be reached and tapped');
+  });
+}
+
 // M2 B2: Online tile, no-server lock, Return-to-room item (screenshots: setup online, title return).
 async function onlineSetup() {
   const mshots = path.join(process.env.TEMP || os.tmpdir(), 'opencode', 'm2');
@@ -336,6 +385,7 @@ async function reduced() {
 
 (async () => {
   await sizes();
+  await shortTitle();
   await interactions();
   await onlineSetup();
   await reduced();

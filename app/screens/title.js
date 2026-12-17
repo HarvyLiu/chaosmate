@@ -44,6 +44,8 @@
   const inspect = id => CM.inspect(id);
   const howToPlay = () => CM.moments.howToPlay({tutorial: true});
   const OTHER = () => CM.i18n.lang() === 'en' ? 'zh-TW' : 'en';
+  const CREATOR = 'HarvyLiu';
+  const REPOSITORY = 'https://github.com/HarvyLiu/chaosmate'; // i18n-ok: link destination
   function build() {
     const el = document.createElement('div');
     el.className = 'title';
@@ -74,7 +76,13 @@
       (CM.sound ? `<button type="button" class="btn btn--quiet btn--icon title__snd" data-sound-toggle aria-label="${CM.esc(CM.t('title.sound'))}" aria-pressed="${CM.sound.on()}">${SND_ICON(CM.sound.on())}</button>` : '') +
       // Language toggle (docs/design/i18n.md section 2): shows the language a tap switches to.
       `<button type="button" class="btn btn--quiet btn--icon title__lang" data-lang-toggle aria-label="${CM.esc(CM.t('lang.toggle'))}" lang="${CM.i18n.htmlLang(OTHER())}">${CM.esc(CM.t('lang.short.' + OTHER()))}</button>` +
-      '<p class="title__version">' + CM.esc(CM.t('title.version')) + '</p>';
+      '<footer class="title__footer">' +
+        '<div class="title__credit">' +
+          '<span>' + CM.esc(CM.t('title.credit', {creator: CREATOR})) + '</span>' +
+          `<a class="title__contribute" href="${REPOSITORY}" target="_blank" rel="noopener noreferrer">${CM.esc(CM.t('title.contribute', {platform: 'GitHub'}))}</a>` +
+        '</div>' +
+        '<p class="title__version">' + CM.esc(CM.t('title.version')) + '</p>' +
+      '</footer>';
     return el;
   }
 
@@ -95,7 +103,7 @@
     el.querySelectorAll('.title-card__deal').forEach((d, i) => d.animate(
       [{opacity: 0, transform: 'translate(-60px, 70px) rotate(-14deg) scale(.9)'}, {opacity: 1, transform: 'none'}],
       {duration: 420, delay: 180 + i * 70, easing: ease, fill: 'backwards'}));
-    el.querySelectorAll('.title__fs, .title__snd, .title__lang, .title__version').forEach(n => n.animate(
+    el.querySelectorAll('.title__fs, .title__snd, .title__lang, .title__footer').forEach(n => n.animate(
       [{opacity: 0}], {duration: 300, delay: 300, fill: 'backwards'}));
   }
 

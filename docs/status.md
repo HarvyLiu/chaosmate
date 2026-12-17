@@ -1,10 +1,17 @@
 # Chaosmate status
 
-## Current milestone — Deck sharing production playtest (2026-12-17)
+## Current milestone — Title credit build review (2026-12-17)
+
+- The user confirmed deck sharing worked on production and approved a creator credit beside the title screen's existing version label. Built **Made by HarvyLiu** and **Contribute on GitHub** in Balanced main-session mode with zero subagents. The footer sits below the menu in portrait and the repository link opens in a new tab. [Contribution destination](https://github.com/HarvyLiu/chaosmate)
+- Imported both Traditional Chinese strings through the review sheet tool. Consulted the computer-use skill and used the project's Chrome harness to check the focused link, 44 px target, and footer placement. Reviewed screenshots at 390 × 844 in English and Traditional Chinese. A touch tap in each language opened the repository in a separate tab, and the repository returned HTTP 200 without authentication.
+- Short portrait viewports can scroll to the footer. A 320 × 568 check with Return to room present verified that the menu and credit stayed separate and the link could be tapped. Passed 187 Title and Setup checks, 62 strict i18n checks, 270 i18n DOM checks, and 18 smoke checks in each motion mode. Each smoke run included 362 local flow checks and 133 Online flow checks. All 41 local entry paths resolved.
+- Next action is to review the local title credit for release. The shared Online engine still uses `65b7fe54`. The physical-phone tutorial playtest remains deferred.
+
+## Deck sharing production playtest (2026-12-17)
 
 - With the user's approval, pushed `061054a` to GitHub `main`. Vercel reported Ready and assigned the production alias. Eight public files matched the commit, including both languages, Collection, Setup, and the engine inputs. [Production site](https://chaosmate.vercel.app) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/GqTjoPhoQDDtvFRbuhhP6pcNQsxq)
 - Deployed engine `65b7fe54` to Worker version `fb4e80bf-d609-40ae-9ee5-672433a673d7` after verifying the site. Cloudflare reported 100% production traffic on the matching version. Production Chrome reached the Online lobby using the new engine and left the test room. [Production Worker](https://chaosmate.chaosmate-play.workers.dev)
-- The 78-check deck-sharing rerun combined desktop file entry with the public URL in Traditional Chinese at 390 × 844. The public check completed clipboard fallback, preview, cancellation, replacement, and reload from Solo Setup. Next action is the user's playtest. The physical-phone tutorial playtest remains deferred.
+- The 78-check deck-sharing rerun combined desktop file entry with the public URL in Traditional Chinese at 390 × 844. The public check completed clipboard fallback, preview, cancellation, replacement, and reload from Solo Setup. The user confirmed deck sharing worked on the live site.
 
 ## Deck sharing build review (2026-12-17)
 

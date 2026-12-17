@@ -963,6 +963,8 @@ CM.i18n.add('zh-TW', {
   "title.fullscreen": "全螢幕",
   "title.sound": "音效",
   "title.version": "本機試玩 · 單人模式即將推出",
+  "title.credit": "由 {creator} 製作",
+  "title.contribute": "到 {platform} 參與專案",
   "title.return-room": "回到房間 {code}",
   "settings.standard": "標準",
   "settings.label.standard": "標準 · 每手 {sec} 秒",

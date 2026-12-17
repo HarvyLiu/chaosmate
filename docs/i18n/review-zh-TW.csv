@@ -901,6 +901,8 @@
 "title.fullscreen","Screen text: title","Fullscreen","全螢幕","","","","",""
 "title.sound","Screen text: title","Sound","音效","","","","",""
 "title.version","Screen text: title","Local playtest · Solo coming","本機試玩 · 單人模式即將推出","","","","",""
+"title.credit","Screen text: title","Made by {creator}","由 {creator} 製作","","","","",""
+"title.contribute","Screen text: title","Contribute on {platform}","到 {platform} 參與專案","","","","",""
 "title.return-room","Screen text: title","Return to room {code}","回到房間 {code}","","","","",""
 "settings.standard","Screen text: settings","Standard","標準","","","","",""
 "settings.label.standard","Screen text: settings","Standard · {sec} s a move","標準 · 每手 {sec} 秒","","","","",""

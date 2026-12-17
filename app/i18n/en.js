@@ -914,6 +914,8 @@ CM.i18n.add('en', {
   'title.fullscreen': 'Fullscreen',
   'title.sound': 'Sound',
   'title.version': 'Local playtest \u00b7 Solo coming',
+  'title.credit': 'Made by {creator}',
+  'title.contribute': 'Contribute on {platform}',
   'title.return-room': 'Return to room {code}',
 
   // ---- app/screens/collection.js, app/screens/setup.js, app/core/settings.js ----
