@@ -1,11 +1,12 @@
 # Chaosmate status
 
-## Current milestone — Contributor documentation review (2026-12-17)
+## Current milestone — Contributor documentation release (2026-12-17)
 
 - Refreshed the README for players and contributors with a production gameplay screenshot, the three play modes, tutorial and deck sharing entry points, local setup, and current check commands. Added a contribution guide, security reporting policy, and pull request checklist for focused review of dependencies, scripts, network access, and deployment changes.
 - Updated the public GitHub About description and added chess, card-game, browser-game, board-game, and javascript topics. Confirmed that the homepage points to the production site and enabled private vulnerability reporting for the route linked in the policy. [GitHub repository](https://github.com/HarvyLiu/chaosmate)
 - Reviewed the captured screenshot, verified all 10 local links and anchors, and resolved the new repository security policy with the Codex Security policy helper. The 208 engine, fighter, and Solo tests passed.
-- Next action is to review the documentation before publishing it. GitHub confirms that `main` currently has no active protection rules. Required checks and branch protection are a separate follow-up. The title credit is in local commit `3b6611c`, after the production deck-sharing release.
+- With the user's approval, pushed `ebe1796` to GitHub `main`. The README, screenshot, guides, and PR template matched the commit on GitHub. Vercel reported Ready and all seven checked files on the production alias matched. In Chrome at 390 px, the live contribution link opened GitHub in a separate tab in English and Traditional Chinese. The site still reports the deployed Online engine `65b7fe54` and the Worker required no new release. [Production site](https://chaosmate.vercel.app) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/AtN3nykwHBmKDw5r5U8QqARdaEKZ)
+- Next action is to design the required checks and branch protection. GitHub reported no active protection rules for `main` before this release.
 
 ## Title credit build review (2026-12-17)
 
