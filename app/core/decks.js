@@ -13,9 +13,16 @@
   const WORLDS = Object.keys(cards).filter(id => cards[id][0] === 5).join(',');
   const OLD = ['Standard', 'House Rules', 'Quiet Table']; // old-draft copy order (table-rules.md section 5)
   let saved = {};
+  let persisted = {};
+  function readStorage() {
+    const raw = localStorage.getItem('cmDecks');
+    let data;
+    try { data = JSON.parse(raw); } catch { return {}; }
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  }
   function reload() {
-    try { saved = JSON.parse(localStorage.getItem('cmDecks') || '{}') || {}; } catch { saved = {}; }
-    if (typeof saved !== 'object' || Array.isArray(saved)) saved = {};
+    try { persisted = readStorage(); } catch { persisted = {}; }
+    saved = {...persisted};
     if (adopt()) store();
   }
   // Old drafts (Quiet Table, House Rules, or Full Table under a narrowed worlds list) are copied to the matching
@@ -32,7 +39,12 @@
     }
     return changed;
   }
-  function store() { try { localStorage.setItem('cmDecks', JSON.stringify(saved)); } catch {} }
+  function store() {
+    try {
+      localStorage.setItem('cmDecks', JSON.stringify(saved));
+      persisted = {...saved};
+    } catch {}
+  }
   const cfg = () => CM.settings;
   const standard = (settings = cfg()) => settings.clock === 'move';
   const size = (settings = cfg()) => standard(settings) ? settings.deckSize : formats[settings.format][2];
@@ -69,6 +81,26 @@
       prefix.push(id);
     }
     return true; // An unfinished deck is a valid saved draft; setup checks its size.
+  }
+  const MAX_CODE_LENGTH = 1024;
+  const encode = list => 'CM1:' + list.join(',');
+  function decode(code, settings = cfg()) {
+    if (code.length > MAX_CODE_LENGTH) return {error: 'length'};
+    const match = /^CM([0-9]+):([\s\S]*)$/.exec(code.trim());
+    if (!match) return {error: 'syntax'};
+    const [, version, payload] = match;
+    if (version !== '1') return {error: 'version'};
+    if (payload && !/^[a-z0-9]+(?:,[a-z0-9]+)*$/.test(payload)) return {error: 'syntax'};
+    const ids = payload ? payload.split(',') : [];
+    if (ids.length > size(settings)) return {error: 'size'};
+    const list = [];
+    for (const id of ids) {
+      if (!Object.hasOwn(cards, id)) return {error: 'unknown', id};
+      const why = reason(list, id, settings);
+      if (why) return {error: 'rule', id, why};
+      list.push(id);
+    }
+    return {list};
   }
   // Choose among eligible IDs for each slot using the supplied settings.
   function randomDeck(random, settings = cfg()) {
@@ -113,6 +145,40 @@
     store();
     return saved[k].slice();
   }
+  // Read through changes from another tab without overwriting unrelated stored drafts.
+  function syncDraft(k, disk) {
+    if (JSON.stringify(disk[k]) === JSON.stringify(persisted[k])) return;
+    if (Object.hasOwn(disk, k)) saved[k] = persisted[k] = disk[k];
+    else { delete saved[k]; delete persisted[k]; }
+  }
+  function snapshot(seat) {
+    check(seat);
+    const k = key(seat);
+    try { syncDraft(k, readStorage()); } catch {} // Export and preview also work with storage blocked.
+    const draft = saved[k];
+    return {matches: currentKey => currentKey === k && saved[k] === draft,
+      list: Array.isArray(draft) ? trim(draft) : starter()};
+  }
+  function replace(seat, expected, list) {
+    check(seat);
+    const k = key(seat);
+    if (!expected.matches(k) || !valid(list)) return 'stale';
+    const next = list.slice();
+    let disk;
+    try {
+      disk = readStorage();
+      syncDraft(k, disk);
+      if (!expected.matches(k)) return 'stale';
+      localStorage.setItem('cmDecks', JSON.stringify({...disk, [k]: next}));
+    } catch { return 'save'; }
+    // Keep subsequent Collection edits from restoring older copies of drafts changed in another tab.
+    for (const draftKey of new Set([...Object.keys(disk), ...Object.keys(persisted)])) {
+      if (draftKey.includes('|')) syncDraft(draftKey, disk);
+    }
+    saved[k] = persisted[k] = next;
+    CM.bus.emit('deck', {seat, list: next.slice()});
+    return 'saved';
+  }
   function commit(seat, list) {
     saved[key(seat)] = list;
     store();
@@ -143,5 +209,6 @@
   }
   const ready = seat => get(seat).length === size();
   reload();
-  CM.decks = {pool, size, cap, quotas, reason, valid, trim, starter, randomDeck, get, add, remove, reset, randomize, ready, key, reload};
+  CM.decks = {pool, size, cap, quotas, reason, valid, trim, starter, randomDeck, get, add, remove, reset, randomize, ready, key, reload,
+    encode, decode, snapshot, replace, MAX_CODE_LENGTH};
 })();

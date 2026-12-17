@@ -110,6 +110,7 @@
           <footer class="cl-deck__foot">
             <p class="cl-status" role="status" aria-live="polite"></p>
             <div class="cl-deck__actions">
+              <button type="button" class="btn btn--quiet cl-reset" data-share-deck>${tx('collection.share.title')}</button>
               <button type="button" class="btn btn--quiet cl-reset" data-random-deck>${tx('collection.random')}</button>
               <button type="button" class="btn btn--quiet cl-reset" data-reset>${tx('collection.reset')}</button>
             </div>
@@ -151,11 +152,12 @@
   function update() {
     if (!st) return;
     const E = st.el, seat = st.seat, list = CM.decks.get(seat), size = CM.decks.size(), pool = CM.decks.pool();
+    if (st.invalidateShare) st.invalidateShare();
     const S = CM.settings, quotas = CM.decks.quotas();
     for (const b of E.seats) b.setAttribute('aria-pressed', String(b.dataset.seat === seat));
     const rules = S.presetName(S.preset);
     E.summary.textContent = CM.t('collection.summary', {kind: S.kindName(), rules, size});
-    E.name.textContent = st.solo ? CM.t('setup.deck.yours') : CM.t('collection.deck.name', {ownerSeat: seat});
+    E.name.textContent = deckName();
     E.fmt.textContent = S.clock === 'move' ? CM.t('collection.fmt.standard', {size, rules}) : CM.t('collection.fmt.classic', {format: S.kindName(), rules});
     E.n.textContent = String(list.length);
     E.size.textContent = `/ ${size}`;
@@ -411,6 +413,116 @@
     ]});
   }
 
+  function deckName() {
+    return st.solo ? CM.t('setup.deck.yours') : CM.t('collection.deck.name', {ownerSeat: st.seat});
+  }
+  function shareDeck(opener) {
+    const view = st, decks = CM.decks;
+    const t = (suffix, vars) => CM.t('collection.share.' + suffix, vars);
+    const x = (suffix, vars) => esc(t(suffix, vars));
+    const body = document.createElement('div');
+    body.className = 'cl-share';
+    body.innerHTML = `
+      <div class="segmented cl-share__modes" role="group" aria-label="${x('title')}">
+        <button type="button" data-export aria-pressed="true">${x('export')}</button>
+        <button type="button" data-import aria-pressed="false">${x('import')}</button>
+      </div>
+      <div class="cl-share__panel" data-export-panel>
+        <label for="cl-export-code">${x('code')}</label>
+        <textarea id="cl-export-code" readonly rows="3" dir="ltr" spellcheck="false"></textarea>
+        <button type="button" class="btn btn--primary" data-copy-code>${x('copy')}</button>
+      </div>
+      <div class="cl-share__panel" data-import-panel hidden>
+        <label for="cl-import-code">${x('paste')}</label>
+        <textarea id="cl-import-code" rows="3" dir="ltr" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <button type="button" class="btn btn--primary" data-preview-code>${x('preview')}</button>
+        <section class="cl-share__preview" data-deck-preview hidden></section>
+      </div>
+      <p class="cl-share__status" role="status"></p>`;
+    const q = selector => body.querySelector(selector);
+    const output = q('#cl-export-code'), input = q('#cl-import-code');
+    const exportPanel = q('[data-export-panel]'), importPanel = q('[data-import-panel]');
+    const feedback = q('[role=status]'), preview = q('[data-deck-preview]');
+    let pending = null;
+    let copyAttempt = 0;
+    function selectMode(importing) {
+      copyAttempt++;
+      feedback.textContent = '';
+      pending = null;
+      preview.hidden = true;
+      q('[data-export]').setAttribute('aria-pressed', String(!importing));
+      q('[data-import]').setAttribute('aria-pressed', String(importing));
+      exportPanel.hidden = importing;
+      importPanel.hidden = !importing;
+      if (importing) input.focus();
+      else output.value = decks.encode(decks.snapshot(st.seat).list);
+    }
+    function showPreview(changed = false) {
+      pending = null;
+      preview.hidden = true;
+      const size = decks.size(), result = decks.decode(input.value);
+      if (result.error) {
+        const details = result.error === 'rule' ? {name: nameOf(result.id), reason: whyText(result.why, result.id)}
+          : {id: result.id, size, max: decks.MAX_CODE_LENGTH};
+        feedback.textContent = [changed && t('changed'), t(result.error, details)].filter(Boolean).join(' ');
+        return;
+      }
+      const list = result.list;
+      pending = {seat: st.seat, destination: decks.snapshot(st.seat), list};
+      const rules = CM.settings.presetName(CM.settings.preset);
+      const missing = size - list.length;
+      preview.innerHTML = /* i18n-ok: markup with localized labels */ `
+        <h3 tabindex="-1">${x('destination', {deck: deckName()})}</h3>
+        <p>${x('rules', {rules, size})}</p>
+        <p>${x('slots', {have: list.length, size})} ${missing ? tx('collection.status.add', {n: missing}) : tx('collection.ready')}</p>
+        ${list.length ? `<ul tabindex="0">${[...new Set(list)].map(id =>
+          `<li>${x('card', {name: nameOf(id), n: count(list, id)})}</li>`).join('')}</ul>` : `<p>${x('empty')}</p>`}
+        <button type="button" class="btn btn--danger" data-replace-deck>${x('replace')}</button>`;
+      preview.hidden = false;
+      feedback.textContent = changed ? t('changed') : '';
+      preview.querySelector('h3').focus();
+    }
+    opener.focus({preventScroll: true});
+    const dialog = CM.shell.dialog({title: t('title'), body, className: 'cl-share-dialog',
+      actions: [{label: t('cancel'), kind: 'quiet'}]});
+    view.share = dialog;
+    view.invalidateShare = () => {
+      if (pending && !pending.destination.matches(decks.key(view.seat))) pending.stale = true;
+    };
+    dialog.closed.then(() => {
+      if (st !== view || view.share !== dialog) return;
+      view.share = null;
+      view.invalidateShare = null;
+      update();
+    });
+    const active = () => st === view && body.isConnected && !dialog.closing && dialog.element.open;
+    q('[data-export]').onclick = () => selectMode(false);
+    q('[data-import]').onclick = () => selectMode(true);
+    q('[data-copy-code]').onclick = async () => {
+      const attempt = ++copyAttempt;
+      let copied = false;
+      try { await navigator.clipboard.writeText(output.value); copied = true; } catch {}
+      if (!active() || attempt !== copyAttempt) return;
+      feedback.textContent = t(copied ? 'copied' : 'manual');
+      if (!copied) { output.focus(); output.select(); }
+    };
+    input.oninput = () => {
+      pending = null;
+      preview.hidden = true;
+      feedback.textContent = '';
+    };
+    q('[data-preview-code]').onclick = () => showPreview();
+    preview.onclick = event => {
+      if (!active() || !pending || !event.target.closest('[data-replace-deck]')) return;
+      const {seat, destination, list, stale} = pending;
+      const outcome = !stale && seat === st.seat ? decks.replace(seat, destination, list) : 'stale';
+      if (outcome === 'stale') showPreview(true);
+      else if (outcome === 'save') feedback.textContent = t('save');
+      else { pending = null; dialog.close(); CM.shell.toast(t('saved')); }
+    };
+    selectMode(false);
+  }
+
   // Portrait and compact landscape (phones) use the collapsible bottom sheet.
   const isSheet = () => /\bis-(portrait|compact)\b/.test(document.documentElement.className);
   // Compact landscape: search is an icon button that expands over the chip row.
@@ -454,6 +566,7 @@
     else if (T('[data-setup]')) CM.shell.go('setup');
     else if (T('[data-reset]')) confirmReset();
     else if (T('[data-random-deck]')) confirmRandomDeck();
+    else if ((b = T('[data-share-deck]'))) shareDeck(b);
     else if (T('[data-search-toggle]')) setSearch(!st.searchOpen, true);
     else if (T('[data-handle]')) setSheet(!st.sheetOpen);
     else if (T('[data-scrim]')) setSheet(false);
@@ -526,6 +639,7 @@
     },
     unmount() {
       if (!st) return;
+      if (st.share) st.share.close();
       st.offs.forEach(f => f());
       st.timers.forEach(clearTimeout);
       for (const g of st.root.querySelectorAll('.cl-ghost')) g.remove();

@@ -273,6 +273,29 @@
 .cl-status.is-ready::before { background: #8fdc72; box-shadow: 0 0 0 3px rgba(143, 220, 114, .22); }
 .cl-reset { min-height: 40px; padding: 0 var(--space-4); font-size: .85rem; }
 
+/* ---------- Share deck ---------- */
+[data-share-deck], .cl-share-dialog button { min-height: 44px; }
+.cl-share, .cl-share__panel, .cl-share__preview { display: grid; gap: var(--space-3); }
+.cl-share__panel[hidden], .cl-share__preview[hidden], .cl-share__status:empty { display: none; }
+.cl-share__panel > button, .cl-share__preview > button { justify-self: start; }
+.cl-share textarea {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid rgba(255, 250, 240, .28);
+  border-radius: var(--radius-panel);
+  background: var(--felt-0);
+  color: var(--cream-1);
+  font-family: monospace;
+  font-size: 1rem;
+  resize: vertical;
+  user-select: text;
+}
+.cl-share__preview { padding-top: var(--space-3); border-top: 1px solid rgba(255, 250, 240, .22); }
+.cl-share__preview ul { max-height: 9rem; overflow: auto; padding-inline-start: 1.4em; }
+.cl-share__status { overflow-wrap: anywhere; color: var(--cream-1); }
+.cl-share-dialog .cm-dialog__actions { margin-top: var(--space-4); }
+
 /* ---------- Inspect fallback dialog ---------- */
 .cl-inspect { display: grid; justify-items: center; gap: var(--space-3); }
 .cl-inspect__card { --card-w: min(280px, 70vw, calc((100dvh - 230px) * 5 / 7)); }
