@@ -120,14 +120,16 @@ const tokProto = token => ({'Sec-WebSocket-Protocol': 'cm1, tok.' + token});
 // ---- socket client ----
 // Like app/core/online.js, a client with a token offers subprotocols ['cm1', 'tok.<token>'].
 class Client {
-  constructor(code, {token = null, ip = '127.0.0.1', origin = 'null', ping = true, p = 1, engine = ENGINE_HASH,
+  constructor(code, {token = null, ip = '127.0.0.1', origin = 'null', ping = true, p = 1, engine = ENGINE_HASH, watch = false, publicWatch = false,
     protocols = token ? ['cm1', 'tok.' + token] : undefined} = {}) {
     this.code = code; this.token = token; this.queue = []; this.all = []; this.waiters = [];
     this.closed = new Promise(r => { this.onClosed = r; });
     this.closeInfo = null;
     const headers = {'CF-Connecting-IP': ip};
     if (origin) headers.Origin = origin;
-    this.ws = new WebSocket(`${WS}/api/rooms/${code}/ws?p=${p}`, protocols ? {headers, protocols} : {headers});
+    const endpoint = watch ? `watch?p=${p}&engine=${engine}` : `ws?p=${p}`;
+    const path = publicWatch ? `/api/watch/${code}?p=${p}&engine=${engine}` : `/api/rooms/${code}/${endpoint}`;
+    this.ws = new WebSocket(WS + path, protocols ? {headers, protocols} : {headers});
     this.ws.onmessage = e => {
       if (e.data === 'pong') { this.pongs = (this.pongs || 0) + 1; return; }
       const msg = JSON.parse(e.data);
@@ -135,7 +137,7 @@ class Client {
       this.all.push(msg); this.queue.push(msg); this.wake();
     };
     this.ws.onclose = e => {
-      if (e.code === 4004 && !this.all.length) failedJoins++; // refused upgrade to an unknown code
+      if (!publicWatch && e.code === 4004 && (!this.all.length || this.all[0].code === 'watch_unavailable')) failedJoins++; // refused upgrade to an unknown code
       this.closeInfo = {code: e.code, reason: e.reason}; clearInterval(this.pinger); this.onClosed(this.closeInfo); this.wake(); };
     this.opened = new Promise(resolve => {
       this.ws.onopen = () => {
@@ -791,6 +793,135 @@ it('per-IP limits: join 10/min, create 10/h, upgrades 30/min', async () => {
   for (let i = 0; i < 10; i++) await post('/api/rooms/ZZZZ/join', {p: 1}, {ip: v6(i + 1)});
   assert.equal((await post('/api/rooms/ZZZZ/join', {p: 1}, {ip: v6(99)})).status, 429, 'same /64');
   assert.equal((await post('/api/rooms/ZZZZ/join', {p: 1}, {ip: '2001:db8:1:3::1'})).status, 404, 'other /64');
+});
+
+it('watch by code has a separate read-only connection and leaves player state intact', async () => {
+  const off = await pair();
+  await begin(off);
+  const blocked = connect(off.code, {watch: true, ip: nextIp()});
+  assert.equal((await blocked.t('error')).code, 'watch_unavailable');
+  await blocked.closedWith(4004);
+  off.A.send({t: 'resign'});
+  await off.B.over();
+
+  const {A, B, code} = await pair();
+  B.send({t: 'watchVisibility', visibility: 'code'});
+  assert.equal((await B.rejected('bad_request')).lobby.watch, 'off');
+  A.send({t: 'watchVisibility', visibility: 'code'});
+  await A.next(m => m.t === 'lobby' && m.lobby.watch === 'code');
+  const early = connect(code, {watch: true, ip: nextIp()});
+  assert.equal((await early.t('error')).code, 'watch_unavailable');
+  await early.closedWith(4004);
+  const [start] = await begin({A, B});
+
+  const guest = connect(code, {watch: true, ip: nextIp()});
+  const welcome = await guest.t('welcome');
+  assert.equal(welcome.v, start.v);
+  assert.deepEqual(welcome.view.s.b, start.view.s.b);
+  assert.ok(!Object.hasOwn(welcome, 'seat') && !Object.hasOwn(welcome, 'code'));
+  assert.ok(!Object.hasOwn(welcome.view, 'hand'));
+  guest.send({t: 'resign'});
+  await guest.closedWith(4003);
+
+  const refreshed = connect(code, {watch: true, ip: nextIp()});
+  assert.equal((await refreshed.t('welcome')).v, start.v);
+  const [ply] = await move(A, B, start.v, 'e2', 'e4');
+  const spectatorPly = await refreshed.t('update');
+  assert.equal(spectatorPly.v, ply.v);
+  assert.deepEqual(spectatorPly.view.s.b, ply.view.s.b);
+  assert.deepEqual(spectatorPly.events.map(e => e.name), ['move']);
+  refreshed.close();
+  await refreshed.closedWith(1000);
+
+  const recovered = connect(code, {watch: true, ip: nextIp()});
+  assert.deepEqual((await recovered.t('welcome')).view.history.map(m => m.to), [sq('e4')]);
+  await move(B, A, ply.v, 'e7', 'e5');
+  A.send({t: 'resign'});
+  assert.match((await recovered.over()).view.result, /resignation/);
+  A.send({t: 'leave'});
+  assert.equal((await recovered.t('closed')).reason, 'gone');
+  recovered.close();
+  const gone = connect(code, {watch: true, ip: nextIp()});
+  assert.equal((await gone.t('error')).code, 'watch_unavailable');
+  await gone.closedWith(4004);
+});
+
+it('random watch connects only to active Public rooms and uses a match-scoped watch ID', async () => {
+  const randomWatch = (destination = 'random') => connect(destination, {publicWatch: true, ip: nextIp()});
+  const visibility = async (room, value) => {
+    room.A.send({t: 'watchVisibility', visibility: value});
+    await room.A.next(m => m.t === 'lobby' && m.lobby.watch === value);
+  };
+  const unavailable = async (guest, code) => {
+    assert.equal((await guest.t('error')).code, code);
+    await guest.closedWith(4004);
+  };
+  const selected = async () => {
+    for (let i = 0; i < 8; i++) {
+      const guest = randomWatch(), reply = await guest.next();
+      if (reply.t === 'welcome') return {guest, reply};
+      assert.equal(reply.code, 'no_public_matches');
+      await sleep(75); // the Room publishes after committing the start
+    }
+    assert.fail('the active Public match was not published');
+  };
+
+  const off = await pair();
+  await visibility(off, 'public');
+  await visibility(off, 'off');
+  await begin(off);
+  const byCode = await pair();
+  await visibility(byCode, 'code');
+  await begin(byCode);
+  const publicRoom = await pair();
+  await visibility(publicRoom, 'public');
+  await unavailable(randomWatch(), 'no_public_matches');
+
+  const [start] = await begin(publicRoom);
+  const {guest, reply} = await selected();
+  assert.match(reply.watchId, /^[A-Za-z0-9_-]{22}$/);
+  assert.equal(reply.v, start.v);
+  for (const key of ['code', 'seat', 'token', 'lobby']) assert.ok(!Object.hasOwn(reply, key));
+  assert.ok(!Object.hasOwn(reply.view, 'hand'));
+  assert.deepEqual(reply.view.names, {});
+
+  const codeGuest = connect(publicRoom.code, {watch: true, ip: nextIp()});
+  assert.ok(!Object.hasOwn(await codeGuest.t('welcome'), 'watchId'), 'Public also allows code-based viewing');
+  const [ply] = await move(publicRoom.A, publicRoom.B, start.v, 'e2', 'e4');
+  const update = await guest.t('update');
+  assert.equal(update.v, ply.v);
+  assert.deepEqual(update.view.names, {});
+  const recovered = randomWatch(reply.watchId);
+  const refreshed = await recovered.t('welcome');
+  assert.equal(refreshed.watchId, reply.watchId);
+  assert.deepEqual(refreshed.view.history.map(m => m.to), [sq('e4')]);
+
+  publicRoom.A.send({t: 'resign'});
+  assert.match((await recovered.over()).view.result, /resignation/);
+  await unavailable(randomWatch(), 'no_public_matches');
+  await unavailable(randomWatch(reply.watchId), 'public_match_ended');
+
+  await begin(publicRoom);
+  assert.equal((await recovered.t('closed')).reason, 'gone');
+  const rematch = await selected();
+  assert.notEqual(rematch.reply.watchId, reply.watchId);
+  await unavailable(randomWatch(reply.watchId), 'public_match_ended');
+
+  publicRoom.A.close();
+  await publicRoom.B.next(m => m.t === 'lobby' && Object.values(m.lobby.seats).filter(s => s.connected).length === 1);
+  assert.equal((await randomWatch(rematch.reply.watchId).t('welcome')).watchId, rematch.reply.watchId);
+  publicRoom.B.close();
+  let hidden = false;
+  for (let i = 0; i < 8 && !hidden; i++) {
+    const guest = randomWatch(), reply = await guest.next();
+    hidden = reply.t === 'error' && reply.code === 'no_public_matches';
+    guest.close();
+    if (!hidden) await sleep(75);
+  }
+  assert.ok(hidden, 'both players disconnected: the room is no longer discoverable');
+  const resumed = connect(publicRoom.code, {token: publicRoom.tokA, ip: nextIp()});
+  await resumed.t('welcome');
+  assert.notEqual((await selected()).reply.watchId, rematch.reply.watchId);
 });
 
 it('global failed-join budget: 30 failed joins or upgrades in 10 min, then every join and upgrade gets 429, except a seated reconnect', async () => {

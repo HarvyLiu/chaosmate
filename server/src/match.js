@@ -96,6 +96,8 @@ import {cards, formats, enemy, start as newGame, controller, ending, draw, rollW
   actionRecord, actionScore, inBoard, SPLIT_CROWN, countPosition, REPETITION_DRAW, AGREEMENT_DRAW} from './gen/engine.js';
 import {view, redact, lobby as lobbyOf, startsIn, clockLeft, publicMove} from './view.js';
 
+import {WATCH_VISIBILITIES} from './protocol.js';
+
 export const P = 1;
 export const TIMES = Object.freeze({
   hello: 10000, joinHello: 30000, grace: 120000, lobby: 15 * 60000, over: 15 * 60000,
@@ -152,8 +154,31 @@ export function welcome(room, seat, now) {
 }
 // `seat` = the recipient's seat, so a client that reloaded during `over` still learns its swapped
 // seat (D10) from the rematch `start` update.
-const updates = (room, events, now) => SEATS.map(seat => ({to: seat, msg: {t: 'update', seat, v: room.v,
-  events: redact(events, seat), view: view(room, seat, now), now, startsIn: startsIn(room.m, now)}}));
+const updates = (room, events, now) => {
+  const out = SEATS.map(seat => ({to: seat, msg: {t: 'update', seat, v: room.v,
+    events: redact(events, seat), view: view(room, seat, now), now, startsIn: startsIn(room.m, now)}}));
+  if (room.watch === 'code' || room.watch === 'public') {
+    const publicEvents = redact(events, null);
+    if (publicEvents.length) out.push({spectators: true, msg: {t: 'update', v: room.v, events: publicEvents,
+      view: view(room, null, now), now, startsIn: startsIn(room.m, now)}});
+  }
+  return out;
+};
+
+export function publicWatchActive(room) {
+  return room?.watch === 'public' && room.state === 'playing' && SEATS.some(seat => room.seats[seat].connected);
+}
+
+export function randomWatchMessage(msg) {
+  return {...msg, view: {...msg.view, names: {}}};
+}
+
+export function watchWelcome(room, now, watchId = null) {
+  if (!isLive(room, now) || !room.m || (room.watch !== 'code' && room.watch !== 'public')) return null;
+  if (watchId && (!publicWatchActive(room) || room.watchId !== watchId)) return null;
+  const msg = {t: 'welcome', p: P, v: room.v, view: view(room, null, now, true), now, startsIn: startsIn(room.m, now)};
+  return watchId ? randomWatchMessage({...msg, watchId}) : msg;
+}
 const lobbyOut = room => SEATS.map(seat => ({to: seat, msg: {t: 'lobby', lobby: lobbyOf(room)}}));
 const fail = (room, seat, code, now) => ({room, out: [
   {to: seat, msg: {t: 'error', code, message: MESSAGES[code] || code, v: room.v}},
@@ -486,6 +511,11 @@ export function intent(input, {seat, msg, now, random, chunk: size = CHUNK}) {
 
 function handle(room, seat, msg, now, random, chunk) {
   switch (msg.t) {
+    case 'watchVisibility': {
+      if (room.matches || !room.seats[seat].creator || !WATCH_VISIBILITIES.includes(msg.visibility)) return fail(room, seat, 'bad_request', now);
+      room.watch = msg.visibility;
+      return {room, out: lobbyOut(room)};
+    }
     case 'ready': return ready(room, seat, msg.deck, now, random);
     case 'move': case 'cast': case 'merge': return play(room, seat, msg, now, random, chunk);
     case 'duel': return pick(room, seat, msg, now, random, chunk);

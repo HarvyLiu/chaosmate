@@ -35,6 +35,8 @@
   .online__body.is-solo > .online__lobby { grid-column: 1 / -1; max-width: 520px; margin: 0 auto; width: 100%; }
 }
 
+.online__visibility { margin-block: var(--space-2); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.online__visibility > button[aria-pressed="true"]::after { background: var(--cream-0); }
 .online__panel { padding: var(--space-5); background: var(--felt-2); }
 .online__label {
   margin-bottom: 12px;

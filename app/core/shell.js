@@ -295,7 +295,7 @@ CM.layers = CM.layers || {};
   function startClock() {
     if (clockTimer) return;
     // Online the server clock also runs during duel and resolving, so tick in every live phase.
-    const ticks = phase => CM.match.seat != null ? phase !== 'idle' && phase !== 'over'
+    const ticks = phase => CM.match.seat != null || CM.match.spectator ? phase !== 'idle' && phase !== 'over'
       : phase === 'play' || phase === 'promote' || (CM.match.humanSeat && phase === 'place');
     clockTimer = setInterval(() => { if (ticks(CM.match.phase)) CM.session.tick(performance.now()); }, 200);
   }
@@ -312,6 +312,8 @@ CM.layers = CM.layers || {};
   CM.shell = {go, dialog, toast, fullscreen, boot, wireDialog, current: () => current && current.name, viewport: () => viewportKind};
   document.addEventListener('DOMContentLoaded', () => {
     wireDialog();
-    if (!html.hasAttribute('data-no-boot')) boot();
+    if (html.hasAttribute('data-no-boot')) return;
+    const watch = CM.online?.storedWatch();
+    boot(watch ? {screen: 'online', params: watch} : undefined);
   });
 })();

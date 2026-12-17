@@ -126,6 +126,8 @@
           '<p class="setup__reason" id="setup-reason" data-reason aria-live="polite"></p>' +
           `<button type="button" class="btn btn--primary btn--large setup__start" data-start aria-describedby="setup-reason">${T('setup.start')}</button>` +
           `<button type="button" class="btn btn--quiet setup__join" data-join hidden>${T('setup.join')}</button>` +
+          `<button type="button" class="btn btn--quiet setup__join" data-watch hidden>${T('online.watch.title')}</button>` +
+          `<button type="button" class="btn btn--quiet setup__join" data-watch-random hidden>${T('online.watch.random')}</button>` +
         '</div>' +
       '</div></div>';
     return el;
@@ -191,6 +193,8 @@
     el.querySelector('[data-edit="White"]').setAttribute('aria-label', isSolo ? CM.t('setup.solo.edit') : CM.t('setup.edit.aria', {editSeat: 'White'}));
     el.querySelector('[data-start]').textContent = CM.t(isOnline ? 'setup.create' : 'setup.start');
     el.querySelector('[data-join]').hidden = !isOnline;
+    el.querySelector('[data-watch]').hidden = !isOnline;
+    el.querySelector('[data-watch-random]').hidden = !isOnline;
 
     const size = CM.decks.size(), short = [];
     for (const seat of ownDeck ? ['White'] : SEATS) {
@@ -231,6 +235,8 @@
       el.querySelectorAll('[data-side]').forEach(b => b.addEventListener('click', () => { soloSide = b.dataset.side; update(el); }));
       el.querySelectorAll('[data-difficulty]').forEach(b => b.addEventListener('click', () => { soloDifficulty = b.dataset.difficulty; update(el); }));
       el.querySelector('[data-join]').addEventListener('click', () => { if (mode === 'online' && online()) CM.shell.go('online', {mode: 'join'}); });
+      el.querySelector('[data-watch]').addEventListener('click', () => { if (mode === 'online' && online()) CM.shell.go('online', {mode: 'watch'}); });
+      el.querySelector('[data-watch-random]').addEventListener('click', () => { if (mode === 'online' && online()) CM.shell.go('online', {mode: 'random'}); });
       el.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => CM.shell.go('collection', {seat: b.dataset.edit, back: 'setup', solo: mode === 'solo'})));
       const start = el.querySelector('[data-start]');
       start.addEventListener('click', () => {

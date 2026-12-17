@@ -15,7 +15,8 @@ const MIN = 60000, HOUR = 3600000;
 export const LIMITS = Object.freeze({
   join: [[10, MIN], [60, HOUR]],
   create: [[10, HOUR]],
-  upgrade: [[30, MIN]]
+  upgrade: [[30, MIN]],
+  publicWatch: [[30, MIN]]
 });
 export const FAILED = Object.freeze([30, 10 * MIN]); // global failed joins per 10 min
 const KEEP = HOUR; // longest window
@@ -24,6 +25,9 @@ const FAIL_KEY = 'fail';
 export const SHARED = 'shared';
 
 export const gateStub = env => env.GATE.get(env.GATE.idFromName('gate'));
+export const publicWatchStub = env => env.GATE.get(env.GATE.idFromName('public-watch'));
+export const WATCH_LEASE = 2 * MIN;
+const WATCH_PREFIX = 'watch:';
 
 // ---- IP keys ----
 function v6Groups(ip) {
@@ -88,8 +92,12 @@ export class Gate extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.w = new Map();
+    this.publicMatches = new Map();
     ctx.blockConcurrencyWhile(async () => {
-      for (const [k, v] of await ctx.storage.list()) if (Array.isArray(v)) this.w.set(k, v);
+      for (const [k, v] of await ctx.storage.list()) {
+        if (Array.isArray(v)) this.w.set(k, v);
+        else if (k.startsWith(WATCH_PREFIX)) this.publicMatches.set(k.slice(WATCH_PREFIX.length), v);
+      }
     });
   }
 
@@ -133,6 +141,42 @@ export class Gate extends DurableObject {
     return {ok: true};
   }
 
+  async savePublicWatch(id, entry) {
+    this.publicMatches.set(id, entry);
+    await this.ctx.storage.put(WATCH_PREFIX + id, entry);
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm == null || alarm > entry.until) await this.ctx.storage.setAlarm(entry.until);
+  }
+
+  async publishPublicWatch(id, room, until) {
+    const current = this.publicMatches.get(id);
+    if (until <= Date.now() || current?.retired || current?.until >= until) return;
+    await this.savePublicWatch(id, {room, until});
+  }
+
+  async retirePublicWatch(id) {
+    // A tombstone outlives any outstanding renewal of this match's lease.
+    if (!this.publicMatches.get(id)?.retired) await this.savePublicWatch(id, {retired: true, until: Date.now() + WATCH_LEASE});
+  }
+
+  publicWatchRoom(id) {
+    const entry = this.publicMatches.get(id);
+    return entry?.until > Date.now() && !entry.retired ? entry.room : null;
+  }
+
+  publicWatchSample(limit) {
+    const now = Date.now(), candidates = [];
+    for (const [id, entry] of this.publicMatches) {
+      if (!entry.retired && entry.until > now) candidates.push({id, room: entry.room});
+    }
+    const count = Math.min(limit, candidates.length);
+    for (let i = 0; i < count; i++) {
+      const j = i + Math.floor(Math.random() * (candidates.length - i));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+    return {candidates: candidates.slice(0, count), more: candidates.length > count};
+  }
+
   async alarm() {
     const now = Date.now();
     for (const key of [...this.w.keys()]) {
@@ -140,6 +184,13 @@ export class Gate extends DurableObject {
       if (list.length) this.w.set(key, list);
       else { this.w.delete(key); await this.ctx.storage.delete(key); }
     }
-    if (this.w.size) await this.ctx.storage.setAlarm(now + SWEEP);
+    let next = this.w.size ? now + SWEEP : Infinity;
+    const expired = [];
+    for (const [id, entry] of this.publicMatches) {
+      if (entry.until > now) next = Math.min(next, entry.until);
+      else { this.publicMatches.delete(id); expired.push(WATCH_PREFIX + id); }
+    }
+    if (expired.length) await this.ctx.storage.delete(expired);
+    if (Number.isFinite(next)) await this.ctx.storage.setAlarm(next);
   }
 }

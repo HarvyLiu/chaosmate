@@ -13,16 +13,19 @@
 // first 'start' after an 'over' swaps the seat unless a 'welcome' already changed it.
 window.CM = window.CM || {};
 (function () {
+  const WATCH_KEY = 'cm.online.watch';
+  const CODE = /^[A-HJ-NP-Z]{4,6}$/;
+  const PUBLIC_WATCH_ID = /^[A-Za-z0-9_-]{22}$/;
   const KEY = 'cm.online', MAX_AGE = 4 * 3600 * 1000, P = 1;
   const PING_MS = 20000, PONG_MS = 10000, BACKOFF = [500, 1000, 2000, 4000, 8000];
   const SEATS = ['White', 'Black'];
   const STATUS = {400: 'bad_request', 404: 'not_found', 426: 'protocol', 429: 'rate_limited'};
   const CODES = ['bad_request', 'protocol', 'bad_settings', 'bad_code', 'not_found', 'rate_limited', 'bad_token',
-    'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server', 'outdated'];
-  const st = {state: 'closed', code: null, seat: null, lobby: null, error: null, reason: null};
+    'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server', 'outdated', 'watch_unavailable', 'no_public_matches', 'public_match_ended'];
+  const st = {state: 'closed', code: null, seat: null, lobby: null, error: null, reason: null, spectator: false};
   let sock = null, token = null, server = null, retry = 0, retryTimer = null, pingTimer = null, pongTimer = null;
   let pingAt = 0, rtt = null, own = null, roomSettings = null, pendingDeck = null, welcomed = false;
-  let seatAtOver = null;
+  let seatAtOver = null, watchTimer = null, watched = false, watchDestination = null, connectionGeneration = 0;
   // Engine version (chaos-engine design 3.5): FNV-1a 32 over the game.js and decks.js this page loaded, \r
   // removed, the same as server/scripts/gen-engine.mjs engineHash(). Sent in `hello`; a server with other
   // rules answers `error outdated`. undefined while loading, null when the files cannot be read.
@@ -48,7 +51,7 @@ window.CM = window.CM || {};
   }
 
   const emitNet = () => CM.bus.emit('net', {state: st.state, code: st.code, seat: st.seat, lobby: st.lobby,
-    error: st.error, reason: st.reason});
+    error: st.error, reason: st.reason, spectator: st.spectator});
   function set(patch) { Object.assign(st, patch); emitNet(); }
   const failure = (code, message) => ({code: CODES.includes(code) || code === 'replaced' ? code : 'server', message: message || ''});
 
@@ -130,7 +133,7 @@ window.CM = window.CM || {};
   async function join(input, nickname) {
     if (busy()) return {ok: false, error: failure('bad_request', 'Already in a room')};
     const code = String(input == null ? '' : input).toUpperCase().replace(/[\s-]+/g, '');
-    if (!/^[A-HJ-NP-Z]{4,6}$/.test(code)) {
+    if (!CODE.test(code)) {
       const error = failure('bad_code', 'Codes use the letters A to Z except I and O');
       set({state: 'closed', error});
       return {ok: false, error};
@@ -146,6 +149,36 @@ window.CM = window.CM || {};
     open();
     return {ok: true, code: st.code, seat: st.seat, settings: CM.settings.values(), error: null};
   }
+  function watch(input, resume = false) {
+    const code = String(input ?? '').toUpperCase().replace(/[\s-]+/g, '');
+    return CODE.test(code) && startWatch(code, null, resume);
+  }
+
+  function watchRandom(id = null) {
+    return (id == null || PUBLIC_WATCH_ID.test(id)) && startWatch(null, id || 'random', id != null);
+  }
+
+  function startWatch(code, destination, resume) {
+    if (busy()) return false;
+    server = CM.config.server();
+    if (!server) return false;
+    retry = 0;
+    watchDestination = destination;
+    watched = resume;
+    set({state: 'connecting', code, seat: null, lobby: null, error: null, reason: null, spectator: true});
+    open();
+    return true;
+  }
+
+  function storedWatch() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(WATCH_KEY));
+      if (!saved || saved.server !== CM.config.server()) return null;
+      if (typeof saved.watchId === 'string' && PUBLIC_WATCH_ID.test(saved.watchId)) return {mode: 'random', watchId: saved.watchId};
+      return typeof saved.code === 'string' && CODE.test(saved.code) ? {mode: 'watch', code: saved.code} : null;
+    } catch { return null; }
+  }
+
   function fail(error) { set({state: 'closed', code: null, seat: null, error}); return {ok: false, error}; }
 
   // ---- socket
@@ -154,10 +187,11 @@ window.CM = window.CM || {};
     try { sock.send(typeof obj === 'string' ? obj : JSON.stringify(obj)); return true; } catch { return false; }
   }
   function stopTimers() {
-    clearTimeout(retryTimer); clearInterval(pingTimer); clearTimeout(pongTimer);
-    retryTimer = pingTimer = pongTimer = null;
+    clearTimeout(retryTimer); clearInterval(pingTimer); clearTimeout(pongTimer); clearTimeout(watchTimer);
+    retryTimer = pingTimer = pongTimer = watchTimer = null;
   }
   function drop() { // forget the current socket without reacting to its close
+    connectionGeneration++;
     const old = sock;
     sock = null;
     if (old) { old.onopen = old.onmessage = old.onclose = old.onerror = null; try { old.close(1000); } catch {} }
@@ -165,17 +199,31 @@ window.CM = window.CM || {};
   function open() {
     stopTimers(); drop();
     welcomed = false;
+    if (st.spectator) {
+      const path = watchDestination ? `/api/watch/${watchDestination}` : `/api/rooms/${st.code}/watch`;
+      const generation = connectionGeneration;
+      engineReady.then(hash => {
+        if (generation !== connectionGeneration) return;
+        if (!hash) { end(null, failure('outdated')); return; }
+        connect(`${server}${path}?p=${P}&engine=${hash}`, ['cm1']);
+        if (sock) watchTimer = setTimeout(() => end(null, failure('server')), 10000);
+      });
+      return;
+    }
     if (!server || !st.code || !token) return fail(failure('server', 'No server configured'));
     // The seat token also rides as a subprotocol so a reconnect gets past the server's global
     // failed-join budget (design 3.3); `hello` stays the authentication. The server answers 'cm1'.
     const protocols = /^[A-Za-z0-9_-]+$/.test(token) ? ['cm1', 'tok.' + token] : ['cm1'];
+    connect(`${server}/api/rooms/${encodeURIComponent(st.code)}/ws?p=${P}`, protocols);
+  }
+  function connect(url, protocols) {
     let ws;
-    try { ws = new WebSocket(`${server}/api/rooms/${encodeURIComponent(st.code)}/ws?p=${P}`, protocols); }
+    try { ws = new WebSocket(url, protocols); }
     catch { return lost(); }
     sock = ws;
     ws.onopen = () => {
       if (ws !== sock) return;
-      hello(ws);
+      if (!st.spectator) hello(ws);
       pingTimer = setInterval(ping, PING_MS);
     };
     ws.onmessage = e => { if (ws === sock) message(e.data); };
@@ -190,14 +238,16 @@ window.CM = window.CM || {};
   }
   function lost() { // socket closed or silent: back off and try again until the room closes
     stopTimers(); drop();
-    if (!token) return;
+    if (st.spectator && !watched) { end(null, failure('server')); return; }
+    if (!token && !st.spectator) return;
     const delay = BACKOFF[Math.min(retry, BACKOFF.length - 1)] * (0.8 + 0.4 * Math.random());
     retry++;
     set({state: 'reconnecting'});
     retryTimer = setTimeout(open, delay);
   }
   function closed(code) {
-    if (code === 4004) return end('gone', null);
+    if (code === 4004) return end('gone', st.spectator ? failure('watch_unavailable') : null);
+    if (code === 4008 && st.spectator) return end(null, failure('rate_limited'));
     if (code === 4001) return end(null, failure('protocol', 'Out of date'));
     if (code === 4003) return end(null, failure('bad_token', 'Seat not recognised'));
     if (code === 4000) return end(null, failure('replaced', 'This seat was opened somewhere else'), {keep: true});
@@ -208,8 +258,16 @@ window.CM = window.CM || {};
     const opts = o || {};
     stopTimers(); drop();
     token = null; pendingDeck = null; welcomed = false; seatAtOver = null;
-    if (!opts.keep) clear();
-    restore();
+    if (st.spectator) {
+      if (!opts.keep) { try { sessionStorage.removeItem(WATCH_KEY); } catch {} }
+      watched = false;
+      watchDestination = null;
+      st.spectator = false;
+      st.code = null;
+    } else {
+      if (!opts.keep) clear();
+      restore();
+    }
     if (opts.quit) CM.session.quit(); else CM.session.detach();
     set({state: 'closed', lobby: null, error: error || null, reason: reason || null});
   }
@@ -231,6 +289,7 @@ window.CM = window.CM || {};
     let msg;
     try { msg = JSON.parse(data); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
+    if (st.spectator) { spectatorMessage(msg); return; }
     if (SEATS.includes(msg.seat) && msg.t !== 'welcome' && msg.seat !== st.seat) { st.seat = msg.seat; seatAtOver = null; write(); }
     if (msg.t === 'welcome') {
       welcomed = true; retry = 0;
@@ -285,6 +344,35 @@ window.CM = window.CM || {};
     }
   }
 
+  function spectatorMessage(msg) {
+    if (msg.t === 'welcome' && msg.view) {
+      if (watchDestination) {
+        if (!PUBLIC_WATCH_ID.test(msg.watchId || '') || (watchDestination !== 'random' && watchDestination !== msg.watchId)) {
+          end(null, failure('watch_unavailable'));
+          return;
+        }
+        watchDestination = msg.watchId;
+      }
+      clearTimeout(watchTimer);
+      watched = true; welcomed = true; retry = 0;
+      const destination = watchDestination ? {watchId: watchDestination} : {code: st.code};
+      try { sessionStorage.setItem(WATCH_KEY, JSON.stringify({server, ...destination})); } catch {}
+      CM.session.attach({spectator: true});
+      CM.session.receive(msg);
+      set({state: 'playing', error: null});
+    } else if (msg.t === 'update' && welcomed) {
+      CM.session.receive(msg);
+    } else if (msg.t === 'closed') {
+      end('gone', null);
+    } else if (msg.t === 'error') {
+      end(null, failure(msg.code, msg.message), {keep: msg.code === 'outdated'});
+    }
+  }
+
+  function setWatchVisibility(visibility) {
+    return st.seat != null && welcomed && send({t: 'watchVisibility', visibility});
+  }
+
   function ready(deck) {
     if (!st.code || !token) return false;
     const list = Array.isArray(deck) ? deck.slice() : CM.decks.get(nextSeat());
@@ -305,11 +393,11 @@ window.CM = window.CM || {};
   }
   function leave() {
     if (!busy() && !token) { clear(); restore(); return false; }
-    send({t: 'leave'}); // queued before the close frame
+    if (!st.spectator) send({t: 'leave'}); // queued before the close frame
     end('left', null, {quit: true});
     return true;
   }
-  function state() { return {state: st.state, code: st.code, seat: st.seat, lobby: st.lobby, error: st.error, rtt}; }
+  function state() { return {state: st.state, code: st.code, seat: st.seat, lobby: st.lobby, error: st.error, rtt, spectator: st.spectator}; }
 
   // An entry older than 4 h is dead: give its owner their own settings back.
   (function sweep() {
@@ -319,5 +407,5 @@ window.CM = window.CM || {};
   })();
   addEventListener('online', () => { if (st.state === 'reconnecting') { retry = 0; open(); } });
 
-  CM.online = {create, join, ready, resume, leave, state, stored, engineHash, engine: () => engine, engineReady: () => engineReady};
+  CM.online = {create, join, watch, watchRandom, storedWatch, setWatchVisibility, ready, resume, leave, state, stored, engineHash, engine: () => engine, engineReady: () => engineReady};
 })();
