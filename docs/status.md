@@ -1,12 +1,17 @@
 # Chaosmate status
 
-## Current milestone — Deck sharing build review (2026-12-17)
+## Current milestone — Deck sharing production playtest (2026-12-17)
+
+- With the user's approval, pushed `061054a` to GitHub `main`. Vercel reported Ready and assigned the production alias. Eight public files matched the commit, including both languages, Collection, Setup, and the engine inputs. [Production site](https://chaosmate.vercel.app) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/GqTjoPhoQDDtvFRbuhhP6pcNQsxq)
+- Deployed engine `65b7fe54` to Worker version `fb4e80bf-d609-40ae-9ee5-672433a673d7` after verifying the site. Cloudflare reported 100% production traffic on the matching version. Production Chrome reached the Online lobby using the new engine and left the test room. [Production Worker](https://chaosmate.chaosmate-play.workers.dev)
+- The 78-check deck-sharing rerun combined desktop file entry with the public URL in Traditional Chinese at 390 × 844. The public check completed clipboard fallback, preview, cancellation, replacement, and reload from Solo Setup. Next action is the user's playtest. The physical-phone tutorial playtest remains deferred.
+
+## Deck sharing build review (2026-12-17)
 
 - Built the approved design from `9ec52c3` in a fresh Balanced main session with zero subagents. Collection shares the active White or Black draft, or Your deck from Solo Setup. Version 1 keeps card IDs, order, and copies for full, unfinished, and empty drafts. The code carries only cards, and imports use the destination's current Collection rules. Setup still requires a full deck. [Approved design and build acceptance checks](design/deck-sharing.md)
 - Import preview names the destination and shows the preset, size, filled slots, and localized card counts. Explicit replacement rechecks the destination and its draft, refreshes a stale preview, and updates Collection only after storage accepts the write. It preserves a newer stored draft for the other seat. Export keeps the code selectable and selects it for manual copy if clipboard access fails.
 - Imported 25 Traditional Chinese strings through the review sheet tool. Consulted the computer-use skill and used the project's Chrome harness to check text, focus, and hit areas before reviewing the felt dialog on desktop and at 390 × 844. The focused audit passed 78 checks on the file and HTTP entries, including clipboard success and denial through test stubs, exact round trips, cross-language use, stale previews, blocked saves and retry, reload, and Solo. Native clipboard behavior, physical touch hardware, and other browsers remain unverified.
 - Passed 62 strict i18n checks, 270 i18n DOM checks, 102 Collection checks, and 183 Title and Setup checks. Both smoke runs passed 18 checks and each included 362 local flow checks and 133 Online flow checks. The first standard smoke run timed out before reaching the table and passed on rerun. All 41 local entry paths resolved. Generated engine `65b7fe54` passed 208 engine, fighter, and Solo tests, 127 server tests, and all 22 local Wrangler room cases.
-- Next action is to review the local build. Production remains at tutorial commit `3d418cc`. A future approved release needs a matching site and Worker because the Online engine hash includes the shared deck module. The physical-phone tutorial playtest remains deferred.
 
 ## First playable tutorial (2026-12-15)
 
