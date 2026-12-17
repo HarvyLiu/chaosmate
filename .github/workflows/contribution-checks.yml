@@ -1,0 +1,30 @@
+name: Contribution checks
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contribution-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  engine-and-i18n:
+    name: Engine and strict i18n
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Engine, fighter, and Solo tests
+        run: node --test tests/engine.cjs tests/fighter.cjs tests/solo.cjs
+      - name: Strict i18n
+        run: node tests/audit/i18n.cjs --strict
