@@ -53,11 +53,8 @@ function titleRules() {
     if (getComputedStyle(q('.title__fan')).display !== 'none') out.push('compact: sample cards visible');
     if (parseFloat(getComputedStyle(q('.title__logo')).fontSize) < 64) out.push('compact: logo not enlarged');
     if (R('.title__play').height < 64) out.push('compact: Play not enlarged');
-  } else if (document.documentElement.classList.contains('is-wide')) {
-    const gap = R('.title__version').top - Math.max(...[...document.querySelectorAll('.title-card')].map(n => n.getBoundingClientRect().bottom));
-    if (gap < 60) out.push(`wide: fan only ${Math.round(gap)} px above the footer pill`);
   }
-  if (getComputedStyle(q('.title__version')).opacity !== '0.6') out.push('footer pill opacity ' + getComputedStyle(q('.title__version')).opacity);
+  if (q('.title__version') || q('.title__footer').textContent.includes(CM.t('title.version'))) out.push('obsolete playtest footer is visible');
   for (const b of document.querySelectorAll('.title__item')) {
     if (getComputedStyle(b, '::after').backgroundColor !== 'rgb(31, 74, 56)') out.push('secondary face ' + getComputedStyle(b, '::after').backgroundColor);
     if (getComputedStyle(b, '::before').backgroundColor !== 'rgb(11, 32, 25)' || getComputedStyle(b).getPropertyValue('--btn-edge').trim() !== '3px') out.push('secondary edge');

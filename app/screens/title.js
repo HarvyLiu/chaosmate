@@ -81,7 +81,6 @@
           '<span>' + CM.esc(CM.t('title.credit', {creator: CREATOR})) + '</span>' +
           `<a class="title__contribute" href="${REPOSITORY}" target="_blank" rel="noopener noreferrer">${CM.esc(CM.t('title.contribute', {platform: 'GitHub'}))}</a>` +
         '</div>' +
-        '<p class="title__version">' + CM.esc(CM.t('title.version')) + '</p>' +
       '</footer>';
     return el;
   }
