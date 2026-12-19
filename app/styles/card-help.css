@@ -114,7 +114,7 @@
 .cl-piece__any { padding: 0 4px; }
 
 /* ---------- status badges on the mini board (variant B of docs/review/status-badges-mockup.html; snare as variant A) ---------- */
-.mb { --st-shield: #7fb2e8; --st-cloak: #b58be0; --st-duck: #f08a3c; --st-blunder: #3a4440; --st-charm: #f29ab0; --st-follow: #f29ab0; --st-plague: #9bd46a; --st-snare: #4fb3a9; }
+.mb { --st-shield: #7fb2e8; --st-duck: #f08a3c; --st-blunder: #3a4440; --st-charm: #f29ab0; --st-follow: #f29ab0; --st-plague: #9bd46a; --st-snare: #4fb3a9; }
 .mbs { position: absolute; width: calc(100% / var(--cols)); height: calc(100% / var(--rows)); }
 .mb [data-st="shield"] { --c: var(--st-shield); --t: var(--ink-0); }
 .mb [data-st="cloak"] { --c: var(--st-cloak); --t: var(--ink-0); }

@@ -51,7 +51,7 @@ Nine new cards (44 in all). Every text is at most 92 characters (counted with No
 
 | Card | Rank | Category | Text (chars) | Needs |
 |---|---|---|---|---|
-| Tin Soldier | Rare | Status | Move a non-king piece. It can't be captured during your opponent's next two turns. (82) | status layer |
+| Tin Soldier | Legendary | Status | Move a pawn. It can't be captured for five opposing turns, or until it changes piece type. (90) | status layer |
 | Red Cloak | Epic | Status | Move a non-king piece. Next turn, if your opponent can capture it, they must. (77) | status layer, forced-move rule |
 | Ugly Duckling | Epic | Status | Move a pawn. Once it has made two captures, it becomes a random piece, never a king. (84) | status layer, random effect |
 | Blunderbuss | Mythic | Status | Move your king or shoot its checker 2 squares away. Shoot at that range for 5 turns. (84) | status layer, `threat()` |
@@ -68,9 +68,9 @@ Nine new cards (44 in all). Every text is at most 92 characters (counted with No
 - **Check invariant** (unchanged): after every ply the mover's king is not in check. Every effect below is part of the move, so `legal()` simulates it and rejects moves whose effect would expose the mover's king.
 - All new cards are **public** online except Snare.
 
-### 2.1 Tin Soldier (Rare, Status): shield
-- **Rule:** the card moves a non-king piece normally (any legal move, captures allowed). That piece gets `shield` for the opponent's next two turns (4 plies). A shielded piece can't be captured, by a move, a law, a duel or a Blunderbuss shot.
-- **Check-safety:** never on kings, so checkmate is untouched. A shielded piece can still give check and still blocks.
+### 2.1 Tin Soldier (Legendary, Status): shield
+- **Rule:** the card moves a pawn (captures allowed). The pawn gets `shield` for the opponent's next five turns. Promotion and Ugly Duckling transformation end the shield. It protects against captures by a move, a law, a duel or a Blunderbuss shot.
+- **Check-safety:** a shielded pawn can still give check and block attacks. Pawns are the only pieces that can receive a new Tin Soldier shield.
 - **Engine:** `targets()` skips a shielded target square when building captures, also in `attack` mode, so `threat()` agrees.
 
 ### 2.2 Red Cloak (Epic, Status): taunt
@@ -153,8 +153,8 @@ Full list (44):
 | Category | Cards |
 |---|---|
 | Movement (23) | Rain Boots N, Tiptoe N, Moon Courier N, Silk Slippers N, Cold Feet R, Leap Year R, Stage Fright R, Long Lunch R, Castle Stile R, Iron Forehead R, Understudy R, Rope Bridge R, Masquerade E, Echoing Hooves E, Silver Anchor E, Royal Escort E, Broken Compass M, Trapdoor M, Moon Ferry M, Looking Glass M, Orbital Crown M, Royal Holiday M, The Bell Tower L |
-| Status (7) | Tin Soldier R, Red Cloak E, Ugly Duckling E, Blunderbuss M, Snare M, Love Potion J, Plague Rat J |
-| Board (4) | Drummer Boy E, Ashen Foal L, Changeling J, Here Be Dragons J |
+| Status (7) | Tin Soldier L, Red Cloak E, Ugly Duckling E, Blunderbuss M, Snare M, Love Potion J, Plague Rat J |
+| Board (4) | Drummer Boy E, Ashen Foal R, Changeling J, Here Be Dragons J |
 | Hand (3) | Second Post N, Lost and Found R, Pickpocket E |
 | Tempo (3) | Pocket Watch N, Borrowed Banners L, Treaty of Two Crowns L |
 | Worlds (4) | Trial by Combat C, Crown Run C, Claim the Throne C, Pandemonium C |
@@ -237,7 +237,7 @@ Short form: **Why** (the panel's "Why it matters") · **Fine** (fine print rows)
 - **The Bell Tower** (L). Why: a rook gains the knight's jump for one move, reaching squares no rook ever reaches. Fine: can capture; law; rook slot. Demo: rook a1 jumps to b3, forking.
 
 #### Status
-- **Tin Soldier** (R). Why: protect the piece your plan needs for two of their turns. Fine: not on kings; the piece still blocks and gives check; it can't be captured at all, including by duel or Blunderbuss; never a law. Demo: the shielded knight sits in front of an attacking queen; the queen's capture squares skip it.
+- **Tin Soldier** (L). Why: protect a pawn as it advances. Fine: five opposing turns or until promotion or transformation. The pawn still blocks and gives check. Demo: the queen's capture squares skip the shielded pawn.
 - **Red Cloak** (E). Why: force your opponent to take bait, pulling a piece off defence. Fine: they must capture it if any legal move can; escaping check comes first; never a law. Demo: a cloaked bishop is taken by the rook, and the back rank opens.
 - **Ugly Duckling** (E). Why: a lowly pawn grows into a random piece after two captures. Fine: the card's own capture counts; random knight, bishop, rook or queen; a normal promotion first ends it; never a law. Demo: two captures, then a puff and a rook.
 - **Blunderbuss** (M). Your king can shoot its checker on the equip turn. The equipped gun guards a two-square line over a clear middle square for 5 turns. Demo: king on e1 equips and shoots the checking rook on e3, then fires at c3.
@@ -247,14 +247,14 @@ Short form: **Why** (the panel's "Why it matters") · **Fine** (fine print rows)
 
 #### Board
 - **Drummer Boy** (E). Why: a free pawn on your second rank, to plug a hole or block a check. Fine: you pick the square; in check only blocking squares; the pawn can give check; never a law. Demo: a pawn appears on f2, blocking a bishop check.
-- **Ashen Foal** (L). Why: a knight that captures leaves a pawn behind where it started. Fine: only if the knight wins the capture (a won duel counts); not on rank 1 or 8; Unhinged knight slot, not a Pandemonium law. Demo: knight takes on e5 and a pawn rises on d3.
+- **Ashen Foal** (R). Why: a knight that captures leaves a pawn behind where it started. Fine: only if the knight wins the capture (a won duel counts); not on rank 1 or 8; Unhinged knight slot, not a Pandemonium law. Demo: knight takes on e5 and a pawn rises on d3.
 - **Changeling** (J). Why: one of your pieces and one of theirs trade places at random. Fine: no kings; a pawn never lands on an end rank; only swaps that keep your king safe; can give check or mate; never a law. Demo: your knight and their rook swap.
-- **Here Be Dragons** (J). Fusing costs the other knight and a bishop. The Dragon moves like a knight and can spend a move burning a distant enemy pawn. A knight or another Dragon can capture it before two fireball hits. While it lives, enemy pawns have Cold Feet, including home-rank promotion. Enemy rooks fire along the rank or file through pieces and stay in place. The demo shows the fusion, a burn across the board, two fireball hits, and a bishop capture.
+- **Here Be Dragons** (J). Fusing costs the other knight and a bishop. The Dragon moves like a knight and can spend a move burning a distant enemy pawn. A knight or another Dragon can capture it before two fireball hits. While it lives, enemy pawns have Cold Feet, including home-rank promotion. As approved on 2026-12-19, an opposing rook can hit one Dragon anywhere on the board and stays in place. The demo shows the fusion, a burn across the board, two fireball hits, and a bishop capture.
 
 #### Hand
 - **Second Post** (N). Why: a normal move plus a card: pure value. Fine: any normal move; with an empty deck you draw nothing; online your opponent sees that you drew, not what; never a law. Demo: (mockup) a pawn move, then a card slides into the hand.
 - **Lost and Found** (R). Why: get back a card you already used. Fine: a random used card (not this one) is shuffled into your deck; needs at least one other used card; never a law. Demo: a used card flies from the pile into the deck.
-- **Pickpocket** (E). Why: your opponent loses a random card from their hand. Fine: random; it goes face up to their used pile; with an empty hand nothing happens; never a law. Demo: a card leaves their hand face up.
+- **Pickpocket** (E). Why: your opponent loses a random card from their hand. Both players see the discard. Only played cards enter the pile used by Lost and Found. With an empty hand nothing happens. Demo shows a card leaving their hand face up.
 
 #### Tempo
 - **Pocket Watch** (N). Why: buy time while still playing a move. Fine: Standard: +5 s on your next turn only; Classic: +5 s on your clock at once; never a law. Demo: a move, then the clock gains a "+5 s next turn" pill.
@@ -290,7 +290,7 @@ Plates for the nine new cards follow `docs/review/plate-brief.md`; the mockup us
 
 **Engine model (decisions I made):**
 - `s.status` is an array of `{kind, at, owner, plies?, n?, seat?}`; it is absent until the first status (ordinary chess never gets the field). Kinds are never card ids (the server's leak audit treats card ids as leaks, as with Changeling's `trade`): `shield` (Tin Soldier), `taunt` (Red Cloak), `cygnet` (Ugly Duckling), `gun` (Blunderbuss), `charm` and `follower` (Love Potion), `sick` (Plague Rat), `trap` (Snare). `owner` is an army. Piece statuses travel with their piece (moves, castling rook, Understudy, Changeling trade) and vanish with it; `snare` stays on its square.
-- `plies` counts positions left. Each `resolveMove` first ticks every existing status (minus 1, gone at 0), then adds the card's new statuses at full count. Tin Soldier 3 (covers the opponent's next two turns), Red Cloak 1, Blunderbuss and Love Potion 8 (gone after the owner's fifth move, the card's own turn being the first), Plague 6, Duckling and Snare none.
+- `plies` counts positions left. Each `resolveMove` first ticks every existing status (minus 1, gone at 0), then adds the card's new statuses at full count. Tin Soldier 9 (covers the opponent's next five turns), Red Cloak 1, Blunderbuss and Love Potion 8 (gone after the owner's fifth move, the card's own turn being the first), Plague 6, Duckling and Snare none.
 - Order inside `resolveMove`: move; card board effects (Ashen Foal, Drummer Boy, conversion or defection, duckling count); tick (plague deaths); snare spring on the moved piece (tested on that board, so it is exact); new statuses; plague spread from every piece infected before the spread step (no chaining in one ply). Plague on a piece that is no longer a pawn, knight or rook is cured.
 - **Red Cloak:** forced only when a no-card move (laws included) can capture the cloaked piece; then every legal move, with any card, must capture it. `legal()` does not know the hand, so a capture only a card could make does not force. Cached per state by board signature.
 - **Blunderbuss:** the king stays on its square and removes the target through a `shot` effect. An immediate shot from hand equips the gun on the same square. The shot scores like a capture and opens no duel. An equipped gun counts as an attack for check and king safety.
@@ -310,7 +310,7 @@ Plates for the nine new cards follow `docs/review/plate-brief.md`; the mockup us
 - Card id `dragon` (Jester, Board, 92 characters), in `PLAIN` (its move is a plain knight move; removing your own pieces never makes an illegal move legal), never a law. Piece letter `d`/`D`. Effect kinds `fuse {at, lost: [knight, bishop]}`, `burn {at, piece}`, `scorch {at, n}`; status `{kind: 'scorch', at, owner: the firing army, n}`. None is a card id.
 - **Playable** on one of exactly two knights of the army that also has a bishop (three knights after promotions: unplayable). The knight makes a normal knight move (a capture too) and becomes a Dragon on its square; the army's other knight and a bishop go. **Bishop pick:** with two or more bishops the mover picks one (`picks()`, session kind `fuse`), offered only if the whole move leaves the king safe; with one bishop it goes without a pick. `legal()` needs one safe bishop (`fuseBishops` simulates the whole move, statuses included). A repelled knight (Trial by Combat) fuses nothing and costs nothing else.
 - **Ranged moves** (`ranged(s,i,j)`, read from the board): a Dragon on an enemy pawn burns it (`burn`), a rook on an enemy Dragon with fewer than two marks throws a fireball (`fire`). `advance()` leaves the mover in place. Neither opens a duel. A burn scores the pawn for the mover; a fireball scores nothing and `hits()` does not count it as a capture (Red Cloak). A fireball needs no card and can't be a card's move; status cards never burn (they move their piece).
-- **Capture rule:** `targets()` drops captures of an enemy Dragon with fewer than two marks unless the mover is a knight or a Dragon (non-attack mode only, so `threat()` is unchanged). Knight cards and knight laws (Stage Fright, Moon Courier, Echoing Hooves, Moon Ferry, Ashen Foal) don't apply to a Dragon; Tin Soldier and Red Cloak may move one; the plague never infects one (a fused sick knight is cured).
+- **Capture rule:** `targets()` drops captures of an enemy Dragon with fewer than two marks unless the mover is a knight or a Dragon (non-attack mode only, so `threat()` is unchanged). Knight cards and knight laws (Stage Fright, Moon Courier, Echoing Hooves, Moon Ferry, Ashen Foal) don't apply to a Dragon. Red Cloak can move a Dragon. The plague never infects a Dragon, and a fused sick knight is cured.
 - **The curse:** a pawn has Cold Feet while the other army has a Dragon on the board (computed in `targets()`, not stored), home-rank promotion included.
 - **Values:** fighter health 15; material 6 (session and server `MATERIAL`; my call, between a rook and a queen; Playtest 3 may tune it).
 - **Review (Opus high, no important findings; fuzz of about 4.6 million legal moves and 64,000 random-game plies, all clean):** the card's move is a plain knight jump only. Under Pandemonium an Understudy swap with your own bishop used to remove the wrong bishop. A fireball may hit a shielded Dragon, and an Ashen Foal law still leaves a pawn when the fusing knight captures. The Solo playtest follow-up made Dragons immune to Love Potion.

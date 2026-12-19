@@ -4,6 +4,8 @@ Status: the user made decisions D1-D8 and approved the stage plan on 2026-12-11.
 
 Sources: Playtest 1 future improvements and Playtest 2 fixes in `docs/status.md`. Design items 6, 7 and 9 come from `docs/review/playtest-2.md`. The untracked ideas file `docs/ideas/chaos.md` was written by another session. The parts used here are restated in this document, so this file stands on its own.
 
+**2026-12-19 playtest follow-up:** Treaty of Two Crowns is temporarily unavailable for new decks and rematches. It remains inspectable in Collection, and cards already in active matches still play normally. Saved drafts drop only the Treaty copies. Import flags Treaty in old codes. Tin Soldier remains available during balance design.
+
 ## 0. Decisions (user, 2026-12-11)
 
 | # | Question | Decision |
@@ -113,7 +115,7 @@ All follow the engine rule: one card is one move. Effects ride on that move.
 | post | Second Post | Normal | Make a normal move, then draw a card. | effect `draw` (no Chaos die unless the card drawn is Chaos, as today) |
 | found | Lost and Found | Rare | Make a normal move, then shuffle one of your used cards back into your deck. | effect `return`: random card from the mover's used pile (not itself), inserted at a random deck position. Unplayable with an empty used pile. |
 | drummer | Drummer Boy | Epic | Make a normal move, then place a pawn on an empty square of your second rank. | effect `place`: new phase `place` (like promote) where the mover picks the square. The placed pawn may give check. If no square is empty the card is unplayable. Online: the placement rides in the move message. |
-| pickpocket | Pickpocket | Epic | Make a normal move; your opponent discards a random card. | effect `discard` with server randomness. The discarded card goes to the opponent's used pile. |
+| pickpocket | Pickpocket | Epic | Make a normal move; your opponent discards a random card. | effect `discard` with server randomness. Both players see the discard, which is ineligible for Lost and Found. |
 | understudy | Understudy | Rare | Swap two of your adjacent non-king pieces. | move i to j onto a friendly piece; `advance` swaps. Must not leave own king in check. |
 | bridge | Rope Bridge | Rare | A rook may pass through one friendly piece. | slide generator that skips one friendly piece |
 | holiday | Royal Holiday | Mythic | Your king may jump as a knight, not into check. | knight targets for `k`. Not castling. |

@@ -251,6 +251,8 @@ test('validDeck: bad ids, outside preset, over quota, copy limit, bad settings',
   assert.equal(validDeck(deck, rapid), false);
   // Legendary cap is one copy.
   assert.equal(makeDecks(rapid).cap('tower'), 1);
+  assert.equal(makeDecks(rapid).cap('tin'), 1);
+  assert.equal(makeDecks(rapid).cap('phoenix'), 2);
   // Settings are validated, never defaulted.
   assert.equal(validDeck(starter, null), false);
   assert.equal(validDeck(starter, {format: 'Bullet', preset: 'Chaos'}), false, 'Chaos without a world');

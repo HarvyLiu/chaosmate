@@ -43,6 +43,14 @@ async function desktop() {
   const page = await openCollection({width: 1440, height: 900});
   try {
     ok(await page.eval('document.querySelectorAll(".cl-tile").length') === 45, '45 tiles');
+    ok(await page.eval(() => {
+      const treaty = document.querySelector('.cl-tile[data-id=swap]');
+      return treaty.classList.contains('is-out') &&
+        treaty.querySelector('.cl-tile__cap').textContent === CM.t('collection.why.disabled') &&
+        CM.decks.pool().includes('tin');
+    }), 'Treaty remains visible with its disable reason while Tin Soldier is available');
+    ok(await page.eval(() => ['tin', 'phoenix'].map(id => document.querySelector(`.cl-tile[data-id="${id}"]`).dataset.rank).join() === '4,1'),
+      'Tin Soldier is Legendary and Ashen Foal is Rare in Collection');
     const o = await page.eval(overflow);
     ok(!o.scroll && !o.wide, '1440x900 overflow ' + JSON.stringify(o));
     ok(await page.eval('document.querySelector(".cl-deck__name").textContent') === "White's deck", 'deck name');
@@ -189,14 +197,14 @@ async function desktop() {
     const out = await page.eval(() => {
       const outs = [...document.querySelectorAll('.cl-tile.is-out')], heading = document.querySelector('[data-group="out"]');
       const top = heading.getBoundingClientRect().top;
-      return {n: outs.length, ranksOk: outs.every(t => cards[t.dataset.id][0] === 5), below: outs.every(t => t.getBoundingClientRect().top > top), shown: !heading.hidden,
+      return {n: outs.length, worlds: outs.filter(t => cards[t.dataset.id][0] === 5).length, below: outs.every(t => t.getBoundingClientRect().top > top), shown: !heading.hidden,
         summary: document.querySelector('.cl-summary__text').textContent, off: document.querySelectorAll('.cl-quota__item.is-off').length};
     });
-    ok(out.n === 4 && out.ranksOk && out.below && out.shown, 'Chaos: the 4 world cards in the "Not allowed" group ' + JSON.stringify(out));
+    ok(out.n === 5 && out.worlds === 4 && out.below && out.shown, 'Chaos: four worlds and Treaty in the Unavailable group ' + JSON.stringify(out));
     ok(out.summary === 'Blitz \u00b7 Chaos \u00b7 10-card decks' && out.off === 1, 'summary and quotas follow settings');
     ok(await page.eval(() => { CM.decks.remove('White', 'changeling'); return CM.decks.add('White', 'changeling') && CM.decks.get('White').includes('changeling'); }), 'a Chaos-preset deck can hold the Jester card');
     await page.eval('CM.settings.set({preset: "Unhinged"})'); await page.wait(300);
-    ok(await page.eval('[...document.querySelectorAll(".cl-tile.is-out")].map(t => t.dataset.id).join() === "chaos"'), 'Unhinged: only Pandemonium is not allowed');
+    ok(await page.eval('[...document.querySelectorAll(".cl-tile.is-out")].map(t => t.dataset.id).sort().join() === "chaos,swap"'), 'Unhinged: Pandemonium and Treaty are unavailable');
     await page.eval('CM.settings.set({preset: "Chaos"})'); await page.wait(300);
     await page.eval('document.querySelector("[data-group=out]").scrollIntoView({block: "start"})'); await page.wait(100);
     await page.screenshot(path.join(SHOTS, 'collection-chaos-1440x900.png'));
@@ -205,7 +213,7 @@ async function desktop() {
     await page.eval('CM.settings.set({clock: "game", preset: "Standard"})'); await page.wait(300);
     const churn = await page.mutations.stop();
     ok(churn['.cl-tile'] === 0, 'settings change keeps tile nodes: ' + JSON.stringify(churn));
-    ok(await page.eval('document.querySelectorAll(".cl-tile.is-out").length === 0 && document.querySelector("[data-group=out]").hidden'), 'Standard: no excluded cards');
+    ok(await page.eval('[...document.querySelectorAll(".cl-tile.is-out")].map(t => t.dataset.id).join() === "swap" && !document.querySelector("[data-group=out]").hidden'), 'Standard: only Treaty is unavailable');
 
     // Reset to starter (confirm) then back to setup with an updated status.
     await page.click('[data-reset]');

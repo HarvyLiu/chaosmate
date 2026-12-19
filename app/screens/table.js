@@ -261,12 +261,12 @@
     }
     // Bring the piece elements in line with the engine board. `detail` (a bus 'move' detail)
     // names the primary mover so a promoted pawn keeps its element.
-    function reconcile(detail, animate) {
+    function reconcile(detail, animate, replacedAtSource = false) {
       const b = M.s ? M.s.b : new Array(64).fill('');
       const next = new Array(64).fill(null), free = [], need = [], moves = [];
       for (let i = 0; i < 64; i++) {
         const node = st.pieces[i];
-        if (node && node.dataset.p === b[i]) next[i] = node;
+        if (node && node.dataset.p === b[i] && !(replacedAtSource && detail.from === i)) next[i] = node;
         else if (node) free.push({node, sq: i});
       }
       for (let i = 0; i < 64; i++) if (b[i] && !next[i]) need.push(i);
@@ -433,13 +433,16 @@
       const cue = tutorial ? CM.session.tutorialCue() : -1;
       const words = badges(), pk = placing ? placing.kind || 'place' : '';
       st.squares.forEach((b, i) => {
-        const p = s.b[i], target = all.includes(i), cast = casts.includes(i), movable = myTurn() && CM.session.movable(i);
+        const pick = cardOnly.includes(i) && !!placing;
+        // Placement and snare choices are empty after the previewed move.
+        const p = pick && (pk === 'place' || pk === 'snare') ? '' : s.b[i];
+        const target = all.includes(i), cast = casts.includes(i), movable = myTurn() && CM.session.movable(i);
         const t = b.classList;
         t.toggle('is-last', !!lm && (i === lm.from || i === lm.to));
         t.toggle('is-sel', i === sel);
         t.toggle('is-dot', target && !p);
         // Love Potion's picks are occupied squares: they take the corner diamond, as a card capture does.
-        t.toggle('is-cap', (cast && sel < 0) || (target && !!p) || (!!placing && cardOnly.includes(i) && !!p));
+        t.toggle('is-cap', (cast && sel < 0) || (target && !!p) || (pick && !!p));
         t.toggle('is-card', cast || cardOnly.includes(i));
         t.toggle('is-check', check && i === kingAt);
         t.toggle('is-lesson-cue', i === cue);
@@ -454,7 +457,7 @@
         }
         if (marker) marker.hidden = !fightTargets.has(i);
         const who = p ? CM.t('table.sq.piece', {sq: square(i), ownerSeat: side(p), kindPiece: p}) : CM.t('table.sq.empty', {sq: square(i)});
-        const hint = placing && cardOnly.includes(i) ? CM.t(HINT[pk] || HINT.place) : target ? CM.t(fightTargets.get(i) || (cardOnly.includes(i) ? 'table.sq.hint.card' : 'table.sq.hint.legal')) : '';
+        const hint = pick ? CM.t(HINT[pk] || HINT.place) : target ? CM.t(fightTargets.get(i) || (cardOnly.includes(i) ? 'table.sq.hint.card' : 'table.sq.hint.legal')) : '';
         const splitLabel = cast ? CM.t(sel < 0 ? 'table.split.cast' : 'table.split.landing') :
           i === partner ? CM.t(merge < 0 ? 'table.split.partner' : target ? 'table.split.either' : 'table.split.merge') : '';
         const label = [who, i === sel ? CM.t('table.sq.selected') : '', splitLabel, i === merge ? '' : hint,
@@ -693,15 +696,19 @@
         if (st.pieces[d.from]) st.pieces[d.from].classList.add('is-drag');
       }
       const node = st.pieces[d.from];
-      if (node && M.phase === 'play') node.style.transform = `translate(${dx}px, ${dy}px)`;
+      if (node && M.phase === 'play') {
+        const to = sqAt(e.clientX, e.clientY);
+        const aiming = st.squares[to]?.classList.contains('is-target') && ranged(M.s, d.from, to, CM.session.armed());
+        node.style.transform = aiming ? '' : `translate(${dx}px, ${dy}px)`;
+      }
     });
     // Snap the dragged piece home (animated unless reduced motion) and forget the drag.
-    function snapHome(node) {
+    function snapHome(node, animate = true) {
       if (!node) return;
       if (node.isConnected && node.style.transform) {
         const from = node.style.transform;
         node.style.transform = '';
-        if (!reduced()) node.animate([{transform: from}, {transform: 'none'}], {duration: 120, easing: CM.motion.ease.inPlace});
+        if (animate && !reduced()) node.animate([{transform: from}, {transform: 'none'}], {duration: 120, easing: CM.motion.ease.inPlace});
       }
       node.classList.remove('is-drag');
     }
@@ -723,12 +730,19 @@
       const node = st.pieces[d.from];
       const to = sqAt(e.clientX, e.clientY);
       if (to >= 0 && to !== d.from && M.phase === 'play' && M.selected === d.from &&
-          (CM.session.targets().all.includes(to) || CM.session.mergeTarget() === to)) selectSquare(to);
+          (CM.session.targets().all.includes(to) || CM.session.mergeTarget() === to)) {
+        // A ranged drop aims from the origin. Restore that square before any preview or effects.
+        if (ranged(M.s, d.from, to, CM.session.armed())) snapHome(node, false);
+        selectSquare(to);
+      }
       snapHome(node);
     }
     el.board.addEventListener('pointerup', e => endDrag(e, false));
     el.board.addEventListener('pointercancel', e => endDrag(e, true));
-    el.board.addEventListener('lostpointercapture', e => { if (st.drag && e.pointerId === st.drag.id) cancelDrag(); });
+    el.board.addEventListener('lostpointercapture', e => {
+      // A touch's starting square can lose its implicit capture when the board takes over.
+      if (e.target === el.board && st.drag && e.pointerId === st.drag.id) cancelDrag();
+    });
     el.board.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !st.drag) hoverAt(-1); ghostAt(-1); });
 
     // ---------- Drummer Boy placement (M3 stage 2) ----------
@@ -749,11 +763,12 @@
     }
     function startPreview(d) {
       endPreview(true);
+      if (ranged(M.s, d.from, d.to, CM.session.armed())) return;
       const node = st.pieces[d.from], cap = st.pieces[d.to];
       if (!node) return;
       place(node, d.to);
       if (cap) cap.classList.add('is-previewed');
-      st.preview = {from: d.from, node, cap};
+      st.preview = {from: d.from, to: d.to, node, cap};
     }
     // back: return the piece to its square (Back, a refused online move, a duel); otherwise the move commits.
     function endPreview(back) {
@@ -771,7 +786,7 @@
       if (show) { st.pick = PICK[kind] || PICK.place; askText(); }
       if (el.ask.hidden === !show) return;
       el.ask.hidden = !show;
-      if (show && !reduced()) el.ask.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 200, easing: CM.motion.ease.enter});
+      if (show && !reduced()) el.ask.animate([{opacity: 0, translate: '0 8px'}, {opacity: 1, translate: 'none'}], {duration: 200, easing: CM.motion.ease.enter});
     }
 
     // ---------- Laws: Pandemonium (M3 stage 2) and the Unhinged table (docs/design/table-rules.md) ----------
@@ -919,11 +934,17 @@
       const beat = reduced() ? 150 : d.card ? 480 : 260;
       if (token) cancelDrag();
       closeMergeChoice();
-      const view = CM.fx?.enabled() && CM.fx.prepare(d, st.pieces, !!st.preview, cell);
-      endPreview(false); ask(false);
+      const preview = st.preview;
+      // When Drummer Boy refills the starting square, the pawn there is a new piece.
+      const replacedAtSource = d.piece?.toLowerCase() === 'p' && d.card === 'drummer' && d.outcome !== 'defended' &&
+        M.s.b[d.to] === d.piece && M.lastMove?.effects?.some(e => e.kind === 'place' && e.at === d.from);
+      const restorePreview = preview && (preview.from !== d.from || preview.to !== d.to ||
+        !replacedAtSource && M.s.b[preview.from] === preview.node.dataset.p);
+      const view = CM.fx?.enabled() && CM.fx.prepare(d, st.pieces, !!preview && !restorePreview, cell);
+      endPreview(restorePreview); ask(false);
       if (d.card && M.s && M.s.mode === 'chaos' && (M.s.laws || []).includes(d.card) && !st.lawBy[d.card]) st.lawBy[d.card] = d.army;
       if (d.card && M.s && M.s.table === 'unhinged' && M.s.lastMove && M.s.lastMove.law) st.lawBy[d.card] = d.army;
-      reconcile(d, !view || view.glide || view.ranged);
+      reconcile(d, !view || view.glide || view.ranged, replacedAtSource);
       if (view) view.nodes = st.pieces;
       laws(true);
       objective(true);

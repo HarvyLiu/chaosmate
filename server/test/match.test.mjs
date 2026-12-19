@@ -83,6 +83,13 @@ test('lobby: create, join, hello, ready; v and expiresAt rules', () => {
   expectError(r, 'White', 'bad_deck', room);
   r = go(room, 'White', {t: 'ready', deck: [...decks.White.slice(1), 'nope']}, T0 + 3000, rnd);
   expectError(r, 'White', 'bad_deck', room);
+  const legacyDeck = [...decks.White.slice(1), 'swap'];
+  expectError(go(room, 'White', {t: 'ready', deck: legacyDeck}, T0 + 3000, rnd), 'White', 'bad_deck', room);
+  const old = json(room);
+  Object.assign(old.seats.White, {ready: true, deck: legacyDeck});
+  const checked = R.alarm(old, {now: T0 + 3000, random: rnd});
+  assert.equal(checked.room.seats.White.deck, null);
+  assert.equal(msgsTo(checked.out, 'White', 'lobby')[0].lobby.seats.White.ready, false);
   room = go(room, 'White', {t: 'ready', deck: decks.White}, T0 + 3000, rnd).room;
   room = go(room, 'Black', {t: 'ready', deck: decks.Black}, T0 + 4000, rnd).room; // Black not connected yet
   assert.equal(room.state, 'ready'); assert.equal(room.v, 0); assert.equal(room.expiresAt, T0 + 4000 + 15 * MIN);
@@ -873,15 +880,23 @@ test('Cards A: Drummer Boy placement rides in the move; a missing, wrong or stra
   assert.deepStrictEqual(r.room.m.used.White, ['drummer']);
 });
 
-test('Cards A: Pickpocket discards a random card of the other seat to its public used pile', () => {
-  const room = cardsA({White: ['pickpocket'], Black: ['boots', 'tiptoe']});
+test('Cards A: Pickpocket reveals the discard without making Lost and Found playable', () => {
+  const room = cardsA({White: ['pickpocket'], Black: ['found', 'tiptoe']});
   const r = go(room, 'White', mvA(room, 52, 36, 'pickpocket'), T0 + 1000, () => 0.9);
-  assert.deepStrictEqual(r.room.m.hands.Black, ['boots']); assert.deepStrictEqual(r.room.m.used.Black, ['tiptoe']);
+  assert.deepStrictEqual(r.room.m.hands.Black, ['found']); assert.deepStrictEqual(r.room.m.used.Black, []);
   for (const seat of ['White', 'Black']) {
     const u = msgsTo(r.out, seat, 'update')[0];
     assert.deepStrictEqual(u.events.find(e => e.name === 'effect').detail, {kind: 'discard', seat: 'Black', id: 'tiptoe'}, seat);
-    assert.deepStrictEqual(u.view.used.Black, ['tiptoe']);
+    assert.deepStrictEqual(u.view.used.Black, []);
   }
+  const msg = mvA(r.room, 12, 28, 'found');
+  expectError(go(r.room, 'Black', msg, T0 + 2000), 'Black', 'illegal', r.room);
+  const old = json(r.room);
+  delete old.m.playedOnly;
+  old.m.used.Black.push('tiptoe');
+  const migrated = go(old, 'Black', msg, T0 + 2000);
+  expectError(migrated, 'Black', 'illegal', old);
+  assert.deepStrictEqual(migrated.room.m.used, {White: ['pickpocket'], Black: []});
 });
 
 test('Cards A: Second Post draws an extra card that only its owner can see', () => {

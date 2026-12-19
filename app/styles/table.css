@@ -588,6 +588,10 @@ html.is-portrait[data-screen="table"] #toast { bottom: max(12px, env(safe-area-i
   padding: 10px 12px 10px 16px; border-radius: var(--radius-panel);
   background: var(--cream-1); color: var(--ink-0); box-shadow: 0 4px 0 var(--felt-0), var(--shadow-soft);
 }
+.is-compact .tbl__ask {
+  grid-area: hand; position: relative; inset: auto; transform: none;
+  align-self: center; flex-direction: column; align-items: stretch; width: auto; max-width: none;
+}
 .tbl__ask-text { display: grid; gap: 2px; }
 .tbl__ask-text strong { font: 800 1rem/1.15 var(--font-display); }
 .tbl__ask-text span { font-size: .85rem; color: var(--ink-1); }

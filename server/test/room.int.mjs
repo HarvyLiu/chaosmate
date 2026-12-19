@@ -581,7 +581,7 @@ it('leave: joiner frees the seat in the lobby; creator leaving closes the room',
 // 18-card White deck valid for Rapid Standard; with fool's mate on board none of these cards gives
 // White a move (boots, retreat, compass, mask, tower and orbit would), so ending() scans all of them.
 const CPU_DECK = ['watch', 'watch', 'tiptoe', 'relay', 'slip', 'leap', 'feint', 'lance', 'vault', 'ram',
-  'echo', 'anchor', 'escort', 'tunnel', 'ferryman', 'mirror', 'phoenix', 'borrow'];
+  'echo', 'anchor', 'escort', 'tunnel', 'ferryman', 'mirror', 'tin', 'borrow'];
 let cpuNote = '', cpuChunked = null;
 
 // CMTIME lines (room.js): `move <ms> rules <ms>` per message; `alarm <ms> rules <ms> chunk <n>` per

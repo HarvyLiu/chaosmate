@@ -52,6 +52,13 @@ async function exercise(url, mobile, sharedCode) {
     const exportValue = () => page.eval(() => document.querySelector('#cl-export-code').value);
 
     await screen('title');
+    equal(await page.eval(() => {
+      CM.settings.set({clock: 'game', format: 'Blitz', preset: 'Standard'});
+      const white = CM.decks.key('White'), black = CM.decks.key('Black');
+      localStorage.cmDecks = JSON.stringify({[white]: ['boots', 'swap', 'watch'], [black]: ['tin']});
+      CM.decks.reload();
+      return JSON.stringify([CM.decks.get('White'), CM.decks.get('Black')]);
+    }), JSON.stringify([['boots', 'watch'], ['tin']]), 'saved draft keeps cards after Treaty and keeps Tin Soldier');
     await page.eval(() => {
       CM.settings.set({clock: 'game', format: 'Blitz', preset: 'Standard'});
       CM.decks.randomize('White', () => .27);
@@ -97,7 +104,8 @@ async function exercise(url, mobile, sharedCode) {
       await tell('copied');
       equal(await page.eval(() => copiedDeck), fullCode, 'clipboard receives the complete code');
     }
-    const incoming = sharedCode || 'CM1:boots,watch,boots';
+    const canonical = sharedCode || 'CM1:boots,watch,boots';
+    const incoming = mobile ? canonical.replace(/^CM1:/, 'cm1:') : canonical;
     const padded = '  ' + incoming + '\n';
     if (mobile) {
       await press('[data-import]');
@@ -161,6 +169,7 @@ async function exercise(url, mobile, sharedCode) {
       ['CM1:boots,,watch', 'syntax'],
       ['xx' + ' '.repeat(1023), 'length', {max: 1024}],
       ['CM1:bogus', 'unknown', {id: 'bogus'}],
+      ['CM1:swap,boots', 'rule', {name: 'Treaty of Two Crowns', reason: 'Temporarily disabled'}],
       ['CM1:boots,boots,boots', 'rule', {name: 'Rain Boots', reason: 'Copy limit'}],
       ['CM1:boots,boots,watch,watch,tiptoe,relay', 'rule', {name: 'Moon Courier', reason: 'Normal limit'}],
       ['CM1:' + Array(11).fill('boots').join(','), 'size', {size: 10}]

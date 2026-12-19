@@ -1,6 +1,40 @@
 # Chaosmate status
 
-## Current milestone — Public spectator discovery (2026-12-17)
+## Current milestone — Playtest fixes built locally (2026-12-20)
+
+### Tin Soldier, Ashen Foal, and Red Cloak
+
+- The user approved both the rarity swap and the pawn-only shield. Tin Soldier is Legendary and moves a pawn, protecting it for five opposing turns. Promotion or Ugly Duckling transformation clears the shield. Existing shields retain their stored durations. The queen on d6 can no longer use Tin Soldier to make Qe7 an artificial mate.
+- Ashen Foal is Rare and follows the usual rarity rule in Unhinged's knight slot. Decks allow one Tin Soldier or up to two Ashen Foal copies subject to rank quotas. Saved decks and old share codes use the existing validation. The Worker clears any invalid ready deck before match start or rematch.
+- Red Cloak's status ring and chip share one red token on the match board and the Help demo. English card copy and the demo describe the pawn shield. Traditional Chinese text was imported through the review-sheet tool. Reviewed the badge on a 390 px phone layout in English and the Traditional Chinese Help demo in dark mode. Physical phones remain untested.
+- Local engine `8c741aea` passed 211 engine, fighter, and Solo tests, 128 Worker unit tests, and all 24 Wrangler integration cases. The isolated rerun passed after one Split Crown benchmark flagged a stray frame during the concurrent run. The Table audit passed 230 checks, Collection 104, deck sharing 82, strict i18n 62, bilingual DOM 270, FX 61, and the board-effects audit 80 scenes. Smoke passed 18 checks with 362 local and 133 Online flow checks. Production still runs the spectator release. Release the site and Worker together when approved.
+
+### Placement display fixes
+
+- Reproduced a landscape phone layout where the pick prompt covered legal Snare squares. The prompt now sits beside the board in compact landscape. Drummer Boy and Snare use the empty-square marker and label for the mover's vacated square. When Drummer Boy places a pawn there, the original pawn stays at its destination and the new pawn appears at the origin. Placement and transformation cards fade at the hand in the phone layouts so the board stays visible.
+- Chrome touch verified Drummer Boy at 390 px portrait and Snare at 740 × 390 landscape. Reviewed screenshots of both. Table passed 228 checks, Hand passed 322, and the board-effects audit passed 80 scenes plus ranged and touch checks. The engine suite passed 209, strict i18n passed 62, and smoke passed 18 with 362 local and 133 Online flow checks. Physical phones remain untested. The patch is local.
+
+### Earlier fixes in this patch (2026-12-19)
+
+- The user approved a temporary ban on Treaty of Two Crowns for new matches and rematches. Tin Soldier stays available while its balance change is designed. Collection keeps Treaty inspectable and explains why it is unavailable. Saved drafts drop only Treaty copies and keep the remaining card order. Older share codes that include Treaty are flagged on import. The Worker clears an old Ready deck containing Treaty before a match starts. A Treaty already in an active match still works. [Card availability decision](design/chaos-engine.md)
+- The combined local patch uses engine `ef985cd7`. After the Treaty change, 209 engine, fighter, and Solo tests, 128 Worker unit tests, 24 Wrangler integration cases, 82 deck-sharing checks, and 62 strict i18n checks passed.
+- Reproduced a Dragon burn with Drummer Boy that left the Dragon drawn on the pawn's square. A ranged action keeps the shooter on its own square during placement, targeting by drag, and commit. A touch drag also survives when pointer capture transfers from its starting square to the board. Checked Dragon and Blunderbuss placement with effects on and off, a Dragon burn by emulated touch, and 80 board-effects scenes across both orientations and motion modes. Reviewed the 390 px burn screenshot. Physical devices remain untested.
+- Collection passed 103 checks, Table passed 219, and the i18n DOM audit passed 270. Classic and Dragon Online passed 1,001 checks after the view repair. The final smoke run passed 18 checks and included 362 local flow checks and 133 Online flow checks.
+
+- Built the reported fixes in Balanced main-session mode. Pickpocket still reveals its discard and does not add it to the pile that Lost and Found can recover. Old Online rooms clear the used pile for a seat whose pre-update Pickpocket discards cannot be distinguished from played copies. Other seats keep their played cards.
+- The user approved a rook Fireball targeting one enemy Dragon anywhere on the board. The rook stays in place, the move needs no armed card, and the Dragon becomes normally capturable after two hits. Updated the English rules and imported the Traditional Chinese changes through the review sheet.
+- Deck export and clipboard keep the uppercase `CM1:` prefix. Import accepts lowercase `cm1:` from the reported iPhone paste, with the same card ID validation and deck limits.
+- Engine `3716b7ae` passed 209 engine, fighter, and Solo tests, 128 Worker unit tests, 24 local Wrangler integration cases, and 62 strict i18n checks. Production still runs the spectator release. A release of these fixes must update the site and Worker together because the engine hash changed.
+- Classic and Dragon Online passed 1,001 Chrome checks, including Fireballs from different ranks and files. Card Help passed 361 checks and the i18n DOM audit passed 270. Deck sharing passed 78 checks. Reviewed the 390 px Traditional Chinese preview in Chrome after pasting lowercase `cm1:`. A physical iPhone remains untested. Both smoke modes passed 18 checks with 362 local and 133 Online flow checks per run. Reduced motion passed on rerun after one handoff assertion flagged the name Crown Run.
+
+## Spectator mode released (2026-12-18)
+
+- Published the verified spectator tree through PR #2 on `codex/spectator-release`. The release branch used GitHub's no-reply address, and the original local commits and unrelated working edits stayed in place. The required Engine and strict i18n check passed before merge `34c9660`. [Merged PR](https://github.com/HarvyLiu/chaosmate/pull/2)
+- Deployed Worker version `3e45fdf0-2b6d-4d28-b745-81dddb88686e` with engine `65b7fe54` before the Vercel release so both watch routes were ready. A production test room verified the lobby, normal move sync, watch by code, random discovery privacy, watch-ID reconnect, and retirement after the result. [Production Worker](https://chaosmate.chaosmate-play.workers.dev)
+- Vercel marked `34c9660` Ready on the production alias. Ten deployed files matched the release tree. Chrome at 390 px reached the live lobby with the matching engine and verified the Off default and Public setting. The test rooms were closed. [Production site](https://chaosmate.vercel.app) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/3qoVvQCxUnaj7sQWtQdc8JBf69r2)
+- Checked reachable public history for committed environment files and common credential patterns. The token-like matches were a package checksum and test fixtures. Six production requests for private-file or source paths were blocked. Physical-device verification remains open.
+
+## Public spectator discovery (2026-12-17)
 
 - Built Public visibility and **Watch a random match** on top of `6ec7caa` in Balanced main-session mode with zero subagents. Off remains the default. Code-only rooms stay out of discovery. A Public match is discoverable while it is playing and at least one player is connected. The random entry shows a retryable empty state when none are active. [Approved scope and directory design](design/online-spectator.md)
 - A dedicated instance of the existing Gate Durable Object hosts the discovery leases. The Room rechecks the opaque ID and eligibility at connection, retires the entry on match end or when both players disconnect, and issues a fresh ID on restored eligibility or a rematch. Random guests see White and Black in place of nicknames. Reconnect uses the watch ID and the existing read-only public table.

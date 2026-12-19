@@ -427,6 +427,7 @@ async function statusRun(w, h, mobile) {
     ok(m.o[51].chips.length === 2 && m.o[51].rings.length === 2 && m.o[51].chips.join() === '2l,3r' && m.o[51].rings[1].startsWith('r2'), `${tag}: two statuses on one piece: two rings, two chips: ${JSON.stringify(m.o[51])}`);
     ok(m.o[50].chips.join() === '1!l'.replace('l', '') && m.o[50].rings[0].includes('is-dying'), `${tag}: plague on its last turn is urgent: ${JSON.stringify(m.o[50])}`);
     ok(m.o[49].chips.join() === '' && m.o[49].kinds.join() === 'cloak', `${tag}: Red Cloak has a chip with no number: ${JSON.stringify(m.o[49])}`);
+    ok(await page.eval(() => getComputedStyle(document.querySelector('.st-chip[data-st="cloak"]')).backgroundColor === 'rgb(239, 116, 103)'), `${tag}: Red Cloak badge is red`);
     ok(m.o[48].chips.join() === '1/2', `${tag}: Ugly Duckling shows captures of 2: ${JSON.stringify(m.o[48])}`);
     ok(m.o[60].chips.join() === '4' && m.o[59].chips.join() === '2', `${tag}: Blunderbuss and charm show turns left: ${JSON.stringify([m.o[60], m.o[59]])}`);
     ok(m.o[57].chips.length === 0 && m.o[57].rings.join() === 'is-follow:follower', `${tag}: a follower is a dashed ring with no chip: ${JSON.stringify(m.o[57])}`);
@@ -497,6 +498,55 @@ async function pickKinds() {
   });
 }
 
+async function touchPlacement(width, height, card, pick) {
+  await cdp.run(url, {width, height, mobile: true, touch: true}, async page => {
+    await toTable(page);
+    await page.eval(card => {
+      CM.fx.enable(true);
+      CM.session.settle = () => true;
+      const b = Array(64).fill('');
+      b[4] = 'k'; b[60] = 'K'; b[52] = 'P';
+      CM.match.s = {...CM.match.s, b, rights: ''};
+      CM.match.hands.White = [card];
+      CM.bus.emit('reveal', {seat: 'White', newest: null});
+      window.movingPawn = document.querySelector('.pc[data-p="P"]');
+      CM.bus.on('move', () => queueMicrotask(() => {
+        window.cardCoversBoard = document.querySelector('.hand-fly')?.getAnimations()
+          .some(a => a.effect.getKeyframes().some(k => k.transform));
+      }));
+      CM.session.arm(0);
+    }, card);
+    async function tapSquare(i) {
+      const {x, y} = await page.center(`[data-sq="${i}"]`);
+      await page.tap(x, y);
+    }
+    await tapSquare(52);
+    await tapSquare(36);
+    await page.waitFor('CM.match.phase === "place"');
+    await page.wait(220);
+    ok(await page.eval(() => !document.querySelector('[data-ask]').hidden && CM.match.placing.squares.every(i => {
+      const square = document.querySelector(`[data-sq="${i}"]`);
+      const r = square.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('[data-sq]') === square;
+    })), `${card}: the touch prompt leaves all choices reachable`);
+    const origin = await page.eval(() => {
+      const square = document.querySelector('[data-sq="52"]');
+      return square.classList.contains('is-card') && !square.classList.contains('is-cap') && /empty/.test(square.getAttribute('aria-label'));
+    });
+    ok(origin, `${card}: the vacated origin has an empty-square pick marker and label`);
+    await page.screenshot(path.join(shots, `table-touch-${card}-${width}.png`));
+    await tapSquare(pick);
+    await page.waitFor(`CM.match.lastMove?.effects.some(e => e.at === ${pick} && e.kind === ${JSON.stringify(card === 'drummer' ? 'place' : 'trap')})`);
+    ok(await page.eval('cardCoversBoard === false'), `${card}: the played card fades at the hand while the board effect resolves`);
+    if (card === 'drummer') {
+      await page.waitFor(`[...document.querySelectorAll('.pc[data-p="P"]')].some(n => n.style.gridArea === '7 / 5' && n.querySelector('.chessman') && getComputedStyle(n).opacity === '1')`);
+      ok(await page.eval('movingPawn.style.gridArea === "5 / 5" && CM.match.s.b[52] === "P"'), 'drummer: the original pawn stays on e4 while the new pawn appears on e2');
+      await page.screenshot(path.join(shots, `table-touch-${card}-${width}-placed.png`));
+    }
+    clean(page, `${card} touch`);
+  });
+}
+
 // Cards v2 stage 4: a Dragon with one and two scorch marks (ember, then crimson) on the real table, both armies, phone width.
 async function dragonRun(w, h, mobile) {
   const tag = `dragon ${w}x${h}`;
@@ -559,6 +609,8 @@ async function dragonRun(w, h, mobile) {
   await statusRun(1280, 800, false);
   await statusRun(390, 844, true);
   await pickKinds();
+  await touchPlacement(390, 844, 'drummer', 52);
+  await touchPlacement(740, 390, 'snare', 59);
   await dragonRun(390, 844, true);
   await dragonRun(1280, 800, false);
   await layout(1440, 900, false, true);

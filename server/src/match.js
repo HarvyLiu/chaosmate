@@ -324,7 +324,7 @@ function startMatch(room, now, random) {
   const m = {
     s: newGame({mode: opening, table: preset === 'Unhinged' ? 'unhinged' : null}), hands: {White: [], Black: []}, decks: {White: [], Black: []},
     clocks: {White: 0, Black: 0}, scores: {White: 0, Black: 0}, result: '', lastMove: null, history: [],
-    used: {White: [], Black: []}, fresh: {White: false, Black: false}, fight: null, drawOffer: null, positions: {},
+    used: {White: [], Black: []}, playedOnly: true, fresh: {White: false, Black: false}, fight: null, drawOffer: null, positions: {},
     format, preset, phase: 'play', running: null, since: now,
     clock: std ? 'move' : 'game', moveSec: std ? room.settings.moveSec : null, deckSize: std ? room.settings.deckSize : null
   };
@@ -364,11 +364,44 @@ function finish(room, result, now) {
   return {name: 'over', detail: {result}};
 }
 
+// Older rooms mixed Pickpocket discards into the played pile. The move log records the play
+// but cannot identify every discarded copy or each earlier return. Clear only affected piles.
+function migrateUsed(room) {
+  const m = room.m;
+  if (!m || m.playedOnly) return;
+  m.playedOnly = true;
+  const used = usedOf(m);
+  const affected = SEATS.filter(seat => used[seat].length &&
+    (!m.history || m.history.some(move => move.card === 'pickpocket' && move.seat !== seat)));
+  if (!affected.length) return;
+  for (const seat of affected) used[seat] = [];
+  m.positions = {};
+  countPosition(m.positions, m);
+  if (room.pending) {
+    room.pending.repeated = false;
+    if (affected.includes(room.pending.next)) room.pending.cards = room.pending.cards.filter(card => card !== 'found');
+  }
+}
+
 // Time-driven changes, in the order they fell due. Returns {room, out}; room may be null.
 function due(input, now, random) {
   if (!input) return {room: input, out: []};
   const room = clone(input);
   const out = [];
+  migrateUsed(room);
+  if (room.state !== 'playing' && SEATS.some(seat => room.seats[seat].deck)) {
+    const decks = makeDecks(room.settings);
+    let changed = false;
+    for (const seat of SEATS) {
+      const player = room.seats[seat];
+      if (!player.deck || (player.deck.length === decks.size() && decks.valid(player.deck))) continue;
+      player.deck = null;
+      player.ready = false;
+      room.rematch[seat] = false;
+      changed = true;
+    }
+    if (changed) out.push(...lobbyOut(room));
+  }
   if (room.state === 'playing' && !room.m.positions) {
     const m = room.m;
     // Older rooms have no private snapshots for past plies. Seed from the current board.
@@ -442,7 +475,9 @@ function autoPlay(room, at, random) {
 
 export function alarm(input, {now, random, chunk: size = CHUNK}) {
   if (!input || !input.pending) return due(input, now, random);
-  const room = clone(input), p = room.pending, chunk = chunkOf(size), n = pendingBatch(room, chunk);
+  const room = clone(input);
+  migrateUsed(room);
+  const p = room.pending, chunk = chunkOf(size), n = pendingBatch(room, chunk);
   const verdict = ending(room.m.s, p.cards.slice(0, n), false);
   p.cards = p.cards.slice(n);
   let r = {room, out: []};
