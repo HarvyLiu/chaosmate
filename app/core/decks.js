@@ -12,6 +12,7 @@
   const SEATS = ['White', 'Black'];
   const WORLDS = Object.keys(cards).filter(id => cards[id][0] === 5).join(',');
   const OLD = ['Standard', 'House Rules', 'Quiet Table']; // old-draft copy order (table-rules.md section 5)
+  const disabled = id => id === 'swap'; // Temporarily unavailable for new matches.
   let saved = {};
   let persisted = {};
   function readStorage() {
@@ -23,7 +24,13 @@
   function reload() {
     try { persisted = readStorage(); } catch { persisted = {}; }
     saved = {...persisted};
-    if (adopt()) store();
+    let changed = adopt();
+    for (const [k, list] of Object.entries(saved)) {
+      if (!Array.isArray(list) || !list.some(disabled)) continue;
+      saved[k] = list.filter(id => !disabled(id));
+      changed = true;
+    }
+    if (changed) store();
   }
   // Old drafts (Quiet Table, House Rules, or Full Table under a narrowed worlds list) are copied to the matching
   // Full Table key when that key has none; old keys stay. get() trims a copy that breaks today's quotas.
@@ -52,7 +59,7 @@
   const key = seat => [cfg().preset, standard() ? 'Deck' + size() : cfg().format, WORLDS, seat].join('|');
   // Full Table: every card. Chaos: no world cards (the opening world holds all game; Jester stays). Unhinged: no Pandemonium.
   function allowed(id, {preset}) {
-    return typeof id === 'string' && Object.hasOwn(cards, id) &&
+    return typeof id === 'string' && Object.hasOwn(cards, id) && !disabled(id) &&
       (preset === 'Chaos' ? cards[id][0] !== 5 : preset !== 'Unhinged' || id !== 'chaos');
   }
   const pool = (settings = cfg()) => Object.keys(cards).filter(id => allowed(id, settings));
@@ -67,6 +74,7 @@
   const copies = (list, id) => list.filter(k => k === id).length;
   const used = (list, r) => list.filter(k => cards[k][0] === r).length;
   function reason(list, id, settings = cfg()) {
+    if (disabled(id)) return 'Temporarily disabled';
     if (!allowed(id, settings)) return 'Outside preset';
     if (copies(list, id) >= cap(id)) return 'Copy limit';
     const r = cards[id][0];
@@ -86,7 +94,7 @@
   const encode = list => 'CM1:' + list.join(',');
   function decode(code, settings = cfg()) {
     if (code.length > MAX_CODE_LENGTH) return {error: 'length'};
-    const match = /^CM([0-9]+):([\s\S]*)$/.exec(code.trim());
+    const match = /^CM([0-9]+):([\s\S]*)$/i.exec(code.trim());
     if (!match) return {error: 'syntax'};
     const [, version, payload] = match;
     if (version !== '1') return {error: 'version'};
@@ -130,7 +138,7 @@
   // Longest prefix of `list` that is a valid draft under the current settings.
   function trim(list) {
     const prefix = [];
-    for (const id of list.slice(0, size())) {
+    for (const id of list.filter(id => !disabled(id)).slice(0, size())) {
       if (typeof id !== 'string' || reason(prefix, id)) break;
       prefix.push(id);
     }

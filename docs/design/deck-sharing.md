@@ -14,7 +14,7 @@ The same flow works in both languages. No server, account, or room is required t
 
 ## Version 1 code
 
-Use a short text code with a version prefix and a comma-separated list of the game's stable card IDs. For example, `CM1:boots,watch` describes a two-card draft. Repeat an ID for each copy. Preserve the list order on import and export. Accept surrounding whitespace from chat or email, and cap input at 1,024 characters before parsing. An empty list is a valid draft and uses the same replacement confirmation.
+Use a short text code with a version prefix and a comma-separated list of the game's stable card IDs. For example, `CM1:boots,watch` describes a two-card draft. Repeat an ID for each copy. Preserve the list order on import and export. Copy the prefix in uppercase and accept either case on import. Accept surrounding whitespace from chat or email, and cap input at 1,024 characters before parsing. An empty list is a valid draft and uses the same replacement confirmation.
 
 The destination's current preset and deck size determine what fits. The code carries the cards only, so it can be used across languages and any compatible settings. Validate the entire list with Collection's existing size, preset, copy, and rarity rules. Recognize legal unfinished drafts, and keep Setup's existing full-deck requirement.
 

@@ -850,13 +850,14 @@ async function dragon() {
     for (let n = 1; n <= 2; n++) {
       await black.waitFor('CM.match.phase === "play" && CM.session.activeSeat() === "Black"');
       await boardFree(black);
-      await black.click(rook);
-      ok(await black.eval(selector => document.querySelector(selector).classList.contains('is-target'), target), `Online marks fireball ${n} through the two pawns`);
+      const source = n === 1 ? 'a8' : 'h8';
+      await black.click(`[data-sq="${sq(source)}"]`);
+      ok(await black.eval(selector => document.querySelector(selector).classList.contains('is-target'), target), `Online marks fireball ${n} from ${source}`);
       await black.click(target);
       for (const page of [white, black]) {
         const shot = await waitFrame(page, f => f.events?.some(e => e.name === 'effect' && e.detail.kind === 'scorch' && e.detail.n === n));
         const b = shot.view.s.b;
-        ok(b[sq('h8')] === 'r' && b[sq('h7')] === 'p' && b[sq('h4')] === 'P' && b[sq('h3')] === 'D', `${page.name} sees shot ${n} with both blockers and both pieces still in place`);
+        ok(b[sq(source)] === 'r' && b[sq('h7')] === 'p' && b[sq('h4')] === 'P' && b[sq('h3')] === 'D', `${page.name} sees shot ${n} with both pawns and both pieces still in place`);
       }
       if (n === 1) await play(white, 'a2', 'a3');
     }

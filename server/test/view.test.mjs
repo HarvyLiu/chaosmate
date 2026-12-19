@@ -272,7 +272,7 @@ test('Changeling: seeded games apply the server-drawn trade, keep the mover safe
 });
 
 // ---- Cards v2 stage 3 (docs/design/cards-v2.md 2.5): a snare's square reaches only the seat that hid it ----
-const DECK_S = ['tin', 'tin', 'cloak', 'cloak', 'duckling', 'duckling', 'blunder', 'snare', 'snare', 'potion', 'plague',
+const DECK_S = ['tin', 'phoenix', 'cloak', 'cloak', 'duckling', 'duckling', 'blunder', 'snare', 'snare', 'potion', 'plague',
   'boots', 'boots', 'tiptoe', 'tiptoe', 'post', 'post', 'watch'];
 // Every snare fact in a message for `seat` must belong to `seat`: statuses, raw and applied effects, events, a duel's place.
 function snareAudit(msg, seat, room) {

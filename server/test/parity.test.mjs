@@ -322,12 +322,15 @@ test('Borrowed Banners: the other seat moves each army for two plies', () => {
   assert.equal(p.room.m.lastMove.seat, 'White');
 });
 
-test('Treaty of Two Crowns mid-game and on the mating ply', () => {
-  const p = play(pair({decks: decks(QUIET, ['swap', 'watch', 'watch']), rng: () => scripted(SKIP)}),
-    [mv(53, 45), mv(12, 28), mv(54, 38), mv(3, 39, 'swap')]);
+test('Treaty of Two Crowns still works in matches already underway', () => {
+  const legacy = seat => {
+    const p = pair({decks: decks(QUIET, QUIET), rng: () => scripted(SKIP)});
+    inject(p, st => { st.decks[seat][st.decks[seat].length - 1] = 'swap'; });
+    return p;
+  };
+  const p = play(legacy('Black'), [mv(53, 45), mv(12, 28), mv(54, 38), mv(3, 39, 'swap')]);
   assert.equal(p.room.m.result, 'Black seat wins (Black army) \u00b7 checkmate');
-  const q = play(pair({decks: decks(['swap', 'watch', 'watch'], QUIET), rng: () => scripted(SKIP)}),
-    [mv(52, 36), mv(12, 28), mv(62, 45, 'swap'), mv(1, 18), mv(61, 34), mv(6, 21)]);
+  const q = play(legacy('White'), [mv(52, 36), mv(12, 28), mv(62, 45, 'swap'), mv(1, 18), mv(61, 34), mv(6, 21)]);
   assert.equal(q.room.m.s.swapped, true);
   assert.equal(q.room.m.lastMove.seat, 'White');
 });
@@ -403,7 +406,7 @@ test('Cards A: seeded games with every stage 2 card agree ply by ply (effects, p
 });
 
 // Cards v2 stage 3: the seven status cards (statuses, picks, plague, snares) agree ply by ply between session.js and match.js.
-const DECK_S = ['tin', 'tin', 'cloak', 'cloak', 'duckling', 'duckling', 'blunder', 'snare', 'snare', 'potion', 'plague',
+const DECK_S = ['tin', 'phoenix', 'cloak', 'cloak', 'duckling', 'duckling', 'blunder', 'snare', 'snare', 'potion', 'plague',
   'boots', 'boots', 'tiptoe', 'tiptoe', 'post', 'post', 'watch'];
 test('the local pick flow and room agree on Love Potion and Blunderbuss escapes', () => {
   const at = name => (8 - Number(name[1])) * 8 + 'abcdefgh'.indexOf(name[0]);
@@ -447,7 +450,7 @@ test('Status cards: seeded games agree ply by ply (statuses, picks, plague, snar
   for (const k of ['trap', 'die']) assert.ok(seen.effect[k] > 0, k + ' never happened');
 });
 // Cards v2 stage 4: Here Be Dragons (fusion with a bishop pick, burns, fireballs, the Cold Feet curse) agrees ply by ply.
-const DECK_D = ['tin', 'tin', 'cloak', 'cloak', 'duckling', 'duckling', 'blunder', 'snare', 'snare', 'potion', 'dragon',
+const DECK_D = ['tin', 'phoenix', 'cloak', 'cloak', 'duckling', 'duckling', 'blunder', 'snare', 'snare', 'potion', 'dragon',
   'boots', 'boots', 'tiptoe', 'tiptoe', 'post', 'post', 'watch'];
 test('Here Be Dragons: the test deck is a valid Rapid Standard deck', () => assert.ok(makeDecks(CARDS_A).valid(DECK_D) && DECK_D.length === 18));
 test('Here Be Dragons: seeded games agree ply by ply (fusion, burns, fireballs, scorch marks)', () => {

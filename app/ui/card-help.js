@@ -168,11 +168,11 @@
         {say: 'help.tower.say.2'}, {move: 'a1-b3'}, {say: 'help.tower.say.3'}]}),
     // Status (cards v2 stage 3): the badges on the mini board come from the engine's s.status
     tin: H('status', 'help.tin.why',
-      [['warn', 'help.label.notonkings', 'help.tin.fine.1.text'],
+      [['warn', 'help.label.promotion', 'help.tin.fine.1.text'],
         ['capture', 'help.label.uncapturable', 'help.tin.fine.2.text']],
-      {crop: 'c1:h8', board: 'Kg1 Nc3 ke8 qd8', steps: [
-        {say: 'help.tin.say.1'}, {play: true}, {pick: 'c3'}, {say: 'help.tin.say.2'},
-        {move: 'c3-d5'}, {pick: 'd8', plain: true}, {say: 'help.tin.say.3'}, {reply: 'd8-d6'}]}),
+      {crop: 'c1:h8', board: 'Kg1 Pd4 ke8 qd8', steps: [
+        {say: 'help.tin.say.1'}, {play: true}, {pick: 'd4'}, {say: 'help.tin.say.2'},
+        {move: 'd4-d5'}, {pick: 'd8', plain: true}, {say: 'help.tin.say.3'}, {reply: 'd8-d6'}]}),
     cloak: H('status', 'help.cloak.why',
       [['capture', 'help.label.forced', 'help.cloak.fine.1.text'],
         ['check', 'help.label.checkfirst', 'help.cloak.fine.2.text']],

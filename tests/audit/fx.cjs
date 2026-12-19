@@ -1,7 +1,7 @@
 'use strict';
 // FX audit (M3 stage 3, docs/review/fx-plan.md). FX are off under automation, so this audit turns them on
 // with CM.fx.enable(true) and checks: each kind of event spawns its effect and the layer empties again;
-// a Legendary capture and a world played stay under 50 ms of main-thread work per frame (page.jank);
+// an Ashen Foal capture and a world played stay under 50 ms of main-thread work per frame (page.jank);
 // an extra draw flies as a card back only; the curtain's cover clears the layer; reduced motion runs no
 // transform keyframes on fx elements or the board; the sound level persists, an Off level makes no
 // AudioContext, and the match menu and title speaker set it. Fails on any page error.
@@ -73,7 +73,7 @@ async function main() {
     await passTurn(page);
     ok(await page.eval('CM.fx.count() === 0 && !document.querySelector(".fx > *, .fx-table > *")'), 'cover leaves the layer empty');
 
-    // Black: a plain move, then White's Legendary capture.
+    // Black: a plain move, then White's Ashen Foal capture.
     await page.eval(() => { CM.session.select(12); CM.session.select(28); return true; });
     await passTurn(page);
     await knightCapture(page);
@@ -82,10 +82,11 @@ async function main() {
     await page.eval(() => CM.session.arm(CM.match.hands.White.indexOf('phoenix')));
     await page.eval(() => CM.session.select(42));
     const jank = await page.jank(async () => { await page.eval(() => CM.session.select(27)); await page.wait(900); });
-    console.log(`  Legendary capture: worst main-thread work ${jank.worstWork} ms, rAF max ${jank.rafMax} ms (info) over ${jank.frames} frames`);
-    ok(jank.worstWork < 50, `Legendary capture: main-thread work per frame < 50 ms (worst ${jank.worstWork}; ${JSON.stringify(jank.entries)})`);
+    console.log(`  Ashen Foal capture: worst main-thread work ${jank.worstWork} ms, rAF max ${jank.rafMax} ms (info) over ${jank.frames} frames`);
+    ok(jank.worstWork < 50, `Ashen Foal capture: main-thread work per frame < 50 ms (worst ${jank.worstWork}; ${JSON.stringify(jank.entries)})`);
     k = await kinds(page);
-    for (const c of ['fx-ring', 'fx-trail', 'fx-comet', 'fx-glow', 'fx-wave', 'fx-capture', 'fx-ash']) ok(k.includes(c), `Legendary capture shows ${c} (${k})`);
+    for (const c of ['fx-ring', 'fx-trail', 'fx-comet', 'fx-capture', 'fx-ash']) ok(k.includes(c), `Ashen Foal capture shows ${c} (${k})`);
+    ok(!/fx-glow|fx-wave/.test(k), 'Rare Ashen Foal skips the Mythic and Legendary glow and wave');
     ok(await page.eval('CM.fx.played().includes("ash") && CM.fx.played().includes("capture")'), 'Ashen Foal: capture and ash logged');
     ok(await page.eval('CM.sound.started() === true'), 'sound Medium: an AudioContext after a gesture');
     await passTurn(page);
@@ -226,11 +227,11 @@ async function statusRun() {
     d = await page.eval('window.__fxOnly().reduce((o, f) => { const c = f.cls.split(" ")[0]; o[c] = (o[c] || 0) + 1; return o; }, {})');
     ok(d['fx-scorch'] === 1 && !d['fx-orb'] && !d['fx-line'] && await page.eval('CM.match.s.b[24] === "r" && CM.match.s.b[29] === "D" && CM.fx.played().includes("scorch")'), `fireball: flame along the rank through the pawn, rook and Dragon stay (${JSON.stringify(d)})`);
     await passTurn(page);
-    // A status card lands: Tin Soldier on the moved knight.
+    // A status card lands: Tin Soldier on the moved pawn.
     await page.eval(() => { CM.match.hands.White = ['tin']; CM.bus.emit('reveal', {seat: 'White', newest: null}); return true; });
     await page.wait(400);
     await reset(page);
-    await page.eval(() => { CM.session.arm(0); CM.session.select(62); CM.session.select(45); return true; });
+    await page.eval(() => { CM.session.arm(0); CM.session.select(50); CM.session.select(42); return true; });
     await page.wait(700);
     d = await page.eval('window.__fxOnly().reduce((o, f) => { const c = f.cls.split(" ")[0]; o[c] = (o[c] || 0) + 1; return o; }, {})');
     ok(d['fx-shield'] === 1 && await page.eval('CM.fx.played().includes("status:shield")'), `status:shield draws its board scene (${JSON.stringify(d)})`);

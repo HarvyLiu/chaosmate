@@ -124,6 +124,7 @@ async function browser(ids) {
           await page.eval(i => { CM.inspect(i); }, id);
           await page.waitFor('document.querySelector("#dialog .mb__stt .mbs-chip, #dialog .mb__stb .mbs-snare")', 16000);
           ok(await page.eval('!!document.querySelector("#dialog .mb__stb .mbs-ring, #dialog .mb__stb .mbs-snare")'), `${size.tag} ${id}: the mini board shows its status badge`);
+          if (id === 'cloak') ok(await page.eval(() => getComputedStyle(document.querySelector('#dialog .mbs-chip[data-st="cloak"]')).backgroundColor === 'rgb(239, 116, 103)'), 'the Red Cloak demo uses the same red badge as the board');
           if (id === 'dragon') {
             await page.waitFor('document.querySelector("#dialog .mb__stt .mbs-chip.is-hot")', 24000);
             ok(await page.eval('!!document.querySelector("#dialog .mb__stb .mbs-ring.is-hot") && !!document.querySelector("#dialog .mb__pcs .chessman")'), `${size.tag} dragon: the second scorch mark turns the badge crimson`);

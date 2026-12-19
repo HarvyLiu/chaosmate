@@ -37,7 +37,7 @@ The stored id `Standard` stays so Full Table drafts and settings need no migrati
 | Slot | Law cards (rarity) |
 |---|---|
 | Pawn | Rain Boots (N), Cold Feet, Leap Year, Long Lunch, Iron Forehead (R), Royal Escort (E), Broken Compass (M) |
-| Knight | Moon Courier (N), Stage Fright (R), Echoing Hooves (E), Moon Ferry (M), Ashen Foal (L) |
+| Knight | Moon Courier (N), Stage Fright (R), Ashen Foal (R), Echoing Hooves (E), Moon Ferry (M) |
 | Bishop | Silk Slippers (N), Masquerade, Silver Anchor (E), Looking Glass (M) |
 | Rook | Tiptoe (N), Castle Stile, Rope Bridge (R), The Bell Tower (L) |
 | Queen | Orbital Crown (M) |
@@ -82,7 +82,7 @@ The stored id `Standard` stays so Full Table drafts and settings need no migrati
 ### Decisions I made
 - Pandemonium leaves the Unhinged pool (its rule duplicates the table's, and playing it would clear `s.laws`).
 - Pocket Watch is not a law (as a standing rule it is only +5 s for both players).
-- Ashen Foal shares the knight slot, so it can replace knight move laws and, being Legendary, is never replaced.
+- Ashen Foal is Rare and shares the knight slot. The usual equal-or-higher rarity rule applies in both directions.
 - Trapdoor and Understudy share an "any piece" slot.
 - Old Quiet Table / House Rules drafts are copied to an empty Full Table key, never deleted (section 5).
 - Random is the default world.

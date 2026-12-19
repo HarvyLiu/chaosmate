@@ -16,6 +16,7 @@
   function whyText(why, id) {
     if (!why) return '';
     if (why === DECK_FULL) return CM.t('collection.why.full');
+    if (why === 'Temporarily disabled') return CM.t('collection.why.disabled'); // i18n-ok: decks.js reason id
     if (why === 'Outside preset') return CM.t('collection.why.outside'); // i18n-ok: decks.js reason id
     if (why === 'Copy limit') return CM.t('collection.why.copies'); // i18n-ok: decks.js reason id
     if (cards[id] && why === ranks[cards[id][0]] + ' limit') return CM.t('collection.why.rank', {rank: CM.rankName(cards[id][0])});

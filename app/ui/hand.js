@@ -503,7 +503,10 @@
       const tx = board ? board.left + board.width / 2 : innerWidth / 2, ty = board ? board.top + board.height / 2 : innerHeight * 0.4;
       const dx = tx - cx, dy = ty - cy, end1 = `translate(${dx}px, ${dy}px) rotate(0deg) scale(1.3)`;
       const el = fly;
-      const a = reduced()
+      // On phones, keep the board clear while a placement or transformation resolves.
+      const placement = (compact() || document.documentElement.classList.contains('is-portrait')) &&
+        M.lastMove?.effects?.some(e => ['place', 'trap', 'fuse', 'convert'].includes(e.kind));
+      const a = reduced() || placement
         ? el.animate([{opacity: 1}, {opacity: 0}], {duration: 150, fill: 'forwards'})
         : el.animate([
           {transform: `translate(0px, 0px) rotate(${rot}deg) scale(${Math.min(s0, 2.4).toFixed(3)})`, opacity: 1, easing: ENTER},

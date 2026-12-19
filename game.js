@@ -24,7 +24,7 @@ const cards={
  ferryman:[3,'Moon Ferry','A knight may cross to the empty reflected file on its rank.'],
  mirror:[3,'Looking Glass','A bishop may cross to the reflected file on its rank, even to capture.'],
  orbit:[3,'Orbital Crown','A queen may jump as a knight.'],
- phoenix:[4,'Ashen Foal','A knight that wins a capture leaves a friendly pawn on its starting square, except on the back ranks.'],
+ phoenix:[1,'Ashen Foal','A knight that wins a capture leaves a friendly pawn on its starting square, except on the back ranks.'],
  borrow:[4,'Borrowed Banners','After this move, reverse both controllers for the next two plies.'],
  swap:[4,'Treaty of Two Crowns','After this move, permanently reverse both controllers. Checkmate still wins.'],
  duel:[5,'Trial by Combat','How to win: checkmate. Non-king captures open a secret duel unless losing would expose your king.'],
@@ -38,7 +38,7 @@ const cards={
  understudy:[1,'Understudy','Swap two of your adjacent non-king pieces. A pawn never swaps onto an end rank.'],
  bridge:[1,'Rope Bridge','A rook may pass through one friendly piece.'],
  holiday:[3,'Royal Holiday','Your king may jump as a knight, not into check.'],
- tin:[1,'Tin Soldier','Move a non-king piece. It can\'t be captured during your opponent\'s next two turns.'],
+ tin:[4,'Tin Soldier','Move a pawn. It can\'t be captured for five opposing turns, or until it changes piece type.'],
  cloak:[2,'Red Cloak','Move a non-king piece. Next turn, if your opponent can capture it, they must.'],
  duckling:[2,'Ugly Duckling','Move a pawn. Once it has made two captures, it becomes a random piece, never a king.'],
  blunder:[3,'Blunderbuss','Move your king or shoot its checker 2 squares away. Shoot at that range for 5 turns.'],
@@ -57,8 +57,8 @@ const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&cards[k][0]!==6
 // (Snare, on a square; seat = who hid it), split-link (a pair's public id). plies counts positions left:
 // each action ticks the old ones, then adds the card's new ones at full count.
 // Piece statuses travel with their piece; a snare stays on its square. Status cards move only the pieces in PIECE_OF.
-const PIECE_OF={tin:'pnbrqd',cloak:'pnbrqd',duckling:'p',blunder:'k',potion:'q',plague:'pnr'},
- PLIES={shield:3,taunt:1,gun:8,charm:8,sick:6},CARD_STATUS={tin:'shield',cloak:'taunt',blunder:'gun',plague:'sick'};
+const PIECE_OF={tin:'p',cloak:'pnbrqd',duckling:'p',blunder:'k',potion:'q',plague:'pnr'},
+ PLIES={shield:9,taunt:1,gun:8,charm:8,sick:6},CARD_STATUS={tin:'shield',cloak:'taunt',blunder:'gun',plague:'sick'};
 const marked=(s,at,kind)=>!!s.status&&s.status.some(x=>x.at===at&&x.kind===kind),flip=p=>p===p.toUpperCase()?p.toLowerCase():p.toUpperCase();
 // Here Be Dragons (docs/design/cards-v2.md 2.9 and 8): a Dragon ('d'/'D') jumps like a knight. Scorch marks are a status
 // {kind:'scorch', at, owner (the army that fired), n} that travels with the Dragon. A ranged move leaves the mover where it
@@ -149,7 +149,7 @@ function targets(s,i,card,attack=false){const b=s.b,p=b[i];if(!p)return [];const
  // Tin Soldier: a shielded enemy is never a capture target (en passant included).
  return dragons(s,i,card,attack,uniq(out).filter(j=>!(b[j]&&side(b[j])!==c&&marked(s,j,'shield'))&&!(!attack&&t==='p'&&j===s.ep&&!b[j]&&marked(s,j-8*d,'shield'))));}
 // A Dragon can burn an unshielded enemy pawn across the board. Rooks can scorch an enemy Dragon
-// through pieces, and only knights and Dragons can capture it before two hits. Check uses normal attacks.
+// from anywhere on the board, and only knights and Dragons can capture it before two hits. Check uses normal attacks.
 function dragons(s,i,card,attack,out){if(attack)return out;
  const b=s.b,t=b[i].toLowerCase(),white=side(b[i])==='White';
  if(t==='d'){
@@ -162,7 +162,7 @@ function dragons(s,i,card,attack,out){if(attack)return out;
  const foe=white?'d':'D';
  if(t==='n'||!b.includes(foe))return out;
  out=out.filter(j=>!(b[j]===foe&&scorch(s,j)<2));
- if(t==='r'&&card==null)for(let j=0;j<64;j++)if(b[j]===foe&&scorch(s,j)<2&&(j%8===i%8||j>>3===i>>3))out.push(j);
+ if(t==='r'&&card==null)for(let j=0;j<64;j++)if(b[j]===foe&&scorch(s,j)<2)out.push(j);
  return out;}
 // A pawn reaches at most two files and two ranks away (Tunnel aside), so a far pawn is skipped without building its targets.
 function threat(s,j,c){const far=!lawSet(s.laws).has('tunnel');return s.b.some((p,i)=>side(p)===enemy(c)&&!(far&&(p==='p'||p==='P')&&(Math.abs(i%8-j%8)>2||Math.abs((i>>3)-(j>>3))>2))&&targets(s,i,null,true).includes(j));}
@@ -223,6 +223,7 @@ function resolveMove(s,i,j,p,card,outcome,place){
  else if(s.mode==='chaos'&&LAWFUL.has(card)&&!(s.laws||[]).includes(card))n.laws=[...(s.laws||[]),card];
  const placed=card==='drummer'&&Number.isInteger(place)&&!n.b[place];if(placed)n.b[place]=s.turn==='White'?'P':'p';
  if(s.status||PIECE_OF[card]||card==='snare')statusStep(s,n,defended||shot?-1:j,card,captured,place,mover,effects,shot==='shot'?i:undefined);
+ if(!defended&&!shot&&n.status&&promotionAt(s,i,j))n.status=n.status.filter(x=>!(x.kind==='shield'&&x.at===j));
  if(fused)effects.push(fused);
  if(shot==='fire'&&n.b[j]){const count=scorch(s,j)+1;effects.push({kind:'scorch',at:j,n:count});
   n.status=[...(n.status||[]).filter(x=>!(x.kind==='scorch'&&x.at===j)),{kind:'scorch',at:j,owner:s.turn,n:count}];}
@@ -323,7 +324,7 @@ function statusStep(s,n,j,card,captured,place,mover,fx,equipAt=j){const army=s.t
  st=st.filter(x=>x.kind==='trap'||b[x.at]&&(x.kind!=='sick'||plagueVulnerable(b[x.at])));
  for(const x of st.filter(y=>y.kind==='sick'))for(const q of near(x.at))if(plagueVulnerable(b[q])&&!st.some(y=>y.kind==='sick'&&y.at===q))
   st.push({kind:'sick',at:q,owner:x.owner,plies:PLIES.sick});
- if(grow&&isPawn(b[j]))fx.push({kind:'grow',at:j});
+ if(grow&&isPawn(b[j])){st=st.filter(x=>!(x.kind==='shield'&&x.at===j));fx.push({kind:'grow',at:j});}
  if(n.ep>=0&&!b[j])n.ep=-1; // the double-stepped pawn died
  for(const [pos,key,rook] of CORNERS)if(b[pos]!==rook)n.rights=n.rights.replace(key,'');
  if(st.length||s.status)n.status=st;else delete n.status;
@@ -612,7 +613,7 @@ function applyEffects(m,seat,effects=[],random=Math.random){const out=[];for(con
  case 'return':{const used=m.used[seat],n=used.length-1;if(n<1){out.push({kind:'return',seat,id:null});break;}
   const [id]=used.splice(Math.floor(random()*n),1),deck=m.decks[seat];deck.splice(Math.floor(random()*(deck.length+1)),0,id);out.push({kind:'return',seat,id});break;}
  case 'discard':{const other=enemy(seat),hand=m.hands[other];if(!hand.length){out.push({kind:'discard',seat:other,id:null});break;}
-  const k=Math.floor(random()*hand.length),[id]=hand.splice(k,1);m.used[other].push(id);if(m.fresh&&k===hand.length)m.fresh[other]=false;out.push({kind:'discard',seat:other,id});break;}
+  const k=Math.floor(random()*hand.length),[id]=hand.splice(k,1);if(m.fresh&&k===hand.length)m.fresh[other]=false;out.push({kind:'discard',seat:other,id});break;}
  case 'place':out.push({kind:'place',seat,at:e.at});break;
  // trade: a uniform draw among the safe pairs, by rejection (CPU: usually one threat() test, not one per pair).
  case 'trade':{const s=m.s,pool=tradeCandidates(s,e.army);let pair=null;

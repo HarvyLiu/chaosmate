@@ -314,7 +314,7 @@ async function run() {
   eq([S.playable('found'), S.playable('boots')], [false, true], 'Lost and Found waits for a used card');
   M.used.White = ['tiptoe']; ok(S.playable('found'), 'and is playable once one is used');
   begin(); M.s = empty({52: 'P'}); M.hands.White = ['pickpocket']; M.hands.Black = ['boots'];
-  S.arm(0); play(52, 44); eq([M.hands.Black, M.used.Black, last('effect')], [[], ['boots'], {kind: 'discard', seat: 'Black', id: 'boots'}], 'Pickpocket empties a one-card hand');
+  S.arm(0); play(52, 44); eq([M.hands.Black, M.used.Black, last('effect')], [[], [], {kind: 'discard', seat: 'Black', id: 'boots'}], 'Pickpocket reveals the discard without adding it to the played pile');
 
   begin(); ok(S.resign(), 'resign'); eq([M.result, M.phase, last('over').result], ['Black seat wins · resignation', 'over', 'Black seat wins · resignation'], 'resignation');
   begin(); play(52, 36); ok(!S.resign(), 'resign ignored during resolving');
