@@ -173,7 +173,7 @@
 .title__lang::before { background: rgba(0, 0, 0, .45); }
 .title__footer {
   position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); z-index: 3;
-  display: flex; align-items: end; gap: var(--space-2);
+  display: flex;
   font-size: .78rem; font-weight: 600; letter-spacing: .01em;
 }
 .title__credit {
@@ -188,13 +188,6 @@
   min-height: 44px; padding-inline: 4px;
   color: var(--gold);
   text-underline-offset: .2em;
-}
-.title__version {
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  background: rgba(var(--scrim), .72);
-  color: var(--cream-2);
-  opacity: .6;
 }
 
 /* ---------- Compact landscape (phones): no sample cards; logo and Play get the room ---------- */
@@ -242,7 +235,7 @@
 .is-portrait .title__play { min-height: 64px; }
 .is-portrait .title__footer {
   left: max(12px, env(safe-area-inset-left));
-  flex-direction: column; align-items: center; gap: 0;
+  justify-content: center;
 }
 @media (max-height: 720px) {
   .is-portrait .title { display: flex; flex-direction: column; overflow-y: auto; }
