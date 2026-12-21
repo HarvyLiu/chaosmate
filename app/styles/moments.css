@@ -409,6 +409,8 @@
   .mo-promo__cancel:hover { background: var(--cream-2); }
 }
 .mo-promo__piece .chessman { transition: transform var(--dur-settle) var(--ease-glide); }
+.mo-promo__piece:has(.mo-promo__odds) { position: relative; padding-bottom: 12px; }
+.mo-promo__odds { position: absolute; inset: auto 0 2px; font: 750 .62rem/1 var(--font-ui); }
 .mo-promo__cancel {
   display: grid; place-items: center;
   width: 100%; height: max(36px, calc(var(--sq) * .5));

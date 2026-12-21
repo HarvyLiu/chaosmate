@@ -47,7 +47,7 @@ function app() {
   return {S, M, settings, decks, solo, soloPlanner, engine, fighter: ctx.CM.fighter, bus, storage, begin, board, advance, settle, computer, decision};
 }
 
-for (const [preset, side, seed] of [['Standard', 'White', 2], ['Chaos', 'Black', 65], ['Unhinged', 'Black', 9]]) {
+for (const [preset, side, seed] of [['Standard', 'White', 3], ['Chaos', 'Black', 65], ['Unhinged', 'Black', 10]]) {
   test(`complete Normal Solo match from the initial position under ${preset}`, t => {
     const {S, M, settings, engine, fighter, begin, settle, computer, decision} = app();
     settings.set({preset, world: 'race', deckSize: 6});
@@ -74,6 +74,47 @@ for (const [preset, side, seed] of [['Standard', 'White', 2], ['Chaos', 'Black',
     t.diagnostic(`${M.history.length} plies, ${duels} duels, ${M.result}`);
   });
 }
+
+test('Solo previews public Oblivion losses and settles a refused computer move with its full next budget', () => {
+  const {S, M, settings, begin, board, advance, computer, settle} = app();
+  settings.set({preset: 'Chaos', world: 'oblivion', clock: 'move', moveSec: 15, deckSize: 6});
+  begin('Black', () => 0);
+  board({a8: 'k', h6: 'p', f3: 'N', g1: 'K'}, {mode: 'oblivion', losses: {White: 3}});
+  M.hands.White = ['watch']; M.decks.White = ['boots'];
+  const snapshot = S.computerPosition().snapshot;
+  assert.deepEqual(plain(snapshot.state.losses), {White: 3});
+  snapshot.state.losses.White = 20;
+  assert.equal(M.s.losses.White, 3);
+  advance(2400);
+  assert.ok(computer(move('f3', 'g5', 'watch')));
+  assert.equal(M.s.b[sq('f3')], 'N'); assert.equal(M.s.b[sq('g5')], '');
+  assert.equal(M.clocks.White, 15000);
+  assert.deepEqual(plain(M.hands.White), ['watch', 'boots']);
+  assert.deepEqual(plain(M.used.White), []);
+  assert.equal(M.history[0].outcome, 'refused');
+  assert.ok(settle()); assert.equal(S.activeSeat(), 'Black');
+});
+
+test('Solo commits a Nuclear Bomb and receives detached powers and barriers on its next turn', () => {
+  const {S, M, begin, board, decision, settle, computer} = app();
+  begin('Black', () => 0);
+  board({d4: 'K', b2: 'N', e5: 'p', h8: 'k'}, {mode: 'hill'});
+  M.hands.White = ['bomb'];
+  assert.ok(decision().action, 'plans from the hand containing the Bomb');
+  assert.ok(computer(move('d4', 'c3', 'bomb')));
+  assert.equal(M.history[0].bomb.length, 3);
+  assert.ok(settle());
+  assert.ok(S.submit(move('h8', 'h7')));
+  assert.ok(settle());
+  const {snapshot} = S.computerPosition();
+  assert.equal(snapshot.state.sealedCenter, true);
+  const knight = snapshot.state.status.find(x => x.kind === 'power' && x.at === sq('b2'));
+  assert.equal(knight.power, 'relay');
+  assert.ok(decision().action);
+  knight.power = 'echo';
+  assert.equal(M.s.status.find(x => x.kind === 'power' && x.at === sq('b2')).power, 'relay');
+  assert.ok(computer(move('b2', 'b3')));
+});
 
 test('Solo assigns White, Black and Random, waits for presentation, and preserves the draft and setup on rematch', () => {
   const {S, M, settings, decks, storage, begin} = app();

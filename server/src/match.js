@@ -93,7 +93,7 @@
 
 import {cards, formats, enemy, start as newGame, controller, ending, draw, rollWorlds, makeDecks,
   duelOpens, duelRound, duelStart, applyEffects, cardReady, randomAction, actionLegal, resolveAction,
-  actionRecord, actionScore, inBoard, SPLIT_CROWN, countPosition, REPETITION_DRAW, AGREEMENT_DRAW} from './gen/engine.js';
+  actionRecord, actionScore, oblivionOutcome, inBoard, SPLIT_CROWN, countPosition, REPETITION_DRAW, AGREEMENT_DRAW} from './gen/engine.js';
 import {view, redact, lobby as lobbyOf, startsIn, clockLeft, publicMove} from './view.js';
 
 import {WATCH_VISIBILITIES} from './protocol.js';
@@ -591,8 +591,9 @@ function play(room, seat, msg, now, random, chunk) {
   const {from, to} = msg, card = msg.card == null ? null : msg.card, promo = msg.promo == null ? null : msg.promo;
   const at = msg.place == null ? null : msg.place;
   room.v++;
+  const outcome = oblivionOutcome(s, msg, random);
   // session.js attempt(): a capture opens a duel when duelOpens (D6); the attacker's clock keeps running.
-  if (msg.t === 'move' && duelOpens(s, from, to, card || undefined, at == null ? undefined : at)) {
+  if (!outcome && msg.t === 'move' && duelOpens(s, from, to, card || undefined, at == null ? undefined : at)) {
     const army = s.turn;
     m.phase = 'duel';
     m.fight = {
@@ -603,7 +604,7 @@ function play(room, seat, msg, now, random, chunk) {
     if (m.clock === 'move') { m.clocks[seat] = m.moveSec * 1000; m.since = now; } // Standard: a fresh budget for the pick
     return {room, out: updates(room, [{name: 'duel', detail: duelDetail(m.fight, 'choose')}], now)};
   }
-  return {room, out: commit(room, msg, undefined, now, random, [], chunk)};
+  return {room, out: commit(room, msg, outcome, now, random, [], chunk)};
 }
 
 function duelDetail(f, stage, extra) {

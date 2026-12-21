@@ -742,7 +742,7 @@ async function phone() {
     ok(true, 'the phone-width pages reach the table from the lobby');
     // table-rules.md: the server draws the world; both seats get it in force from move 1 and see the opening banner.
     const modes = []; for (const p of [p1, p2]) modes.push(await p.eval('CM.match.s.mode'));
-    ok(modes[0] && modes[0] === modes[1] && ['duel', 'race', 'hill', 'chaos'].includes(modes[0]), 'both seats share the drawn world: ' + modes);
+    ok(modes[0] && modes[0] === modes[1] && ['duel', 'race', 'hill', 'chaos', 'oblivion'].includes(modes[0]), 'both seats share the drawn world: ' + modes);
     for (const p of [p1, p2]) ok(p.net.frames.some(f => (f.events || []).some(e => e.name === 'world' && e.detail.opening && e.detail.id === modes[0])), `${p.name}: the opening world event arrived`);
     const bad = [...problems(p1), ...problems(p2)];
     ok(bad.length === 0, `no page errors at 390 px: ${bad.join(' | ')}`);

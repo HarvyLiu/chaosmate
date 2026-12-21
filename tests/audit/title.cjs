@@ -122,7 +122,7 @@ async function sizes() {
         // The world chips stay inside the options column, none clipped or wrapped mid-name (Pandemonium is the longest).
         const chips = await page.eval(() => [...document.querySelectorAll('[data-world]')].map(b => { const r = b.getBoundingClientRect(), p = b.closest('.setup__section').getBoundingClientRect();
           return {id: b.dataset.world, inside: r.left >= p.left - 1 && r.right <= p.right + 1, oneLine: r.height < 48, fits: b.scrollWidth <= b.clientWidth + 1}; }));
-        ok(chips.length === 5 && chips.every(c => c.inside && c.oneLine && c.fits), `${tag}: world chips fit: ${JSON.stringify(chips.filter(c => !(c.inside && c.oneLine && c.fits)))}`);
+        ok(chips.length === 6 && chips.every(c => c.inside && c.oneLine && c.fits), `${tag}: world chips fit: ${JSON.stringify(chips)}`);
         await page.eval('CM.settings.set({preset: "Standard", world: "random"})');
       }
       ok(problems(page).length === 0, `${tag}: page errors: ` + problems(page).join('\n'));
@@ -253,10 +253,10 @@ async function interactions() {
     ok(await page.eval('document.querySelector("[data-worlds]").hidden && getComputedStyle(document.querySelector("[data-worlds]")).display === "none"'), 'Full Table hides the world row');
     await page.click('[data-preset="Chaos"]');
     ok(await page.eval('!document.querySelector("[data-worlds]").hidden && getComputedStyle(document.querySelector("[data-worlds]")).display !== "none"'), 'Chaos shows the world row');
-    ok(await page.eval('[...document.querySelectorAll("[data-world]")].map(b => b.dataset.world).join() === "random,duel,race,hill,chaos"'), 'Random first, then the four worlds');
+    ok(await page.eval('[...document.querySelectorAll("[data-world]")].map(b => b.dataset.world).join() === "random,duel,race,hill,chaos,oblivion"'), 'Random first, then the five worlds');
     ok(await page.eval(() => { const d = document.querySelector('[data-world=random] .setup__world-die'), r = d && d.getBoundingClientRect();
       return !!d && Math.round(r.width) === 16 && Math.round(r.height) === 16 && d.querySelectorAll('circle').length === 5 && getComputedStyle(d).color !== getComputedStyle(d.parentElement).color; }), 'Random has a 16 px five-pip die in the Chaos colour');
-    ok(await page.eval('document.querySelectorAll("[data-world] .setup__world-gem").length === 4 && !document.querySelector("[data-world=random] .setup__world-gem")'), 'worlds keep the gem');
+    ok(await page.eval('document.querySelectorAll("[data-world] .setup__world-gem").length === 5 && !document.querySelector("[data-world=random] .setup__world-gem")'), 'worlds keep the gem');
     ok(await page.eval('document.querySelector("[data-world=random]").getAttribute("aria-pressed") === "true" && /drawn at random/.test(document.querySelector("[data-world-note]").textContent)'), 'Random is the default, with its note');
     await page.click('[data-world="race"]');
     ok(await page.eval('CM.settings.world === "race" && document.querySelectorAll("[data-world][aria-pressed=true]").length === 1 && /^Crown Run: How to win/.test(document.querySelector("[data-world-note]").textContent)'), 'pick one world; its rule shows');

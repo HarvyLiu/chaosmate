@@ -80,8 +80,8 @@ globalThis.CM = globalThis.CM || {};
 
   function afterAction(node, action, seat, out, cast, sample) {
     const mover = controller(node.s, node.s.turn);
-    const s = resolveAction(node.s, action, {outcome: out, cast, random: rng(0)});
-    const info = prepare(node, action, mover, seat), other = enemy(mover);
+    const s = resolveAction(node.s, action, {outcome: out, cast, random: sample});
+    const info = prepare(node, out === 'refused' ? {...action, card: null} : action, mover, seat), other = enemy(mover);
     const extra = s.lastMove.effects;
     const draws = Math.min(info.deckCount[mover], extra.some(e => e.kind === 'draw') ? 2 : 1);
     info.handCount[mover] += draws;
@@ -97,7 +97,7 @@ globalThis.CM = globalThis.CM || {};
 
   function cardValue(action, node, after, seat, extraCost = 0) {
     const card = actionCard(action);
-    if (!card) return 0;
+    if (!card || after.s.lastMove.outcome === 'refused') return 0;
     let value = -.32 - extraCost;
     if (card === 'watch') value += .39;
     if (card === 'post' && node.deckCount[seat]) value += .35;
@@ -111,15 +111,18 @@ globalThis.CM = globalThis.CM || {};
     const {s} = node, {t, from, to} = action;
     let casts = t === 'cast' ? castOutcomes(s, from, to) : [undefined];
     if (!allCasts) casts = casts.slice(0, 1);
-    const branches = duel ? ['capture won', 'defended'] : [undefined];
-    const weight = 1 / (casts.length * branches.length);
+    const branches = duel ? ['capture won', 'defended'] : [null];
+    const success = oblivionChance(s, action) / 100;
+    if (success < 1) yield {after: afterAction(node, action, seat, 'refused'), weight: 1 - success};
+    const seeds = action.card === NUCLEAR_BOMB && allCasts ? [seed, seed ^ 0x9e3779b9, seed ^ 0x85ebca6b] : [seed];
+    const weight = success / (casts.length * branches.length * seeds.length);
     for (const cast of casts) {
-      for (const out of branches) {
-        const after = afterAction(node, action, seat, out, cast, rng(seed));
+      for (const out of branches) for (const branchSeed of seeds) {
+        const after = afterAction(node, action, seat, out, cast, rng(branchSeed));
         const sampled = after.s.lastMove.effects.some(e => e.kind === 'trade' || e.kind === 'grow');
         yield {after, weight: sampled ? weight / 2 : weight};
         if (sampled) {
-          yield {after: afterAction(node, action, seat, out, cast, rng(seed ^ 0x9e3779b9)), weight: weight / 2};
+          yield {after: afterAction(node, action, seat, out, cast, rng(branchSeed ^ 0x9e3779b9)), weight: weight / 2};
         }
       }
     }

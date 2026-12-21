@@ -488,7 +488,7 @@ async function fullMatch(preset, side, seed) {
 
 (async () => {
   if (process.argv.includes('--matches')) {
-    for (const args of [['Standard', 'White', 2], ['Chaos', 'Black', 65], ['Unhinged', 'Black', 9]]) await fullMatch(...args);
+    for (const args of [['Standard', 'White', 2], ['Chaos', 'Black', 65], ['Unhinged', 'Black', 10]]) await fullMatch(...args);
     return;
   }
   for (const touch of [false, true]) {

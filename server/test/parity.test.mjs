@@ -97,6 +97,37 @@ const SKIP = 34;
 const decks = (white = [], black = []) => ({White: deckFor(SETTINGS, white), Black: deckFor(SETTINGS, black)});
 const QUIET = ['watch', 'watch'];
 
+test('Pass & Play and Online roll Oblivion before duels and settle a refusal with the card still private', () => {
+  const p = pair({decks: decks(), rng: () => scripted(SKIP, [.2499, die(5), .30])});
+  inject(p, ({s, hands, decks}) => {
+    s.mode = 'oblivion'; s.woken = ['duel']; s.losses = {White: 3}; s.ep = 20;
+    s.b.fill(''); Object.assign(s.b, {4: 'k', 23: 'p', 30: 'b', 45: 'N', 60: 'K', 63: 'R'});
+    s.rights = 'K';
+    s.status = [{kind: 'sick', at: 63, owner: 'White', plies: 1}];
+    hands.White = ['duel']; decks.White = ['oblivion'];
+    hands.Black = []; decks.Black = [];
+  });
+  p.sess.match.drawOffer = {from: 'Black'};
+  p.room.m.drawOffer = {from: 'Black'};
+  const events = step(p, mv(45, 30, 'duel'));
+  const {m} = p.room;
+  assert.deepEqual(events.map(e => e.name), ['move', 'effect', 'draw']);
+  assert.equal(m.history[0].outcome, 'refused'); assert.equal(m.history[0].card, null);
+  assert.equal(m.s.b[45], 'N'); assert.equal(m.s.b[30], 'b'); assert.equal(m.s.b[63], '');
+  assert.equal(m.s.ep, -1); assert.equal(m.s.rights, ''); assert.equal(m.s.losses.White, 4);
+  assert.equal(m.s.mode, 'oblivion'); assert.equal(m.drawOffer, null); assert.equal(p.sess.match.drawOffer, null);
+  assert.deepEqual(m.hands.White, ['duel', 'oblivion']); assert.deepEqual(m.used.White, []);
+  assert.deepEqual(m.lastMove.roll, {die: 5, sides: 6, woke: 'oblivion'});
+  const watched = R.welcome(p.room, null, p.now);
+  assert.ok(watched?.view?.history?.some(move => move.outcome === 'refused' && move.card === null));
+  step(p, mv(4, 5));
+  assert.equal(step(p, mv(45, 30, 'duel'))[0].name, 'duel', 'the exact 30% boundary permits the duel');
+  play(p, Array.from({length: 10}, () => pk(1)));
+  assert.equal(p.room.m.history.at(-1).outcome, 'defended');
+  assert.equal(p.room.m.s.mode, 'duel');
+  assert.equal(p.room.m.s.losses.White, 5);
+});
+
 test('Pass & Play and Online end on the third settled occurrence after card draws stop', () => {
   const settings = {format: 'Bullet', preset: 'Standard'};
   const deck = deckFor(settings);

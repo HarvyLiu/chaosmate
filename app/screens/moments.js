@@ -129,6 +129,7 @@
   // ---------------------------------------------------------------- handoff curtain
   function summary(m) {
     if (!m || m.from == null) return '';
+    if (m.outcome === 'refused') return CM.t('moments.oblivion.summary', {moverSeat: m.seat, from: square(m.from), to: square(m.to)});
     const viaArmy = !!(m.army && m.army !== m.seat);
     return CM.t('moments.summary' + (viaArmy ? '.army' : '') + (m.card ? '.card' : ''), {moverSeat: m.seat, moverArmy: m.army, from: square(m.from), to: square(m.to), playedCard: m.card});
   }
@@ -894,6 +895,12 @@
       b.dataset.piece = p;
       b.setAttribute('aria-label', CM.t('moments.promo.to', {promoPiece: p}));
       b.innerHTML = chessman(white ? p.toUpperCase() : p);
+      if (s?.mode === 'oblivion') {
+        const odds = oblivionRouteOdds(s, d.from, d.to, CM.session.armed(), p);
+        const text = CM.oblivionOddsText(odds);
+        b.setAttribute('aria-label', b.getAttribute('aria-label') + '. ' + text);
+        b.append(h('span', 'mo-promo__odds', odds.length > 1 ? CM.t('table.oblivion.percent-range', {min: odds[0], max: odds.at(-1)}) : CM.t('table.oblivion.percent', {n: odds[0]})));
+      }
       return b;
     });
     const cancel = button('mo-promo__cancel', null, () => CM.session.promote(null));

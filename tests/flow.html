@@ -71,14 +71,16 @@ async function run() {
   eq(CM.decks.reason([], 'race'), 'Outside preset', 'Chaos excludes world cards'); eq(CM.decks.reason([], 'tower'), '', 'Chaos keeps Legendary');
   CM.settings.set({format: 'Blitz', preset: 'Unhinged'}); eq(CM.decks.quotas(), [5,4,3,2,1,2,1], 'Unhinged Blitz quotas');
   eq([CM.decks.reason([], 'chaos'), CM.decks.reason([], 'duel')], ['Outside preset', ''], 'Unhinged excludes only Pandemonium');
-  CM.settings.set({clock: 'move', deckSize: 25}); eq([CM.decks.quotas()[5], CM.decks.pool().filter(id => cards[id][0] === 5).length], [3, 3], 'Unhinged world quota is at most its three worlds');
+  CM.settings.set({clock: 'move', deckSize: 25}); eq([CM.decks.quotas()[5], CM.decks.pool().filter(id => cards[id][0] === 5).length], [3, 4], 'Unhinged has four worlds and a three-world quota at 25 cards');
   CM.settings.set({preset: 'Chaos'}); eq(CM.decks.quotas(), [10,7,6,5,3,0,3], 'Chaos 25-card quotas');
   CM.settings.set({clock: 'game', preset: 'House Rules'}); eq(CM.settings.preset, 'Standard', 'an old preset reads as Full Table');
   CM.settings.set({preset: 'Quiet Table'}); eq(CM.settings.preset, 'Standard', 'Quiet Table too');
   CM.settings.set({preset: 'Chaos', world: 'race'}); eq(CM.settings.world, 'race', 'a world is chosen');
   CM.settings.set({world: 'boots'}); eq(CM.settings.world, 'random', 'a non-world falls back to Random');
-  eq(CM.settings.worlds, ['random', 'duel', 'race', 'hill', 'chaos'], 'world choices: Random first');
+  eq(CM.settings.worlds, ['random', 'duel', 'race', 'hill', 'chaos', 'oblivion'], 'world choices: Random first');
   CM.settings.set({world: 'duel'}); eq(CM.decks.key('White'), 'Chaos|Blitz|duel,race,hill,chaos|White', 'Chaos drafts do not depend on the world');
+  CM.settings.set({world: 'oblivion'}); eq(CM.decks.key('White'), 'Chaos|Blitz|duel,race,hill,chaos|White', 'Oblivion reuses existing Chaos drafts');
+  CM.settings.set({world: 'duel'});
   CM.settings.set({format: 'Nonsense'}); eq(CM.settings.format, 'Blitz', 'invalid format rejected');
   eq(JSON.parse(localStorage.getItem('cm.settings')).world, 'duel', 'settings persisted'); ok(!('worlds' in JSON.parse(localStorage.getItem('cm.settings'))), 'no worlds setting');
   ok(last('settings').preset === 'Chaos', 'settings event');
@@ -92,7 +94,7 @@ async function run() {
     CM.settings.set({preset: 'Standard', clock: 'game', format: 'Rapid'}); eq(CM.decks.get('White'), ['boots','boots','relay','relay','tiptoe','tiptoe','slip'], 'an 8-Normal Quiet Table draft is cut at the Full Table quota');
     localStorage.removeItem('cmDecks'); CM.decks.reload(); }
   defaults();
-  eq(CM.decks.key('White'), 'Standard|Blitz|duel,race,hill,chaos|White', 'storage key format (v2 keys; Pandemonium is a fourth world)');
+  eq(CM.decks.key('White'), 'Standard|Blitz|duel,race,hill,chaos|White', 'Full Table keeps the v2 draft namespace');
   eq(CM.decks.size(), 10, 'Blitz deck size'); eq(CM.decks.quotas(), [5,4,3,2,1,2,1], 'Blitz quotas');
   let list = CM.decks.get('White');
   ok(!CM.decks.add('White', 'boots') && CM.decks.reason(list, 'boots') !== '', 'full deck refuses a card');
@@ -385,7 +387,7 @@ async function run() {
     await CM.shell.go('title');
     ok(document.documentElement.scrollWidth <= innerWidth, 'title has no horizontal overflow');
     CM.settings.set({preset: 'Chaos'}); await CM.shell.go('setup');
-    eq(document.querySelectorAll('#screen [data-world]').length, 5, 'Chaos shows Random and four worlds (Pandemonium is the fourth)');
+    eq(document.querySelectorAll('#screen [data-world]').length, 6, 'Chaos shows Random and five worlds (Oblivion is the fifth)');
     defaults(); begin(); await CM.shell.go('table');
     eq(document.querySelectorAll('#screen [data-sq]').length, 64, 'table renders 64 squares');
     M.hands.White = ['watch', 'mask', 'boots']; M.hands.Black = ['leap', 'echo']; M.decks.White.push('tower');

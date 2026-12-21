@@ -1,7 +1,7 @@
 'use strict';
 // CM.decks: deck rules and storage, ported from v2 binder.js/ui.js.
-// Storage: localStorage.cmDecks = {"preset|format|worlds|seat": [ids]} (same keys as v2; worlds is now always the full
-// world list, docs/design/table-rules.md). In Standard time control
+// Storage: localStorage.cmDecks = {"preset|format|worlds|seat": [ids]}. The worlds field keeps the
+// v2 full-world namespace (docs/design/table-rules.md). In Standard time control
 // (settings.clock 'move') the format part is 'Deck<size>', e.g. Deck15 (docs/design/time-control.md).
 // Rank quotas follow the deck size: up to 6 the Bullet row, up to 10 Blitz, else Rapid, scaled by size/18 above 18.
 // A saved draft that breaks today's rules (a rarity change, a narrower preset) keeps its longest valid
@@ -10,7 +10,7 @@
   // One column per rank; the 7th is Jester, its own bucket outside the ladder (docs/design/cards-v2.md section 1).
   const LIMITS = {Bullet: [3, 2, 2, 1, 1, 1, 1], Blitz: [5, 4, 3, 2, 1, 2, 1], Rapid: [7, 5, 4, 3, 2, 2, 2]};
   const SEATS = ['White', 'Black'];
-  const WORLDS = Object.keys(cards).filter(id => cards[id][0] === 5).join(',');
+  const DRAFT_WORLD_KEY = 'duel,race,hill,chaos'; // Preserve each preset's saved drafts as the catalogue grows.
   const OLD = ['Standard', 'House Rules', 'Quiet Table']; // old-draft copy order (table-rules.md section 5)
   const disabled = id => id === 'swap'; // Temporarily unavailable for new matches.
   let saved = {};
@@ -39,8 +39,8 @@
     for (const preset of OLD) {
       for (const k of Object.keys(saved)) {
         const part = k.split('|');
-        if (part.length !== 4 || part[0] !== preset || (preset === 'Standard' && part[2] === WORLDS)) continue;
-        const to = ['Standard', part[1], WORLDS, part[3]].join('|');
+        if (part.length !== 4 || part[0] !== preset || (preset === 'Standard' && part[2] === DRAFT_WORLD_KEY)) continue;
+        const to = ['Standard', part[1], DRAFT_WORLD_KEY, part[3]].join('|');
         if (Array.isArray(saved[k]) && !Array.isArray(saved[to])) { saved[to] = saved[k].slice(); changed = true; }
       }
     }
@@ -56,7 +56,7 @@
   const standard = (settings = cfg()) => settings.clock === 'move';
   const size = (settings = cfg()) => standard(settings) ? settings.deckSize : formats[settings.format][2];
   const cap = id => cards[id][0] >= 4 ? 1 : 2; // Legendary, Chaos and Jester: one copy
-  const key = seat => [cfg().preset, standard() ? 'Deck' + size() : cfg().format, WORLDS, seat].join('|');
+  const key = seat => [cfg().preset, standard() ? 'Deck' + size() : cfg().format, DRAFT_WORLD_KEY, seat].join('|');
   // Full Table: every card. Chaos: no world cards (the opening world holds all game; Jester stays). Unhinged: no Pandemonium.
   function allowed(id, {preset}) {
     return typeof id === 'string' && Object.hasOwn(cards, id) && !disabled(id) &&
