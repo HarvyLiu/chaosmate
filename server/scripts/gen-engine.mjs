@@ -32,7 +32,7 @@ const text = [
   '  WORLDS, worldNo, DIE_SIDES, dormant, rollWorlds,',
   '  duelOpens, duelRound, HEALTH, DUEL_ROUNDS, duelStart, applyEffects, locked, threat, placements, picks, swapPairs, cardReady, LAWFUL,',
   '  CLOCKS, MOVE_SECS, DECK_SIZES, SLOT, lawFate, SPLIT_CROWN, castOutcomes, splitPartner, mergeLegal, inBoard,',
-  '  legalActions, actionLegal, randomAction, resolveAction, actionRecord, actionScore, publicMove,',
+  '  legalActions, actionLegal, randomAction, resolveAction, actionRecord, actionScore, publicMove, oblivionOutcome,',
   '  countPosition, REPETITION_DRAW, AGREEMENT_DRAW};',
   'export const ENGINE_HASH = ' + JSON.stringify(engineHash(game, decks)) + ';',
   'export function makeDecks(settings) {',

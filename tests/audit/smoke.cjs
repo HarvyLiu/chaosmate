@@ -10,16 +10,16 @@ let passed = 0;
 function ok(cond, msg) { if (!cond) throw new Error(msg); passed++; }
 // Same rule as tests/flow.html: during a handoff no card face, and no name of a card held in either
 // hand, may appear in #screen, #overlay or #dialog (text, aria-label, title). The card just played is
-// public, so its name is removed before checking.
+// public, as is the world card just awakened by the public die roll.
 function privacyLeaks() {
-  const M = CM.match, played = M.lastMove && M.lastMove.card ? cards[M.lastMove.card][1] : null;
+  const M = CM.match;
   let text = '';
   for (const id of ['screen', 'overlay', 'dialog']) {
     const el = document.getElementById(id); if (!el) continue;
     text += ' ' + el.textContent;
     for (const n of el.querySelectorAll('[aria-label],[title]')) text += ' ' + (n.getAttribute('aria-label') || '') + ' ' + (n.getAttribute('title') || '');
   }
-  if (played) text = text.split(played).join(' ');
+  for (const id of [M.lastMove?.card, M.lastMove?.roll?.woke]) if (id) text = text.split(cards[id][1]).join(' ');
   // The played card (still finishing its fade in .hand-fly) is public, like its name.
   const faces = [...document.querySelectorAll('.cm-card:not(.cm-card--back), .cm-face, [data-card]')].filter(n => !n.closest('.hand-fly')).length;
   const names = [...new Set([...M.hands.White, ...M.hands.Black])].map(id => cards[id][1]).filter(n => text.includes(n));

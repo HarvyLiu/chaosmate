@@ -170,6 +170,7 @@
 .is-compact .tbl__obj.has-rule-preview .tbl__obj-text { -webkit-line-clamp: 5; }
 .sq__duel { position: absolute; z-index: 1; top: 9%; right: 9%; width: 20%; aspect-ratio: 1; border: 2px dashed var(--chaos-dark); background: var(--cream-0); border-radius: 50%; pointer-events: none; }
 .sq__duel[hidden] { display: none; }
+.sq.is-odds { outline: 3px solid var(--gold-dark); outline-offset: -3px; }
 
 /* Hand / deck stacks inside the bars. */
 .bar__stack { flex: none; display: flex; align-items: center; gap: var(--space-2); }
@@ -305,6 +306,9 @@ body:has(> .fx-table > .fx-played-card) .tbl__played-face { opacity: 0; }
   -webkit-tap-highlight-color: transparent;
 }
 .sq--dark { background: var(--board-dark); }
+.sq.is-sealed, .mb .mb__sq > .is-sealed {
+  background: repeating-linear-gradient(135deg, transparent 0 5px, #fff2 5px 7px), #303b34;
+}
 .sq:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; z-index: 1; }
 .tbl.is-play .sq.is-movable, .tbl.is-play .sq.is-target { cursor: pointer; }
 /* Online: a sent move waits for the server; the board shows no optimistic change. */
@@ -315,6 +319,7 @@ body:has(> .fx-table > .fx-played-card) .tbl__played-face { opacity: 0; }
 /* Fill overlays: last move, selection. */
 .sq::before { inset: 0; background: var(--hl-last); }
 .sq.is-last::before { opacity: 1; transition: opacity var(--dur-select) var(--ease-inplace); }
+.sq.is-sealed.is-last::before { background: none; box-shadow: inset 0 0 0 2px var(--gold); }
 .sq.is-sel::before { opacity: 1; background: var(--hl-selected); }
 .sq.is-check { background-image: var(--hl-check); }
 /* Marks: legal dot, capture ring, card-only diamond. */
@@ -615,6 +620,7 @@ html.is-portrait[data-screen="table"] #toast { bottom: max(12px, env(safe-area-i
 [data-st="snare"] { --c: var(--st-snare); --t: var(--ink-0); }
 [data-st="scorch"] { --c: var(--st-scorch); --t: #1b1208; }
 [data-st="split"] { --c: var(--gold); --t: var(--ink-0); }
+[data-st="power"] { --c: var(--felt-0); --t: var(--gold); }
 .ico { display: block; width: 100%; height: 100%; }
 .ico * { fill: var(--t); }
 .ico .stk { fill: none; stroke: var(--t); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -640,6 +646,8 @@ html.is-portrait[data-screen="table"] #toast { bottom: max(12px, env(safe-area-i
 .st-chip.st-fire.is-hot { background: #a42a1d; }
 .pc__st:has(.st-fire) .st-split { left: 0; transform: none; }
 .st-chip.st-split { top: -1%; bottom: auto; }
+.st-chip.st-power, .mbs-chip.st-power { left: 6%; top: 6%; bottom: auto; transform: none; }
+.pc__st:has(.st-fire):has(.st-power) .st-split { left: 50%; transform: translateX(-50%); }
 .st-split .ico path { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; }
 .st-chip.is-dying { background: var(--ink-0); color: var(--st-plague); }
 .st-chip.is-dying .ico * { fill: var(--st-plague); }

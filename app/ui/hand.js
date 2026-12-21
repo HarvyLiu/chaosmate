@@ -28,6 +28,7 @@
     if (!cards[id] || CM.session.playable(id, seat)) return '';
     const s = CM.match.s, why = s ? locked(s, id) : '';
     if (id === 'found') return CM.t('hand.lock.found');
+    if (id === 'hill' && s?.sealedCenter) return CM.t('hand.lock.sealed');
     if (why === 'loan') return CM.t('hand.lock.loan');
     if (why === 'twice') return CM.t('hand.lock.twice');
     // docs/design/chaos-activation.md: a woken world card waits only while its own world is in force.
@@ -318,7 +319,7 @@
         // Chaos cards sleep until the die wakes them; Banners, Treaty and Lost and Found only wait.
         // A dormant world card's seal shows its number as a die face; a woken one waiting on its own world reads Waiting.
         const woken = rank === 5 && !!CM.match.s && (CM.match.s.woken || []).includes(it.id);
-        const seal = rank === 5 && !woken ? 'dormant' : 'waiting', sealHtml = seal === 'dormant' ? CM.t('hand.seal.dormant') + CM.worldDie(worldNo(it.id)) : CM.t('hand.seal.waiting');
+        const seal = rank === 5 && !woken && !(it.id === 'hill' && CM.match.s?.sealedCenter) ? 'dormant' : 'waiting', sealHtml = seal === 'dormant' ? CM.t('hand.seal.dormant') + CM.worldDie(worldNo(it.id)) : CM.t('hand.seal.waiting');
         const sealEl = it.anim.lastChild;
         if (sealEl.dataset.seal !== seal) { sealEl.dataset.seal = seal; sealEl.innerHTML = sealHtml; }
         it.slot.classList.toggle('is-locked', locked);

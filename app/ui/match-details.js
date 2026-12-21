@@ -33,7 +33,9 @@
       pairs.get(id).push({at, piece: s.b[at]});
     }
     const links = [...pairs].flatMap(([id, members]) => members.length === 2 ? [{card: 'split', id, members}] : []);
-    return [...dragons, ...timers, ...links];
+    const powers = statuses.filter(x => x.kind === 'power' && s.b[x.at])
+      .map(({at, power}) => ({at, power, piece: s.b[at]})).sort((a, b) => a.at - b.at);
+    return [...dragons, ...timers, ...links, ...(s.sealedCenter ? [{card: NUCLEAR_BOMB, id: 'center', powers}] : [])];
   }
 
   function mount(root, perspective) {
@@ -133,7 +135,8 @@
       const mover = h('bdi', 'mv__by', CM.playerName(move.seat));
       mover.classList.toggle('visually-hidden', !source && move.seat === move.army && !move.card);
       li.append(h('span', 'mv__n', n), h('span', 'mv__dot'), h('span', 'mv__t', text), mover);
-      if (move.outcome) li.append(h('span', 'mv__outcome', CM.t(move.outcome === 'defended' ? 'table.moves.defended' : 'table.moves.captured')));
+      if (move.outcome) li.append(h('span', 'mv__outcome', CM.t(move.outcome === 'refused' ? 'table.moves.refused'
+        : move.outcome === 'defended' ? 'table.moves.defended' : 'table.moves.captured')));
       if (move.card) { li.classList.add('has-card'); li.append(cardAction(move, source)); }
       return li;
     }
@@ -172,6 +175,16 @@
         const member = ({at, piece}) => CM.t('effects.split.member', {sq: square(at), ownerArmy: side(piece), kindPiece: piece});
         title.textContent = CM.t('effects.split.title', {n: effect.id});
         rule = CM.t(side(a.piece) === side(b.piece) ? 'effects.split.link' : 'effects.split.mixed', {first: member(a), second: member(b)});
+      } else if (card === NUCLEAR_BOMB) {
+        title.textContent = CM.t('effects.bomb.title');
+        li.append(title);
+        for (const ownerArmy of ['White', 'Black']) {
+          const powers = effect.powers.filter(x => side(x.piece) === ownerArmy).map(({at, piece, power}) =>
+            CM.t('effects.bomb.piece', {sq: square(at), kindPieceLabel: piece, power: CM.cardHelp.powerName(power)}));
+          if (powers.length) li.append(h('p', 'effect__rule', CM.t('effects.bomb.army', {ownerArmy, list: powers.join(CM.t('table.sep'))})));
+        }
+        li.append(cardAction(effect, source));
+        return li;
       } else {
         title.textContent = CM.t('effects.sick.title', vars);
         rule = CM.t(plies === 1 ? 'effects.sick.next' : 'effects.sick.rule', vars);

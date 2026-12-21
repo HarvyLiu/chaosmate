@@ -455,9 +455,10 @@
   function note(name) { played.push(name); if (played.length > 40) played.shift(); }
   const lawsKey = () => { const s = CM.match && CM.match.s; return s && s.laws ? s.laws.join(',') : ''; };
   function onMove(d) {
+    boardFx.move(d);
+    if (d.outcome === 'refused') return; // Status effects still arrive on their own events.
     const M = CM.match, s = M.s, rank = d.card && cards[d.card] ? cards[d.card][0] : -1;
     const land = reduced() ? 0 : LAND;
-    boardFx.move(d);
     if (d.card) showOpponentCard(d);
     note(d.card ? `cast:${rank}` : 'move');
     const lm = M.lastMove, rangedHit = !!(lm && lm.from === d.from && lm.to === d.to && (lm.effects || []).some(x => RANGED.has(x.kind) && x.at === d.to));

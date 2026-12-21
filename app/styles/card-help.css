@@ -71,6 +71,7 @@
 .mb__sq > span.is-light { background: var(--board-light); }
 .mb__sq > span.is-sel::after { content: ''; position: absolute; inset: 0; background: var(--hl-selected); }
 .mb__sq > span.is-last::after { content: ''; position: absolute; inset: 0; background: var(--hl-last); }
+.mb__sq > span.is-sealed.is-last::after { background: none; box-shadow: inset 0 0 0 1px var(--gold); }
 .mb__sq em { position: absolute; font: 800 9px/1 var(--font-ui); font-style: normal; color: var(--board-light); opacity: .9; }
 .mb__sq span.is-light em { color: var(--board-dark); }
 .mb__sq em.f { right: 3px; bottom: 2px; }

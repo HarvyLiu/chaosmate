@@ -8,7 +8,7 @@
 const path = require('node:path'), os = require('node:os'), {pathToFileURL} = require('node:url');
 const cdp = require('./cdp.cjs');
 const url = pathToFileURL(path.join(__dirname, '..', '..', 'index.html')).href;
-const shots = path.join(process.env.TEMP || os.tmpdir(), 'opencode', 'v3');
+const shots = process.env.CHAOSMATE_TABLE_SHOTS || path.join(process.env.TEMP || os.tmpdir(), 'opencode', 'v3');
 let passed = 0;
 const notes = [];
 function ok(cond, msg) { if (!cond) throw new Error(msg); passed++; }
@@ -605,7 +605,102 @@ async function dragonRun(w, h, mobile) {
   });
 }
 
+async function oblivionRun(lang, touch) {
+  await cdp.run(url, {width: 390, height: 844, mobile: touch, touch, lang, reducedMotion: true}, async page => {
+    await toTable(page);
+    await page.eval(() => {
+      CM.session.start({random: () => 0});
+      const {s} = CM.match;
+      s.mode = 'oblivion'; s.losses = {White: 3}; s.rights = '';
+      s.b.fill(''); Object.assign(s.b, {4: 'k', 23: 'p', 45: 'N', 62: 'K'});
+      CM.bus.emit('reveal', {seat: 'White', newest: null});
+    });
+    const square = i => `[data-sq="${i}"]`;
+    const tap = async i => { const {x,y} = await page.center(square(i)); await page.tap(x,y); };
+    const enter = async i => { await page.eval(sel => document.querySelector(sel).focus(), square(i)); await page.key('Enter'); };
+    const select = touch ? tap : enter;
+    await select(45);
+    ok(await page.eval(sel => /75%/.test(document.querySelector(sel).ariaLabel), square(30)), `${lang}: risky destination has an accessible 75%`);
+    ok(await page.eval(sel => /100%/.test(document.querySelector(sel).ariaLabel), square(35)), `${lang}: safe destination has an accessible 100%`);
+    await select(35);
+    ok(await page.eval(() => CM.match.history.length === 0 && /100%/.test(document.querySelector('[data-obj-text]').textContent)), `${lang}: safe move preview leaves the board unchanged`);
+    await select(30);
+    ok(await page.eval(() => CM.match.history.length === 0 && /75%/.test(document.querySelector('[data-obj-text]').textContent)), `${lang}: risky move preview leaves the board unchanged`);
+    const fits = await page.eval(() => {
+      const el = document.querySelector('[data-obj-text]'), r = el.getBoundingClientRect();
+      return innerWidth === 390 && r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && el.scrollHeight <= el.clientHeight + 1;
+    });
+    ok(fits, `${lang}: full odds and confirmation prompt fit at 390px`);
+    await page.screenshot(path.join(shots, `table-oblivion-${lang}-390x844.png`));
+    await select(30);
+    ok(await page.eval(() => CM.match.history[0]?.outcome === 'refused' && CM.match.s.b[45] === 'N' && !CM.match.s.b[30]), `${lang}: second activation records a refusal at the origin`);
+    clean(page, `${lang} Oblivion`);
+  });
+}
+
+async function bombRun(lang, touch) {
+  await cdp.run(url, {width: 390, height: 844, mobile: true, touch, lang, reducedMotion: true}, async page => {
+    if (!touch) await page.send('Emulation.setEmulatedMedia', {features: [
+      {name: 'prefers-color-scheme', value: 'dark'}, {name: 'prefers-reduced-motion', value: 'reduce'}]});
+    await toTable(page);
+    await page.eval(() => {
+      CM.session.start({random: () => 0});
+      const {s, hands} = CM.match;
+      s.mode = 'hill'; s.rights = ''; s.b.fill('');
+      Object.assign(s.b, {7: 'k', 28: 'p', 35: 'K', 49: 'N'});
+      hands.White = ['bomb'];
+      CM.bus.emit('reveal', {seat: 'White', newest: null});
+      CM.session.arm(0);
+    });
+    const select = async i => {
+      const selector = `[data-sq="${i}"]`;
+      if (touch) { const {x, y} = await page.center(selector); await page.tap(x, y); }
+      else { await page.eval(sel => document.querySelector(sel).focus(), selector); await page.key('Enter'); }
+    };
+    ok(await page.eval(() => document.querySelector('[data-obj-text]').textContent === CM.t('table.bomb.preview')), `${lang}: armed prompt`);
+    await select(35);
+    ok(await page.eval(() => document.querySelector('[data-sq="42"]').classList.contains('is-target')), `${lang}: cast destination is offered`);
+    await select(42);
+    await passTurn(page);
+    ok(await page.eval(() => CM.match.s.mode === null && CM.match.history[0]?.card === 'bomb'), `${lang}: cast ends the throne before handoff`);
+    ok(await page.eval(() => [...document.querySelectorAll('.sq.is-sealed')].length === 4 &&
+      document.querySelector('[data-sq="28"]').ariaLabel === CM.t('table.sq.sealed', {sq: 'e5'})), `${lang}: four sealed squares are visible and named`);
+    ok(await page.eval(() => document.querySelectorAll('.st-power').length === 3 &&
+      document.querySelector('[data-sq="49"]').ariaLabel.includes(CM.cardHelp.powerLabel('relay'))), `${lang}: permanent powers are visible and named`);
+    await page.screenshot(path.join(shots, `table-bomb-${lang}-390x844.png`));
+    await page.eval(() => [...document.querySelectorAll('[data-effects-open]')].find(x => x.getBoundingClientRect().width).click());
+    await page.waitFor('document.querySelector("#dialog .effect")');
+    ok(await page.eval(() => {
+      const text = document.querySelector('#dialog .effect').textContent;
+      return text.includes('b2') && text.includes(CM.cardName('relay')) && text.includes('h8') && text.includes(CM.cardName('holiday'));
+    }), `${lang}: Effects lists both armies’ powers and their squares`);
+    await page.eval(() => document.querySelector('#dialog .cm-dialog__actions .btn').click());
+    await page.eval(() => CM.shell.go('collection'));
+    await page.waitFor('CM.shell.current() === "collection" && !document.documentElement.classList.contains("is-transitioning")');
+    await page.eval(() => {
+      const info = document.querySelector('[data-info=bomb]');
+      info.scrollIntoView({block: 'center'});
+      info.click();
+    });
+    await page.waitFor('document.querySelectorAll("#dialog .mb--still .is-sealed").length === 4');
+    ok(await page.eval(() => document.querySelectorAll('#dialog .mb--still .st-power').length === 3 &&
+      [...document.querySelectorAll('#dialog .mb--still .is-sealed')].every(x => getComputedStyle(x).backgroundImage.includes('repeating-linear-gradient'))),
+    `${lang}: the Collection demo shows the settled powers and all four sealed squares`);
+    await page.wait(300);
+    await page.screenshot(path.join(shots, `collection-bomb-${lang}-390x844.png`));
+    await page.eval(() => document.querySelector('#dialog .mb--still .is-sealed').closest('.mb').scrollIntoView({block: 'center'}));
+    await page.wait(200);
+    await page.screenshot(path.join(shots, `help-bomb-${lang}-390x844.png`));
+    clean(page, `${lang} Nuclear Bomb`);
+  });
+}
+
 (async () => {
+  await bombRun('en', true);
+  await bombRun('zh-TW', false);
+  if (process.argv.includes('--bomb')) { console.log(`PASS table ${passed} checks`); return; }
+  await oblivionRun('en', true);
+  await oblivionRun('zh-TW', false);
   await statusRun(1280, 800, false);
   await statusRun(390, 844, true);
   await pickKinds();

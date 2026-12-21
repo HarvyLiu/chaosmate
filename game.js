@@ -47,8 +47,13 @@ const cards={
  plague:[6,'Plague Rat','Infect your pawn, knight or rook and move it. Neighbours catch it; the sick die in 3 turns.'],
  dragon:[6,'Here Be Dragons','Lose a bishop. Fuse two knights. The Dragon burns any enemy pawn. Enemy pawns get Cold Feet.'],
  chaos:[5,'Pandemonium','How to win: checkmate. Every move card played from now on becomes a law for both sides.'],
- split:[6,'Split Crown','Split your queen into two random pieces. Place the second in your half. Lose one, lose both.']};
+ split:[6,'Split Crown','Split your queen into two random pieces. Place the second in your half. Lose one, lose both.'],
+ oblivion:[5,'Oblivion','How to win: checkmate. Pieces may refuse moves into danger. Each loss makes refusal more likely.'],
+ bomb:[6,'Nuclear Bomb','Move, then wipe all pawns and seal the center. Survivors gain a permanent move and a timed status.']};
 const SPLIT_CROWN='split';
+const NUCLEAR_BOMB='bomb',CENTER=[27,28,35,36];
+const blocked=(s,at)=>!!s.sealedCenter&&CENTER.includes(at);
+const BOMB_POWERS={n:['relay','echo'],b:['slip','mask'],r:['tiptoe','tower'],q:['orbit'],k:['holiday'],d:['sidestep']};
 // Pandemonium: cards that only generate moves become laws; effect cards, control cards, worlds and Jester cards never do.
 const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&cards[k][0]!==6&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket','tin','cloak','duckling','blunder','snare'].includes(k)));
 // Statuses (docs/design/cards-v2.md 2.1-2.7 and 7): s.status lists {kind, at, owner (an army), plies?, n?, seat?}; absent until the
@@ -69,7 +74,7 @@ const scorch=(s,at)=>{const x=s.status&&s.status.find(y=>y.kind==='scorch'&&y.at
 const ranged=(s,i,j,card)=>{const p=s.b[i],q=s.b[j];if(!p||!q||side(p)===side(q))return null;const t=p.toLowerCase(),u=q.toLowerCase();
  if(t==='k'&&u!=='k'){
   const dx=Math.abs(j%8-i%8),dy=Math.abs((j>>3)-(i>>3));
-  if(dx!==1&&dy!==1&&dx<3&&dy<3&&!s.b[(i+j)/2]&&
+  if(dx!==1&&dy!==1&&dx<3&&dy<3&&!s.b[(i+j)/2]&&!blocked(s,(i+j)/2)&&
    (card==='blunder'?targets(s,j,null,true).includes(i):marked(s,i,'gun')))return 'shot';
  }
  return t==='d'&&u==='p'?'burn':t==='r'&&u==='d'&&scorch(s,j)<2?'fire':null;};
@@ -107,23 +112,24 @@ const lawSets=new WeakMap(),NO_LAWS=new Set();
 const lawSet=laws=>{if(!laws||!laws.length)return NO_LAWS;let set=lawSets.get(laws);if(!set)lawSets.set(laws,set=new Set(laws));return set;};
 // Order-preserving dedupe (cheaper than a Set for these short lists; CPU).
 const uniq=a=>a.length<2?a:a.filter((v,k)=>a.indexOf(v)===k);
-function targets(s,i,card,attack=false){const b=s.b,p=b[i];if(!p)return [];const t=p.toLowerCase(),c=side(p),d=c==='White'?-1:1,x=i%8,y=i>>3,out=[];
- const L=lawSet(s.laws),has=k=>k===card||L.has(k);
+function targets(s,i,card,attack=false,power=powerAt(s,i)){const b=s.b,p=b[i];if(!p)return [];const t=p.toLowerCase(),c=side(p),d=c==='White'?-1:1,x=i%8,y=i>>3,out=[];
+ const L=lawSet(s.laws),has=k=>k===card||L.has(k)||k===power,
+  quiet=k=>k===card||L.has(k)||!attack&&k===power;
  const dest=(a,h)=>xy(x+a,y+h),add=(j,quiet=false)=>{if(j>=0&&(!b[j]||(!quiet&&side(b[j])!==c)))out.push(j);};
  const ort=[[1,0],[-1,0],[0,1],[0,-1]],diag=[[1,1],[-1,1],[1,-1],[-1,-1]],all=[...ort,...diag];
  if(t==='p'){
   for(const a of [-1,1]){const j=dest(a,d);if(j>=0&&(attack||b[j]&&side(b[j])!==c||j===s.ep))out.push(j);}
-  if(attack){/* law reach counts as attack, like Blunderbuss: it gives check and guards squares */if(has('lance'))for(const a of [-1,1]){const j=dest(2*a,2*d);if(j>=0&&!b[dest(a,d)])out.push(j);}
+  if(attack){/* law reach counts as attack, like Blunderbuss: it gives check and guards squares */if(has('lance'))for(const a of [-1,1]){const j=dest(2*a,2*d);if(j>=0&&!b[dest(a,d)]&&!blocked(s,dest(a,d)))out.push(j);}
    if(has('compass'))for(const [a,h] of [[1,0],[-1,0],[0,1],[0,-1],[1,-d],[-1,-d]]){const j=dest(a,h);if(j>=0)out.push(j);}}
-  if(!attack){const j=dest(0,d);if(j>=0&&!b[j]){add(j);if(y===(d===1?1:6))add(dest(0,2*d),true);}
+  if(!attack){const j=dest(0,d);if(j>=0&&!b[j]&&!blocked(s,j)){add(j);if(y===(d===1?1:6))add(dest(0,2*d),true);}
    if(has('boots'))for(const a of [-1,1])add(dest(a,0),true);
    if(has('retreat')||b.includes(c==='White'?'d':'D'))/* an enemy Dragon's curse is Cold Feet */add(dest(0,-d),true);if(has('leap'))add(dest(0,2*d),true);
-   if(has('lance'))for(const a of [-1,1]){const j=dest(2*a,2*d);if(j>=0&&b[j]&&!b[dest(a,d)])add(j);}
+   if(has('lance'))for(const a of [-1,1]){const j=dest(2*a,2*d);if(j>=0&&b[j]&&!b[dest(a,d)]&&!blocked(s,dest(a,d)))add(j);}
    if(has('compass'))for(const [a,h] of all)add(dest(a,h));}
  }
  if(t==='n'||t==='d'||t==='b'&&has('mask')||t==='r'&&has('tower')||t==='q'&&has('orbit')||t==='k'&&has('holiday'))for(const a of [-2,-1,1,2])for(const h of [-2,-1,1,2])if(Math.abs(a)+Math.abs(h)===3)add(dest(a,h));
- if(has('relay')&&t==='n')add(dest(0,d),true);
- if(has('slip')&&t==='b')for(const a of [-1,1])add(dest(a,0),true);
+ if(quiet('relay')&&t==='n')add(dest(0,d),true);
+ if(quiet('slip')&&t==='b')for(const a of [-1,1])add(dest(a,0),true);
  if(has('vault')&&t==='r')for(const [a,h] of ort)if(b[dest(a,h)])add(dest(2*a,2*h),true);
  if(has('ram')&&t==='p'&&b[dest(0,d)])add(dest(0,d));
  if(has('echo')&&t==='n')for(const [a,h] of diag)add(dest(2*a,2*h));
@@ -132,10 +138,10 @@ function targets(s,i,card,attack=false){const b=s.b,p=b[i];if(!p)return [];const
  if(has('ferryman')&&t==='n')add(xy(7-x,y),true);
  if(has('mirror')&&t==='b')add(xy(7-x,y));
  if(t==='n'&&has('feint'))add(dest(0,-d),true);
- if(t==='r'&&has('tiptoe'))for(const [a,h] of diag)add(dest(a,h),true);
- if('brqk'.includes(t))for(const [a,h] of t==='r'?ort:t==='b'?diag:all){for(let n=1;n<=(t==='k'?1:7);n++){const j=dest(n*a,n*h);if(j<0)break;add(j);if(b[j])break;}}
+ if(t==='r'&&quiet('tiptoe')||t==='d'&&quiet('sidestep'))for(const [a,h] of diag)add(dest(a,h),true);
+ if('brqk'.includes(t))for(const [a,h] of t==='r'?ort:t==='b'?diag:all){for(let n=1;n<=(t==='k'?1:7);n++){const j=dest(n*a,n*h);if(j<0||blocked(s,j))break;add(j);if(b[j])break;}}
  // Rope Bridge: a rook's slide continues past one friendly piece (squares beyond it only).
- if(has('bridge')&&t==='r')for(const [a,h] of ort){let over=false;for(let n=1;n<=7;n++){const j=dest(n*a,n*h);if(j<0)break;
+ if(has('bridge')&&t==='r')for(const [a,h] of ort){let over=false;for(let n=1;n<=7;n++){const j=dest(n*a,n*h);if(j<0||blocked(s,j))break;
   if(b[j]){if(!over&&side(b[j])===c){over=true;continue;}if(over)add(j);break;}if(over)add(j);}}
  // Understudy: swap with an adjacent friendly non-king; a pawn never lands on an end rank. Not an attack.
  if(has('understudy')&&!attack&&t!=='k')for(const [a,h] of all){const j=dest(a,h);
@@ -144,7 +150,8 @@ function targets(s,i,card,attack=false){const b=s.b,p=b[i];if(!p)return [];const
  if(has('tunnel')&&t!=='k'&&(x===0||x===7))add(xy(7-x,y),true);
  // The cast can shoot its checker. An equipped gun also attacks empty squares and the enemy king.
  if(t==='k'&&(marked(s,i,'gun')||(!attack&&card==='blunder')))for(const [a,h] of all){const m=dest(a,h),j=dest(2*a,2*h);
-  if(m>=0&&j>=0&&!b[m]&&(attack?(!b[j]||side(b[j])!==c):ranged(s,i,j,card)==='shot'))out.push(j);}
+  if(m>=0&&j>=0&&!b[m]&&!blocked(s,m)&&(attack?(!b[j]||side(b[j])!==c):ranged(s,i,j,card)==='shot'))out.push(j);}
+ if(s.sealedCenter)for(let k=out.length-1;k>=0;k--)if(blocked(s,out[k]))out.splice(k,1);
  if(!s.status)return dragons(s,i,card,attack,uniq(out));
  // Tin Soldier: a shielded enemy is never a capture target (en passant included).
  return dragons(s,i,card,attack,uniq(out).filter(j=>!(b[j]&&side(b[j])!==c&&marked(s,j,'shield'))&&!(!attack&&t==='p'&&j===s.ep&&!b[j]&&marked(s,j-8*d,'shield'))));}
@@ -174,12 +181,13 @@ function advance(s,i,j,prom='q',shot=ranged(s,i,j)){if(shot){const b=s.b.slice()
  if(k==='k'){rights=rights.replace(w?/[KQ]/g:/[kq]/g,'');if(Math.abs(i-j)===2&&!s.b[j]){/* a Blunderbuss shot is no castling */const r=j>i?i+3:i-4;b[(i+j)/2]=b[r];b[r]='';}}
  for(const [pos,key] of CORNERS)if(i===pos||j===pos)rights=rights.replace(key,'');
  b[j]=k==='p'&&(j<8||j>55)?(w?prom.toUpperCase():prom):p;b[i]='';
- return {...s,b,rights,ep:k==='p'&&Math.abs(i-j)===16&&!b[(i+j)/2]&&!(j<8||j>55)?(i+j)/2:-1,turn:enemy(s.turn)};}
+ return {...s,b,rights,ep:k==='p'&&Math.abs(i-j)===16&&!b[(i+j)/2]&&!blocked(s,(i+j)/2)&&!(j<8||j>55)?(i+j)/2:-1,turn:enemy(s.turn)};}
 function contested(s,i,j){return s.mode==='duel'&&!ranged(s,i,j)&&s.b[i].toLowerCase()!=='k'&&side(s.b[j])!==side(s.b[i])&&(s.b[j]||s.b[i].toLowerCase()==='p'&&j===s.ep&&Math.abs(i%8-j%8)===1);}
 // D6: a capture opens a Trial by Combat duel only if losing it (outcome 'defended') would leave the
 // mover's king safe; otherwise the capture resolves at once as won. A world card's own move follows that world.
 function duelOpens(s,i,j,card,place){if(!contested(cards[card]?.[0]===5?{...s,mode:card}:s,i,j))return false;
- const n=resolveMove(s,i,j,undefined,card,'defended',place);return !threat(n,n.b.indexOf(s.turn==='White'?'K':'k'),s.turn);}
+ const n=resolveMove(card===NUCLEAR_BOMB?seen(s):s,i,j,undefined,card,'defended',place);
+ return kingSafe(n,s.turn)&&(card!==NUCLEAR_BOMB||!!bombPosition(n,s.turn));}
 // Trial by Combat as a fighter (docs/design/chaos-engine.md section 6). Health by piece, every piece hits the same.
 // fight.h and fight.max are [attacker, defender]; an en passant defender is a pawn.
 const HEALTH={p:7,n:9,b:9,r:12,q:15,d:15},DUEL_ROUNDS=5;
@@ -205,7 +213,7 @@ function controller(s,army){return Boolean(s.swapped)!==Boolean(s.loanMask&1)?en
 function resolveMove(s,i,j,p,card,outcome,place){
  const defended=outcome==='defended',shot=defended?null:ranged(s,i,j,card),effects=[];
  const {n,captured}=movePosition(s,i,j,p,defended,shot,effects),mover=controller(s,s.turn);
- if((card==='phoenix'||lawSet(s.laws).has('phoenix'))&&!defended&&captured&&s.b[i].toLowerCase()==='n'&&i>=8&&i<56)n.b[i]=s.turn==='White'?'P':'p';
+ if((card==='phoenix'||lawSet(s.laws).has('phoenix'))&&!defended&&captured&&s.b[i].toLowerCase()==='n'&&i>=8&&i<56&&!blocked(s,i))n.b[i]=s.turn==='White'?'P':'p';
  // The chosen sacrifices must survive the capture. Transform the knight before removing both, so
  // their links can also take the new Dragon.
  let fused=null;
@@ -214,6 +222,7 @@ function resolveMove(s,i,j,p,card,outcome,place){
   const other=s.b.findIndex((x,q)=>x===N&&q!==i),bish=place==null?s.b.indexOf(B):place;
   if(n.b[j]===N&&other>=0&&n.b[other]===N&&bish>=0&&n.b[bish]===B){
    n.b[j]=white?'D':'d';fused={kind:'fuse',at:j,lost:[other,bish]};losePieces(n,[other,bish],effects);
+   if(n.status)n.status=n.status.filter(x=>!(x.kind==='power'&&x.at===j));
   }
  }
  if(cards[card]?.[0]===5)n.mode=card;
@@ -221,7 +230,7 @@ function resolveMove(s,i,j,p,card,outcome,place){
  if(fate){if(fate.law&&fate.held!==card)n.laws=[...s.laws.filter(k=>k!==fate.replaces),card];}
  else if(card==='chaos'||s.mode==='chaos'&&cards[card]?.[0]===5)n.laws=[]; // a world replacing Pandemonium ends its laws
  else if(s.mode==='chaos'&&LAWFUL.has(card)&&!(s.laws||[]).includes(card))n.laws=[...(s.laws||[]),card];
- const placed=card==='drummer'&&Number.isInteger(place)&&!n.b[place];if(placed)n.b[place]=s.turn==='White'?'P':'p';
+ const placed=card==='drummer'&&Number.isInteger(place)&&!n.b[place]&&!blocked(n,place);if(placed)n.b[place]=s.turn==='White'?'P':'p';
  if(s.status||PIECE_OF[card]||card==='snare')statusStep(s,n,defended||shot?-1:j,card,captured,place,mover,effects,shot==='shot'?i:undefined);
  if(!defended&&!shot&&n.status&&promotionAt(s,i,j))n.status=n.status.filter(x=>!(x.kind==='shield'&&x.at===j));
  if(fused)effects.push(fused);
@@ -238,15 +247,24 @@ function resolveMove(s,i,j,p,card,outcome,place){
 }
 function movePosition(s,i,j,p,defended,shot,effects){
  const n=defended?repel(s,i):advance(s,i,j,p,shot),at=defended?i:hits(s,i,j,shot);
+ const captured=at<0?'':s.b[at];
+ countLoss(n,captured);
  if(s.status){
   n.status=travel(s,i,j,defended,shot);
   const id=splitAt(s,at)?.id;
   if(id!==undefined)loseLinked(n,new Set([id]),effects);
  }
- return {n,captured:at<0?'':s.b[at]};
+ return {n,captured};
 }
 const splitAt=(s,at)=>s.status?.find(x=>x.kind==='split-link'&&x.at===at);
+const powerAt=(s,at)=>s.sealedCenter?s.status?.find(x=>x.kind==='power'&&x.at===at)?.power:undefined;
 const withoutPieces=(st,squares)=>st.filter(x=>x.kind==='trap'||!squares.includes(x.at));
+const armyLosses=(s,army)=>s.losses?.[army]||0;
+function countLoss(s,piece){
+ if(!piece)return;
+ const army=side(piece);
+ s.losses={...s.losses,[army]:armyLosses(s,army)+1};
+}
 
 // Direct losses are already accounted for by the action. Collateral squares refer to the settled
 // locations, including a winner that just moved onto the square vacated by its linked opponent.
@@ -255,17 +273,64 @@ function loseLinked(n,ids,effects){
  const collateral=n.status.filter(x=>x.kind==='split-link'&&ids.has(x.id)).map(x=>x.at);
  for(const at of collateral)if(n.b[at]){
   effects.push({kind:'linked-loss',at,piece:n.b[at]});
+  countLoss(n,n.b[at]);
   n.b[at]='';
  }
  n.status=withoutPieces(n.status,collateral);
 }
 function losePieces(n,squares,effects){
  if(!squares.length)return;
- for(const at of squares)n.b[at]='';
+ for(const at of squares){countLoss(n,n.b[at]);n.b[at]='';}
  if(!n.status)return;
  const ids=new Set(n.status.filter(x=>x.kind==='split-link'&&squares.includes(x.at)).map(x=>x.id));
  n.status=withoutPieces(n.status,squares);
  loseLinked(n,ids,effects);
+}
+// Each enemy's attacks depend only on its own power, the settled board and the fixed guns.
+// Red Cloak and Plague do not change immediate attacks. The product of these per-piece pools
+// is the set of safe results, so sampling independently needs no retries or exponential scan.
+function bombPosition(after,army){
+ if(CENTER.some(at=>after.b[at]&&!isPawn(after.b[at])))return null;
+ const n={...after,b:after.b.slice(),sealedCenter:true,ep:-1,
+  status:(after.status||[]).filter(x=>x.kind!=='trap'||!CENTER.includes(x.at))};
+ if(n.mode==='hill')n.mode=null;
+ const pawns=[],effects=[];
+ n.b.forEach((piece,at)=>{if(isPawn(piece))pawns.push({at,piece});});
+ losePieces(n,pawns.map(x=>x.at),effects);
+ for(const [at,key,rook] of CORNERS)if(n.b[at]!==rook)n.rights=n.rights.replace(key,'');
+ for(const owner of ['White','Black']){
+  const at=kingSquare(n,owner);
+  if(at<0)return null;
+  n.status=n.status.filter(x=>!(x.kind==='gun'&&x.at===at));
+  n.status.push({kind:'gun',at,owner,plies:PLIES.gun});
+ }
+ const king=kingSquare(n,army),pool=[];
+ for(let at=0;at<64;at++){
+  const piece=n.b[at];
+  if(!piece)continue;
+  const type=piece.toLowerCase(),owner=side(piece),old=powerAt(n,at);
+  const powers=(old?[old]:BOMB_POWERS[type]).filter(power=>owner===army||!targets(n,at,null,true,power).includes(king));
+  if(!powers.length)return null;
+  const statuses=type==='k'?['gun']:'nr'.includes(type)?['taunt','sick']:['taunt'];
+  pool.push({at,owner,powers,statuses});
+ }
+ return {n,pool,effects,pawns};
+}
+function resolveBomb(after,army,replay,random){
+ const result=bombPosition(after,army);
+ if(!result)return null;
+ const {n,pool,effects,pawns}=result;
+ const roll=choices=>choices.length===1?choices[0]:choices[Math.floor(random()*choices.length)];
+ const bomb=replay??pool.map(({at,powers,statuses})=>({at,power:roll(powers),kind:roll(statuses)}));
+ if(bomb.length!==pool.length||pool.some(({at,powers,statuses},i)=>
+  bomb[i]?.at!==at||!powers.includes(bomb[i].power)||!statuses.includes(bomb[i].kind)))return null;
+ for(const [i,{at,power,kind}] of bomb.entries()){
+  n.status=n.status.filter(x=>x.at!==at||x.kind!=='power'&&x.kind!==kind);
+  const owner=pool[i].owner;
+  n.status.push({kind:'power',at,power},{kind,at,owner,plies:PLIES[kind]});
+ }
+ n.lastMove={...after.lastMove,bomb,effects:[...after.lastMove.effects,...effects,{kind:'pawn-wipe',pawns}]};
+ return n;
 }
 // Piece statuses after the board move of i to j: the mover's travel to j, a castling rook's to its new square, an Understudy
 // partner's to i; a captured piece's (en passant too) and a repelled attacker's vanish. Snares stay. A new array.
@@ -286,7 +351,7 @@ function defectQueen(b,st,queen,army,fx){
 }
 // Snare squares for army on n: the empty squares of its half (ranks 1-4 for White) that hold none of its own snares.
 // seat: the seat hiding it; only its own traps are excluded (under a Treaty or a loan the other seat's are hidden from it).
-function snareSquares(n,army,seat){const lo=army==='White'?32:0,out=[];for(let q=lo;q<lo+32;q++)if(!n.b[q]&&!(n.status||[]).some(x=>x.kind==='trap'&&x.at===q&&x.seat===seat))out.push(q);return out;}
+function snareSquares(n,army,seat){const lo=army==='White'?32:0,out=[];for(let q=lo;q<lo+32;q++)if(!n.b[q]&&!blocked(n,q)&&!(n.status||[]).some(x=>x.kind==='trap'&&x.at===q&&x.seat===seat))out.push(q);return out;}
 // The state as the seat to move sees it online: the other seat's traps removed. Legality and picks read only this, so a
 // server reject never tells a seat about a snare it cannot see.
 const seen=s=>{if(!s.status)return s;const me=controller(s,s.turn);return s.status.some(x=>x.kind==='trap'&&x.seat!==me)?{...s,status:s.status.filter(x=>x.kind!=='trap'||x.seat===me)}:s;};
@@ -313,9 +378,9 @@ function statusStep(s,n,j,card,captured,place,mover,fx,equipAt=j){const army=s.t
   else{
    const trial={...n,b:b.slice(),status:st.filter(x=>x!==sn)},losses=[];
    losePieces(trial,[j],losses);
-   const held=!kingSafe(trial,army);
+   const held=!kingSafe(trial,army)||card===NUCLEAR_BOMB&&!bombPosition(trial,army);
    fx.push({kind:'spring',at:j,piece:p,result:held?'held':'sprung',by:sn.seat});
-   if(!held){for(const at of [j,...losses.map(e=>e.at)])b[at]='';st=trial.status;fx.push(...losses);grow=false;}
+   if(!held){for(const at of [j,...losses.map(e=>e.at)])b[at]='';n.losses=trial.losses;st=trial.status;fx.push(...losses);grow=false;}
   }}
  if(CARD_STATUS[card]&&mine(equipAt))add({kind:CARD_STATUS[card],at:equipAt,owner:army,plies:PLIES[CARD_STATUS[card]]});
  if(card==='potion'&&charm&&mine(j))add({kind:'charm',at:j,owner:army,plies:PLIES.charm});
@@ -347,16 +412,18 @@ function swapPairs(n,army,first=false){const out=[];for(const [a,b] of tradeCand
 // The pairs before the king-safety test (no kings, no pawn onto an end rank), in swapPairs order.
 function tradeCandidates(n,army){const own=[],foe=[],out=[];n.b.forEach((p,i)=>{if(p&&p.toLowerCase()!=='k')(side(p)===army?own:foe).push(i);});
  for(const a of own)for(const b of foe)if(!(isPawn(n.b[a])&&endRank(b)||isPawn(n.b[b])&&endRank(a)))out.push([a,b]);return out;}
-function tradeSafe(n,army,a,b){const t=n.b.slice();t[a]=n.b[b];t[b]=n.b[a];return !threat({...n,b:t},t.indexOf(army==='White'?'K':'k'),army);}
+const tradeMarks=(status,a,b)=>status?.map(x=>x.kind==='trap'?x:x.at===a?{...x,at:b}:x.at===b?{...x,at:a}:x);
+function tradeSafe(n,army,a,b){const t=n.b.slice();t[a]=n.b[b];t[b]=n.b[a];
+ return kingSafe({...n,b:t,status:n.sealedCenter?tradeMarks(n.status,a,b):n.status},army);}
 // Whether a card in hand can be played now: a world card needs its id woken and another (or no) world in force, Banners and
 // Treaty follow locked(), and Lost and Found needs a used card to return (used = the seat's used pile).
-function cardReady(s,id,used=[]){return typeof id==='string'&&Object.hasOwn(cards,id)&&(cards[id][0]!==5||(!!s&&(s.woken||[]).includes(id)&&s.mode!==id))&&!(s&&locked(s,id))&&(id!=='found'||used.length>0);}
+function cardReady(s,id,used=[]){return typeof id==='string'&&Object.hasOwn(cards,id)&&(cards[id][0]!==5||(!!s&&(s.woken||[]).includes(id)&&s.mode!==id&&!(id==='hill'&&s.sealedCenter)))&&!(s&&locked(s,id))&&(id!=='found'||used.length>0);}
 // A move is legal when its won outcome leaves the mover's king safe (a duel that could expose it never opens: duelOpens).
 // Changeling: the move must be legal on its own (a swap never rescues the king) and leave at least one safe pair.
 // Status cards move only their own pieces (PIECE_OF); Blunderbuss's own move never castles; Snare needs a square for its snare.
 // Red Cloak: when a plain move can capture the cloaked piece, every legal move must capture it (cloakForced).
-function legal(s,i,card,promo){const out=plainLegal(s,i,card,promo);if(!out.length||!s.status)return out;const c=cloakForced(s);return c<0?out:out.filter(j=>hits(s,i,j)===c);}
-function plainLegal(s0,i,card,promo){if(card===SPLIT_CROWN||side(s0.b[i])!==s0.turn||locked(s0,card))return [];if(PIECE_OF[card]&&!PIECE_OF[card].includes(s0.b[i].toLowerCase()))return [];if(card==='dragon'&&!fusable(s0,i))return [];
+function legal(s,i,card,promo){const out=plainLegal(s,i,card,promo);if(!out.length||!s.status)return out;const forced=cloakForced(s);return forced.size?out.filter(j=>forced.has(hits(s,i,j,ranged(s,i,j,card)))):out;}
+function plainLegal(s0,i,card,promo){if(card===SPLIT_CROWN||card==='hill'&&s0.sealedCenter||side(s0.b[i])!==s0.turn||locked(s0,card))return [];if(PIECE_OF[card]&&!PIECE_OF[card].includes(s0.b[i].toLowerCase()))return [];if(card==='dragon'&&!fusable(s0,i))return [];
  const s=seen(s0);return targets(s,i,card).filter(j=>{
   if(s.b[j].toLowerCase()==='k')return false;
   if(card==='blunder'&&Math.abs(i-j)===2&&!s.b[j])return false;
@@ -375,10 +442,12 @@ function canFinishMove(s,i,j,p,card){
 function hits(s,i,j,shot=ranged(s,i,j)){const p=s.b[i];if(shot==='fire')return -1;if(s.b[j])return side(s.b[j])!==side(p)?j:-1;return p.toLowerCase()==='p'&&j===s.ep&&Math.abs(i%8-j%8)===1?j+(side(p)==='White'?8:-8):-1;}
 // The cloaked square the side to move must capture on, or -1. Cached per state and board (CPU: legal() runs it per piece).
 const cloakCache=new WeakMap();
-function cloakForced(s){const cl=s.status.find(x=>x.kind==='taunt'&&s.b[x.at]&&side(s.b[x.at])!==s.turn);if(!cl)return -1;
- const key=s.b.join(',')+s.ep+s.turn,hit=cloakCache.get(s);if(hit&&hit.key===key)return hit.v;
- let v=-1;for(let k=0;k<64&&v<0;k++)if(side(s.b[k])===s.turn&&plainLegal(s,k,null).some(j=>hits(s,k,j)===cl.at))v=cl.at;
- cloakCache.set(s,{key,v});return v;}
+function cloakForced(s){const cloaks=s.status.filter(x=>x.kind==='taunt'&&s.b[x.at]&&side(s.b[x.at])!==s.turn);if(!cloaks.length)return NO_LAWS;
+ const key=s.b.join(',')+s.ep+s.turn,hit=cloakCache.get(s);if(hit&&hit.key===key&&hit.status===s.status)return hit.v;
+ const marked=new Set(cloaks.map(x=>x.at)),v=new Set();
+ for(let k=0;k<64&&v.size<marked.size;k++)if(side(s.b[k])===s.turn)
+  for(const j of plainLegal(s,k,null)){const at=hits(s,k,j);if(marked.has(at))v.add(at);}
+ cloakCache.set(s,{key,v,status:s.status});return v;}
 // Pick phase: the squares the mover picks from after moving i to j with card (Drummer Boy placements, Snare squares, or a
 // charmed queen's conversions when she gives no check); [] when the move needs no pick. Never reads the other army's snares.
 function picks(s0,i,j,p,card,outcome){const s=seen(s0);if(card==='drummer')return placements(s,i,j,p,outcome);
@@ -386,7 +455,8 @@ function picks(s0,i,j,p,card,outcome){const s=seen(s0);if(card==='drummer')retur
  if(card==='snare')return snareSquares(resolveMove(s,i,j,p,undefined,outcome),s.turn,controller(s,s.turn));if(outcome==='defended')return [];
  return safeConversions(s,i,j,p,card);}
 // A conversion can be the move's only defense. Offer choices only after simulating the complete turn.
-const safeMoveOutcome=(n,army,card)=>kingSafe(n,army)&&(card!=='changeling'||swapPairs(n,army,true).length>0);
+const safeMoveOutcome=(n,army,card)=>kingSafe(n,army)&&(card!=='changeling'||swapPairs(n,army,true).length>0)&&
+ (card!==NUCLEAR_BOMB||!!bombPosition(n,army));
 function safeConversions(s,i,j,p,card,base){
  if(card==='drummer'||card==='snare'||s.b[i]?.toLowerCase()!=='q'||!(card==='potion'||marked(s,i,'charm')))return [];
  const {n}=movePosition(s,i,j,p,false,ranged(s,i,j,card),[]);
@@ -403,7 +473,7 @@ function fuseBishops(s,i,j,p,outcome){const B=side(s.b[i])==='White'?'B':'b',out
 
 const armyPiece=(type,army)=>army==='White'?type.toUpperCase():type;
 const SPLIT_TYPES=['r','b','n'];
-const forcedCapture=s=>s.status&&cloakForced(s)>=0;
+const forcedCapture=s=>s.status&&cloakForced(s).size>0;
 function splitPosition(s,squares){
  const n={...s,b:s.b.slice(),turn:enemy(s.turn),ep:-1,loanMask:s.loanMask>>>1,swapped:!!s.swapped,
   status:withoutPieces(s.status||[],squares)};
@@ -417,7 +487,7 @@ function splitPosition(s,squares){
 function castLandings(s,firstOnly=false){
  if(forcedCapture(s))return [];
  const lo=s.turn==='White'?32:0,empty=[];
- for(let at=lo;at<lo+32;at++)if(!s.b[at])empty.push(at);
+ for(let at=lo;at<lo+32;at++)if(!s.b[at]&&!blocked(s,at))empty.push(at);
  if(!empty.length)return [];
  const n=splitPosition(s,[]),block=armyPiece('b',s.turn);
  statusStep(s,n,-1,null,'',null,controller(s,s.turn),[]);
@@ -468,8 +538,58 @@ function resolveSplit(s,{t,from,to},cast){
  n.lastMove={mover,captured:'',credit:null,clockBonusMs:0,effects,split};
  return n;
 }
-function resolveAction(s,action,{outcome,cast,random=Math.random}={}){
- if(action.t==='move')return resolveMove(s,action.from,action.to,action.promo||undefined,action.card||undefined,outcome,action.place??undefined);
+const oblivionRisk=(s,army=s.turn)=>Math.min(50,10+5*armyLosses(s,army));
+function refuseMove(s){
+ const mover=controller(s,s.turn),effects=[];
+ const n={...s,b:s.b.slice(),turn:enemy(s.turn),ep:-1,loanMask:s.loanMask>>>1,swapped:!!s.swapped};
+ if(s.status)statusStep(s,n,-1,null,'',null,mover,effects);
+ n.lastMove={mover,captured:'',credit:null,clockBonusMs:0,effects,outcome:'refused'};
+ return n;
+}
+
+// Both authority and preview use public board information. Any future concealed piece needs
+// to be projected out here before including that feature in the same match as Oblivion.
+function oblivionChance(s,{t,from,to,card,promo,place}){
+ if(s.mode!=='oblivion'||t!=='move'||!s.b[from]||s.b[from].toLowerCase()==='k')return 100;
+ const publicState=s.status?{...s,status:s.status.filter(x=>x.kind!=='trap')}:s;
+ if(!kingSafe(publicState,s.turn)||!kingSafe(refuseMove(publicState),s.turn))return 100;
+ // No future plague deaths in the estimate. Other statuses still tick and may expire.
+ const forecast=publicState.status?{...publicState,status:publicState.status.map(x=>x.kind==='sick'&&x.plies<=2?{...x,plies:3}:x)}:publicState;
+ const shot=ranged(forecast,from,to,card),at=shot?from:to;
+ // Nuclear Bomb rolls its board and survivor powers only after the underlying move succeeds.
+ const n=resolveMove(forecast,from,to,promo||undefined,card||undefined,null,place??undefined);
+ if(side(n.b[at])!==s.turn)return 100;
+ for(let i=0;i<64;i++){
+  const p=n.b[i];
+  if(side(p)!==n.turn)continue;
+  const ep=isPawn(p)&&n.ep>=0&&n.ep+(n.turn==='White'?8:-8)===at;
+  const target=ep?n.ep:at;
+  if(hits(n,i,target)===at&&targets(n,i).includes(target)&&legal(n,i).includes(target))return 100-oblivionRisk(s);
+ }
+ return 100;
+}
+function oblivionOutcome(s,action,random){
+ const chance=oblivionChance(s,action);
+ return chance<100&&random()<(100-chance)/100?'refused':null;
+}
+function oblivionRouteOdds(s,from,to,card,promo){
+ const chances=new Set();
+ const promos=promo?[promo]:promotionAt(s,from,to)?promotionChoices(s,from,to,card):[null];
+ for(const p of promos){
+  const places=picks(s,from,to,p||undefined,card||undefined);
+  for(const place of places.length?places:[null])chances.add(oblivionChance(s,{t:'move',from,to,card,promo:p,place}));
+ }
+ return [...chances].sort((a,b)=>a-b);
+}
+
+function resolveAction(s,action,{outcome,cast,bomb,random=Math.random}={}){
+ if(action.t==='move'){
+  // A recorded outcome (null for a successful move) bypasses the roll on replay.
+  if(outcome===undefined)outcome=oblivionOutcome(s,action,random);
+  if(outcome==='refused')return refuseMove(s);
+  const n=resolveMove(s,action.from,action.to,action.promo||undefined,action.card||undefined,outcome,action.place??undefined);
+  return action.card===NUCLEAR_BOMB?resolveBomb(n,s.turn,bomb,random):n;
+ }
  if(action.t!=='cast'&&action.t!=='merge')return null;
  if(action.t==='cast'){
   if(!inBoard(action.to))return null;
@@ -542,13 +662,13 @@ function* legalActions(s,hand=[],used=[],checkpoints=false){
 // which moves are legal; Changeling only removes moves). Pandemonium is never skipped: playing it clears the laws; nor is any world card while
 // Pandemonium rules with laws in force, since replacing it clears them too.
 // Dragon fusion can survive a plague tick or remove an opposing linked sacrifice.
-const PLAIN=new Set(['watch','post','found','pickpocket','changeling','borrow','swap','duel','race','hill','tin','cloak','duckling','snare','plague']);
+const PLAIN=new Set(['watch','post','found','pickpocket','changeling','borrow','swap','duel','race','hill','oblivion','tin','cloak','duckling','snare','plague']);
 const adds=(s,card)=>(!PLAIN.has(card)||cards[card][0]===5&&s.mode==='chaos'&&!!(s.laws||[]).length)&&!(s.laws||[]).includes(card);
 // Order: 1. Claim the Throne for the side to move (its king held a centre square through the other side's ply
 // and is not in check); 2. Crown Run for the side that just moved; 3. mate or stalemate over the hand.
 // withNull false: the caller already knows the no-card scan has no move (the server's later end-check chunks).
 function objectiveWinner(s){const prev=enemy(s.turn),own=kingSquare(s,s.turn),king=kingSquare(s,prev);
- if(s.mode==='hill'&&[27,28,35,36].includes(own)&&!threat(s,own,s.turn))return s.turn;
+ if(s.mode==='hill'&&!s.sealedCenter&&CENTER.includes(own)&&!threat(s,own,s.turn))return s.turn;
  if(s.mode==='race'&&(prev==='White'?king<8:king>=56))return prev;
  return null;}
 function ending(s,hand=[],withNull=true){const prev=enemy(s.turn),own=kingSquare(s,s.turn),winner=objectiveWinner(s);
@@ -572,12 +692,16 @@ function repetitionKey({s,hands,decks,used={}}){
  const statuses=(s.status||[]).filter(x=>x.kind==='trap'||s.b[x.at]).slice()
   .sort((a,b)=>a.at-b.at||a.kind.localeCompare(b.kind))
   .map(x=>[x.kind,x.at,x.owner??null,x.seat??null,x.plies??null,x.n??null,
-   x.kind==='split-link'?splitPartner(s,x.at):null]);
+   x.kind==='split-link'?splitPartner(s,x.at):x.power??null]);
  const canLock=hands[seat].includes('swap')||!s.loanMask&&hands[seat].includes('borrow');
- return JSON.stringify([s.b.map(p=>p||'.').join(''),s.turn,sorted(s.rights).join(''),
+ const key=[s.b.map(p=>p||'.').join(''),s.turn,sorted(s.rights).join(''),
   repetitionEnPassant(s,hands[seat],used[seat]),Boolean(s.swapped),s.loanMask||0,
   canLock&&s.lastMove?.mover===seat,s.table||null,s.mode||null,sorted(s.woken),sorted(s.laws),statuses,
-  ['White','Black'].map(k=>[sorted(hands[k]),decks[k],sorted(used[k])])]);
+  ['White','Black'].map(k=>[sorted(hands[k]),decks[k],sorted(used[k])])];
+ if(s.mode==='oblivion'||['White','Black'].some(k=>hands[k].includes('oblivion')||decks[k].includes('oblivion')||used[k]?.includes('oblivion')))
+  key.push(armyLosses(s,'White'),armyLosses(s,'Black'));
+ if(s.sealedCenter)key.push(true);
+ return JSON.stringify(key);
 }
 function countPosition(counts,match){
  const key=repetitionKey(match);
@@ -587,21 +711,24 @@ function countPosition(counts,match){
 const MATERIAL={p:1,n:3,b:3,r:5,q:9,k:0,d:6};
 const material=(s,army)=>s.b.reduce((total,p)=>total+(side(p)===army?MATERIAL[p.toLowerCase()]:0),0);
 function actionScore(s0,s,action,outcome){
- if(action.t!=='move')return {gain:0,scorer:null};
+ if(action.t!=='move'||s.lastMove.outcome==='refused')return {gain:0,scorer:null};
  const lostArmy=outcome==='defended'?s0.turn:enemy(s0.turn);
- const collateral=s.lastMove.effects.reduce((total,e)=>total+((e.kind==='die'||e.kind==='linked-loss')&&side(e.piece)===lostArmy?MATERIAL[e.piece.toLowerCase()]:0),0);
+ const collateral=s.lastMove.effects.reduce((total,e)=>total+(e.kind==='pawn-wipe'?e.pawns.filter(p=>side(p.piece)===lostArmy).length:
+  (e.kind==='die'||e.kind==='linked-loss')&&side(e.piece)===lostArmy?MATERIAL[e.piece.toLowerCase()]:0),0);
  const gain=Math.max(0,material(s0,lostArmy)-material(s,lostArmy)-collateral);
  return {gain,scorer:gain?controller(s0,enemy(lostArmy)):null};
 }
 // One public history row and the same resolved action fields in lastMove.
 function actionRecord(s0,s,action,outcome){
  const {t,from,promo}=action,to=t==='cast'?s.lastMove.split.at:action.to;
- return {from,to,piece:s0.b[from],captured:s.lastMove.captured,card:actionCard(action),outcome:outcome||null,
-  promo:t==='move'&&outcome!=='defended'&&promotionAt(s0,from,to)?promo||'q':null,
-  army:s0.turn,seat:controller(s0,s0.turn),...(t==='move'?{}:{action:t,split:s.lastMove.split})};
+ const refused=s.lastMove.outcome==='refused';
+ return {from,to,piece:s0.b[from],captured:s.lastMove.captured,card:refused?null:actionCard(action),outcome:refused?'refused':outcome||null,
+  promo:t==='move'&&!refused&&outcome!=='defended'&&promotionAt(s0,from,to)?promo||'q':null,
+  army:s0.turn,seat:controller(s0,s0.turn),...(t==='move'?{}:{action:t,split:s.lastMove.split}),
+  ...(s.lastMove.bomb?{bomb:s.lastMove.bomb}:{})};
 }
-function publicMove({from,to,piece,captured,card,outcome,promo,army,seat,action,split},seq){
- return {seq,from,to,piece,captured,card,outcome,promo,army,seat,...(action?{action,split}:{})};
+function publicMove({from,to,piece,captured,card,outcome,promo,army,seat,action,split,bomb},seq){
+ return {seq,from,to,piece,captured,card,outcome,promo,army,seat,...(action?{action,split}:{}),...(bomb?{bomb}:{})};
 }
 // Applies a move's lastMove.effects to seat-owned state m = {s, hands, decks, used, fresh?} for the mover's seat,
 // after the played card is on m.used[seat]. Random choices happen here, never in s. Returns what happened, per
@@ -622,18 +749,18 @@ function applyEffects(m,seat,effects=[],random=Math.random){const out=[];for(con
   const [a,b]=pair,p=s.b[a],pawn=s.ep+(e.army==='White'?-8:8);s.b[a]=s.b[b];s.b[b]=p;
   for(const [pos,key] of [[0,'q'],[7,'k'],[56,'Q'],[63,'K']])if(a===pos||b===pos)s.rights=s.rights.replace(key,'');
   if(s.ep>=0&&(a===pawn||b===pawn))s.ep=-1;
-  if(s.status)s.status=s.status.map(x=>x.kind==='trap'?x:x.at===a?{...x,at:b}:x.at===b?{...x,at:a}:x);out.push({kind:'trade',seat,army:e.army,a,b});break;}
+  if(s.status)s.status=tradeMarks(s.status,a,b);out.push({kind:'trade',seat,army:e.army,a,b});break;}
  // grow (Ugly Duckling): a random knight, bishop, rook or queen of the pawn's side; a bishop or queen is cured of the plague.
  case 'grow':{const s=m.s,p=s.b[e.at];if(!isPawn(p)){out.push({kind:'grow',seat,at:e.at,piece:null});break;}
   const t='nbrq'[Math.floor(random()*4)],piece=side(p)==='White'?t.toUpperCase():t;s.b[e.at]=piece;
   if(s.status&&'bq'.includes(t))s.status=s.status.filter(x=>!(x.kind==='sick'&&x.at===e.at));out.push({kind:'grow',seat,at:e.at,piece});break;}
  // Board reports from resolveMove (statuses): nothing left to decide. trap (a placement) and a held spring are private to the owner online.
- case 'trap':case 'spring':case 'die':case 'linked-loss':case 'convert':case 'defect':case 'fuse':case 'burn':case 'scorch':case 'shot':out.push({...e,seat});break;
+ case 'trap':case 'spring':case 'die':case 'linked-loss':case 'convert':case 'defect':case 'fuse':case 'burn':case 'scorch':case 'shot':case 'pawn-wipe':out.push({...e,seat});break;
  default:throw new Error('Unknown effect '+e.kind);}}return out;}
 // Draws the top card into hand; returns its id, or null when the deck is empty.
 function draw(deck,hand){if(!deck.length)return null;const id=deck.pop();hand.push(id);return id;}
 // The distinct world ids in a hand that are still dormant, in catalogue order.
-function dormant(s,hand){const w=s.woken||[];return WORLDS.filter(id=>hand.includes(id)&&!w.includes(id));}
+function dormant(s,hand){const w=s.woken||[];return WORLDS.filter(id=>hand.includes(id)&&!w.includes(id)&&!(id==='hill'&&s.sealedCenter));}
 // Once per turn, after the mover's draw: null when the hand holds no dormant world card; otherwise one die. The roller's
 // dormant card with the number that came up wakes (s.woken becomes a new array). Returns {die, sides, woke: id or null}.
 function rollWorlds(s,hand,random=Math.random){const d=dormant(s,hand);if(!d.length)return null;const die=1+Math.floor(random()*DIE_SIDES),woke=d.find(id=>worldNo(id)===die)||null;

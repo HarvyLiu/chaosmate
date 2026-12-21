@@ -226,7 +226,8 @@ async function move(mover, other, v, from, to, card = null) {
 
 // Card ids may appear only in these fields of a message to a seat (draw ids only for its own draws).
 const ALLOWED = [/^view\.hand\.\d+$/, /^events\.\d+\.name$/, /^view\.phase$/, /^view\.world$/, /^view\.s\.mode$/, /^view\.s\.laws\.\d+$/, /^view\.s\.lastMove\.law\.replaces$/,
-  /^view\.lastMove\.(card|world)$/, /^view\.history\.\d+\.card$/, /^events\.\d+\.detail\.(card|id)$/, /^view\.used\.(White|Black)\.\d+$/];
+  /^view\.lastMove\.(card|world)$/, /^view\.history\.\d+\.card$/, /^events\.\d+\.detail\.(card|id)$/, /^view\.used\.(White|Black)\.\d+$/,
+  /^view\.s\.status\.\d+\.power$/, /^(view\.(s\.lastMove|lastMove|history\.\d+)|events\.\d+\.detail)\.bomb\.\d+\.power$/];
 function audit(msg, seat) {
   const walk = (x, path) => {
     if (typeof x === 'string' && Object.hasOwn(cards, x)) assert.ok(ALLOWED.some(re => re.test(path)), `card id ${x} at ${path}`);
@@ -750,6 +751,72 @@ it('Split Crown survives a socket reconnect with one committed outcome and clear
   for (const state of [a, b]) assert.equal(state.view.s.splitId, undefined);
   const next = connect(r.code, {token: r.tokA});
   assert.deepEqual((await next.t('welcome')).view.history, []);
+});
+
+it('Oblivion refusal synchronizes the ply, clock budget, and reconnect history', async () => {
+  const settings = {clock: 'move', moveSec: 15, deckSize: 6, preset: 'Chaos', world: 'oblivion'};
+  const room = await pair(settings);
+  const {A, B} = room;
+  const deck = starter(settings);
+  const [opening] = await begin(room, deck, deck);
+  assert.equal(opening.view.s.mode, 'oblivion');
+  await move(A, B, 1, 'g1', 'f3');
+  await move(B, A, 2, 'h7', 'h6');
+  await A.debug({seed: 7, clocks: {White: 9600, Black: 15000}});
+  const refusal = await move(A, B, 3, 'f3', 'g5');
+  for (const message of refusal) {
+    const {view} = message;
+    assert.equal(message.events[0].detail.outcome, 'refused');
+    assert.equal(view.s.b[sq('f3')], 'N');
+    assert.equal(view.s.b[sq('g5')], '');
+    assert.equal(view.running, 'Black');
+    assert.equal(view.clocks.White, 15000);
+    assert.equal(view.handCount.White, 2);
+  }
+  A.close();
+  const next = connect(room.code, {token: room.tokA});
+  const {view} = await next.t('welcome');
+  assert.equal(view.history.length, 3);
+  assert.equal(view.history[2].outcome, 'refused');
+  assert.deepEqual(view.s.b, refusal[0].view.s.b);
+  next.send({t: 'resign'});
+  await B.over();
+});
+
+it('Nuclear Bomb synchronizes the pawn wipe, permanent powers, and closed throne through reconnect', async () => {
+  const settings = {clock: 'move', moveSec: 15, deckSize: 6, preset: 'Chaos', world: 'hill'};
+  const white = deckFor(settings, ['bomb']), black = starter(settings);
+  const seed = 13;
+  // Fisher-Yates puts this slot at the top on the first swap.
+  const top = Math.floor(mulberry32(seed)() * white.length), bomb = white.indexOf('bomb');
+  [white[top], white[bomb]] = [white[bomb], white[top]];
+  const room = await pair(settings, {seed});
+  const {A, B} = room;
+  await begin(room, white, black);
+  const [draw] = await move(A, B, 1, 'e2', 'e4');
+  assert.deepEqual(draw.view.hand, ['bomb']);
+  await move(B, A, 2, 'e7', 'e5');
+  const [a, b] = await move(A, B, 3, 'g1', 'f3', 'bomb');
+  for (const [message, seat] of [[a, 'White'], [b, 'Black']]) {
+    audit(message, seat);
+    const {view} = message;
+    assert.equal(view.s.sealedCenter, true);
+    assert.equal(view.s.mode, null);
+    assert.deepEqual(view.s.losses, {Black: 8, White: 8});
+    assert.equal(view.s.status.filter(x => x.kind === 'power').length, 16);
+    assert.equal(view.lastMove.bomb.length, 16);
+    assert.equal(view.clocks.White, 15000);
+    assert.deepEqual(view.s.status, a.view.s.status);
+    assert.deepEqual(view.lastMove.bomb, a.view.lastMove.bomb);
+  }
+  A.close();
+  const next = connect(room.code, {token: room.tokA});
+  const welcome = await next.t('welcome');
+  audit(welcome, 'White');
+  assert.deepEqual(welcome.view.history[2].bomb, a.view.lastMove.bomb);
+  assert.deepEqual(welcome.view.s, a.view.s);
+  next.send({t: 'resign'});
+  await B.over();
 });
 
 it('CPU: isolated Split Crown alarm checks all 32 landing squares with seven queens and a full hand', async () => {

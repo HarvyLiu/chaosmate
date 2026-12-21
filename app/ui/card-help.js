@@ -313,7 +313,23 @@
         ['law', 'help.label.where', 'help.chaos.fine.3.text']],
       {crop: 'a1:h8', board: 'Kg1 Bc1 Pb2 Pc2 Pd2 ke8 bc8 pb7 pc7 pd7', mode: 'chaos', steps: [
         {say: 'help.chaos.say.1'}, {say: 'help.chaos.say.2'}, {move: 'c1-d3', card: 'mask'},
-        {say: 'help.chaos.say.3'}, {reply: 'c8-d6'}]})
+        {say: 'help.chaos.say.3'}, {reply: 'c8-d6'}]}),
+    oblivion: H('worlds', 'help.oblivion.why',
+      [['warn', 'help.label.danger', 'help.oblivion.fine.1.text'], ['capture', 'help.label.losses', 'help.oblivion.fine.2.text'],
+        ['check', 'help.label.safe', 'help.oblivion.fine.3.text'], ['time', 'help.label.refusal', 'help.oblivion.fine.4.text']],
+      {crop: 'e1:h8', board: 'Kg1 Nf3 ph6 kh8', mode: 'oblivion', losses: {White: 3}, steps: [
+        {pick: 'f3'}, {say: 'help.oblivion.say.1'}, {reply: 'f3-g5', chance: 75, roll: 0}, {say: 'help.oblivion.say.2'},
+        {reply: 'h8-g8'}, {reply: 'f3-g5', chance: 75, roll: .25}, {reply: 'g8-h8'},
+        {pick: 'g5'}, {say: 'help.oblivion.say.3'}, {reply: 'g5-f3', chance: 100, roll: 0}]}),
+    bomb: H('board', 'help.bomb.why',
+      [['warn', 'help.label.thethrone', 'help.bomb.fine.1.text'],
+        ['check', 'help.label.safe', 'help.bomb.fine.2.text'],
+        ['capture', 'help.label.losses', 'help.bomb.fine.3.text'],
+        ['random', 'help.bomb.powers', 'help.bomb.fine.4.text'],
+        ['time', 'help.bomb.statuses', 'help.bomb.fine.5.text']],
+      {crop: 'a1:h8', board: 'Kd4 Nb2 pe5 kh8', mode: 'hill', check: true, steps: [
+        {say: 'help.bomb.say.1'}, {pick: 'd4'}, {move: 'd4-c3', roll: 0}, {say: 'help.bomb.say.2'},
+        {reply: 'h8-h7'}, {say: 'help.bomb.say.3'}, {reply: 'b2-b3'}]})
   };
 
   // Rows every card shares, computed from game.js so they can never disagree with the rules.
@@ -321,6 +337,14 @@
     const d = data[id], slot = typeof SLOT !== 'undefined' ? SLOT[id] : null;
     const row = (ic, label, text) => [ic, CM.t(label), CM.t(text)];
     const rows = d.fine.map(r => row(r[0], r[1], r[2]));
+    if (id === 'oblivion' && CM.match?.s?.mode === id) {
+      const s = CM.match.s;
+      const current = CM.t('help.oblivion.current', {
+        turnArmy: s.turn, n: armyLosses(s, s.turn), risk: oblivionRisk(s)
+      });
+      const losses = rows.find((_, i) => d.fine[i][1] === 'help.label.losses');
+      losses[2] = `${current} ${losses[2]}`;
+    }
     if (d.kind === KIND.worlds) return WORLD_ROWS.map(r => row(r[0], r[1], r[2])).concat(rows, [row('law', 'help.label.pandemonium', 'help.fine.neverlaw')]);
     if (id !== 'drummer') rows.push(row('check', 'help.label.worksincheck', 'help.fine.worksincheck'));
     if (LAWFUL.has(id)) rows.push([ 'law', CM.t('help.label.pandemonium'), slot === '*' ? CM.t('help.fine.law.any') : CM.t('help.fine.law.piece', {slotPiece: slot})]);
@@ -355,6 +379,7 @@
     const crop = cropOf(demo);
     const s = {b: Array(64).fill(''), turn: demo.turn || 'White', rights: '', ep: -1, mode: demo.mode || null, woken: []};
     if (demo.mode === 'chaos') s.laws = [];
+    if (demo.losses) s.losses = demo.losses;
     for (const tok of demo.board.split(/\s+/)) {
       const i = sqOf(tok.slice(1));
       if (!/^[pnbrqkdPNBRQKD]$/.test(tok[0]) || i < 0) err(`bad board token ${tok}`); else s.b[i] = tok[0]; // i18n-ok: audit message
@@ -406,7 +431,9 @@
           if (!offered.includes(st.place)) err(`pick ${st.place} is not offered (${offered.join(',')})`); // i18n-ok: audit message
         } else if (st.place) err(`pick ${st.place} but the move offers none`); // i18n-ok: audit message
         const swap = !!state.b[j] && side(state.b[j]) === side(state.b[i]);
-        const n = resolveMove(state, i, j, undefined, card, undefined, place >= 0 ? place : undefined);
+        const action = {t: 'move', from: i, to: j, card, place: place >= 0 ? place : undefined};
+        if (st.chance != null && oblivionChance(state, action) !== st.chance) err('unexpected success odds');
+        const n = resolveAction(state, action, st.roll == null ? {outcome: null} : {random: () => st.roll});
         let results = [];
         const all = (n.lastMove && n.lastMove.effects || []).filter(e => e.kind !== 'place');
         // Hand effects (draw, return, discard) need demo.hand; board reports (trap, spring, die, convert, defect) pass through;
@@ -424,7 +451,8 @@
         }
         events.push({t: 'move', from: a, to: b, card: card || null, swap, banner: st.banner ? CM.t(st.banner) : null, place: place >= 0 ? nameOf(place) : null,
           placements: placementsList, before: state.b.slice(), mid, after: n.b.slice(), effects: results,
-          stay: !swap && i !== j && n.b[i] === state.b[i], status: (n.status || []).map(x => ({...x}))});
+          stay: !swap && i !== j && n.b[i] === state.b[i], sealedCenter: n.sealedCenter,
+          status: (n.status || []).map(x => ({...x}))});
         state = n;
       } else if (st.banner) events.push({t: 'banner', text: CM.t(st.banner)});
       else if (st.clock) events.push({t: 'clock'});
@@ -453,6 +481,9 @@
     scorch: '<path d="M5 0C6 3 9 4 9 7a4 3 0 0 1-8 0c0-2 2-3 2-5 1 1 1 2 2 2C5 3 5 1 5 0Z"/>'
   };
   const splitIcon = '<svg class="ico" viewBox="0 0 10 10" aria-hidden="true"><path d="M4 3 5.1 1.9a2.1 2.1 0 0 1 3 3L7 6M6 7 4.9 8.1a2.1 2.1 0 0 1-3-3L3 4M3.7 6.3l2.6-2.6"/></svg>';
+  const powerIcon = '<svg class="ico" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 0.8 6.2 3.8 9.2 5 6.2 6.2 5 9.2 3.8 6.2 .8 5l3-1.2Z"/></svg>';
+  const powerName = power => power === 'sidestep' ? CM.t('table.st.sidestep') : CM.cardName(power);
+  const powerLabel = power => CM.t('table.st.power', {power: powerName(power)});
   const ico = k => `<svg class="mbs-ico" viewBox="0 0 10 10" aria-hidden="true">${ICO[k]}</svg>`;
   // engine status kind -> badge name; the number shown is turns left (plies / 2, rounded up), captures for the cygnet, none otherwise.
   const BADGE = {shield: 'shield', taunt: 'cloak', cygnet: 'duckling', gun: 'blunder', charm: 'charm', follower: 'follower', sick: 'plague', trap: 'snare', scorch: 'scorch', 'split-link': 'split'};
@@ -462,10 +493,11 @@
   function badgeHtml(list, cell) {
     let rings = '', chips = '';
     const at = new Map();
-    for (const x of list) if (BADGE[x.kind] && cell(x.at)) (at.get(x.at) || at.set(x.at, []).get(x.at)).push(x);
+    for (const x of list) if ((BADGE[x.kind] || x.kind === 'power') && cell(x.at)) (at.get(x.at) || at.set(x.at, []).get(x.at)).push(x);
     for (const [sq, xs] of at) {
-      const pos = cell(sq), traps = xs.filter(x => x.kind === 'trap'), own = xs.filter(x => x.kind !== 'trap' && x.kind !== 'split-link');
+      const pos = cell(sq), traps = xs.filter(x => x.kind === 'trap'), own = xs.filter(x => x.kind !== 'trap' && x.kind !== 'split-link' && x.kind !== 'power');
       const split = xs.find(x => x.kind === 'split-link');
+      if (xs.some(x => x.kind === 'power')) chips += `<span class="mbs" style="${pos}"><span class="mbs-chip st-power" data-st="power">${powerIcon}</span></span>`;
       if (split) chips += `<span class="mbs" style="${pos}"><span class="mbs-chip st-split" data-st="split">${splitIcon}${split.id}</span></span>`;
       if (traps.length) rings += `<span class="mbs" style="${pos}"><span class="mbs-snare" data-st="snare"><span class="mbs-pill">${ico('snare')}</span></span></span>`;
       rings += own.map((x, k) => `<span class="mbs" style="${pos}"><span class="mbs-ring${k ? ' r2' : ''}${x.kind === 'sick' && x.plies <= 2 ? ' is-dying' : ''}${x.kind === 'follower' ? ' is-follow' : ''}${hot(x) ? ' is-hot' : ''}" data-st="${BADGE[x.kind]}"></span></span>`).join('');
@@ -499,7 +531,7 @@
       let pov = 'White';
       const sq = el.querySelector('.mb__sq'), pcs = el.querySelector('.mb__pcs'), marks = el.querySelector('.mb__marks'),
         path = el.querySelector('.mb__path'), fly = el.querySelector('.mb__fly'), stb = el.querySelector('.mb__stb'), stt = el.querySelector('.mb__stt'), pos = new Map();
-      let shown = [];
+      let shown = [], sealedCenter = false;
       const col = i => pov === 'White' ? i % 8 - x0 : x1 - i % 8, row = i => pov === 'White' ? (i >> 3) - y0 : y1 - (i >> 3);
       const tr = s => { const i = sqOf(s); return `translate(${col(i) * 100}%, ${row(i) * 100}%)`; };
       const inside = s => inCrop(sim.crop, sqOf(s));
@@ -511,7 +543,8 @@
         if (pov !== 'White') { ys.reverse(); xs.reverse(); }
         ys.forEach((y, r) => xs.forEach((x, c) => {
           const lab = (r === ys.length - 1 ? `<em class="f">${'abcdefgh'[x]}</em>` : '') + (c === 0 ? `<em class="r">${8 - y}</em>` : '');
-          h += `<span class="${(x + y) % 2 ? '' : 'is-light'}" data-sq="${nameOf(8 * y + x)}">${lab}</span>`;
+          const at = 8 * y + x;
+          h += `<span class="${(x + y) % 2 ? '' : 'is-light'}${sealedCenter && CENTER.includes(at) ? ' is-sealed' : ''}" data-sq="${nameOf(at)}">${lab}</span>`;
         }));
         sq.innerHTML = h;
         path.setAttribute('viewBox', `0 0 ${cols} ${rows}`);
@@ -594,6 +627,7 @@
           ctx.clear(); ctx.last(a, b);
         },
         badges,
+        sealCenter() { if (!sealedCenter) { sealedCenter = true; squares(); } },
         async pop(s, p) { const e = put(s, p); await anim(e.el.firstElementChild || e.el, [{transform: 'translateY(-40%) scale(.4)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 380}); },
         async pov(side) {
           await anim(el, [{opacity: 1}, {opacity: 0}], {duration: 240});
@@ -619,7 +653,9 @@
           await ctx.wait(450); ctx.clear();
           ctx.badges(cur.filter(x => x.kind === 'trap' || (x.kind === 'scorch' && (ev.stay || (x.at !== sqOf(ev.from) && x.at !== sqOf(ev.to))))));
           if (ev.banner) await ctx.banner(ev.banner);
-          await ctx.move(ev); ctx.last(ev.from, ev.to);
+          await ctx.move(ev);
+          if (ev.sealedCenter) ctx.sealCenter();
+          ctx.last(ev.from, ev.to);
           if (ev.place) { ctx.marks(ev.placements); await ctx.wait(650); ctx.clear(); ctx.last(ev.from, ev.to); if (ev.after[sqOf(ev.place)]) await ctx.pop(ev.place, ev.after[sqOf(ev.place)]); }
           for (const r of ev.effects) {
             if (r.kind === 'trade') await ctx.trade(r);
@@ -810,6 +846,6 @@
   }
 
   const kindOf = id => data[id] ? data[id].kind : null;
-  CM.cardHelp = {data, KINDS, icon: k => KICON[k] || '', kindOf, fineRows, simulate, panel, splitIcon};
+  CM.cardHelp = {data, KINDS, icon: k => KICON[k] || '', kindOf, fineRows, simulate, panel, splitIcon, powerIcon, powerName, powerLabel};
   CM.miniBoard = {mount};
 })();

@@ -368,9 +368,9 @@
     if (!computerTurn(token)) return null;
     const seat = activeSeat(), s = M.s;
     const status = (s.status || []).filter(x => x.kind !== 'trap' || x.seat === seat).map(x => {
-      const {kind, at, owner, seat: ownerSeat, plies, n, id} = x;
+      const {kind, at, owner, seat: ownerSeat, plies, n, id, power} = x;
       return {kind, at, ...(owner != null && {owner}), ...(ownerSeat != null && {seat: ownerSeat}),
-        ...(plies != null && {plies}), ...(n != null && {n}), ...(id != null && {id})};
+        ...(plies != null && {plies}), ...(n != null && {n}), ...(id != null && {id}), ...(power != null && {power})};
     });
     const clocks = {...M.clocks};
     if (last != null) clocks[seat] = Math.max(0, clocks[seat] - Math.max(0, now() - last));
@@ -380,7 +380,8 @@
         seat, difficulty: M.soloDifficulty,
         state: {b: s.b.slice(), turn: s.turn, rights: s.rights, ep: s.ep, mode: s.mode,
           woken: s.woken.slice(), table: s.table, laws: s.laws?.slice(), loanMask: s.loanMask,
-          swapped: s.swapped, splitId: s.splitId, ...(status.length && {status})},
+          swapped: s.swapped, splitId: s.splitId, losses: s.losses && {...s.losses},
+          ...(s.sealedCenter && {sealedCenter: true}), ...(status.length && {status})},
         // The previous mover is public and determines whether a control card can be played.
         previousSeat: s.lastMove?.mover ?? null,
         hand: M.hands[seat].slice(), used: {White: M.used.White.slice(), Black: M.used.Black.slice()},
@@ -405,7 +406,8 @@
     if (pause()) return false;
     M.promotion = null; M.placing = null;
     const {t, from, to, promo, card, place: at} = action;
-    if (t === 'move' && duelOpens(M.s, from, to, card, at == null ? undefined : at)) {
+    const outcome = oblivionOutcome(M.s, action, random);
+    if (!outcome && t === 'move' && duelOpens(M.s, from, to, card, at == null ? undefined : at)) {
       timedOut = false; // only a move that commits at once is marked as a timeout
       const army = M.s.turn, attacker = activeSeat();
       M.phase = 'duel';
@@ -417,7 +419,7 @@
       emit('duel', duelDetail('choose'));
       return true;
     }
-    commit(action);
+    commit(action, outcome);
     return true;
   }
   function duelDetail(stage, extra) {

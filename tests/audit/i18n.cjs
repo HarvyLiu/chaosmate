@@ -61,7 +61,7 @@ function parity() {
   const ids = run('Object.keys(cards)'), nRanks = run('ranks.length');
   const derived = [...ids.flatMap(id => [`card.${id}.name`, `card.${id}.text`]), ...Array.from({length: nRanks}, (_, n) => `rank.${n}`)];
   const required = [...derived, ...'pnbrqkd*'.split('').flatMap(c => [`piece.${c}`, `piece.${c}.label`]), 'seat.White', 'seat.Black', 'army.White', 'army.Black'];
-  ok(ids.length === 45, `45 cards in game.js (${ids.length})`);
+  ok(ids.length === 47, `47 cards in game.js (${ids.length})`);
   const noEn = required.filter(k => !CM.i18n.has(k, 'en'));
   ok(!noEn.length, 'every card, rank, piece, seat and army resolves in English: ' + noEn.join(', '));
   const all = new Set([...en, ...derived]);

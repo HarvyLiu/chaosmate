@@ -209,7 +209,7 @@ CM.boardFx = (mount, unmount) => {
 
   function move(d) {
     const view = current = moves.get(d);
-    if (!view || view.ranged) return;
+    if (!view || view.ranged || d.outcome === 'refused') return;
     const {from: a, to: z, piece: p, captured} = d;
     if (d.action) return crown(d, view);
     const swap = view.before[z] && side(view.before[z]) === side(p);
@@ -340,7 +340,7 @@ CM.boardFx = (mount, unmount) => {
     // looking up the old pair, including a winner taking its own linked opponent.
     const z = e.at;
     const swap = before[d.to] && side(before[d.to]) === side(d.piece);
-    const moved = !current.ranged && !d.action && d.outcome !== 'defended';
+    const moved = !current.ranged && !d.action && d.outcome !== 'defended' && d.outcome !== 'refused';
     const old = moved && z === d.to ? d.from : moved && swap && z === d.from ? d.to : z;
     const id = ids[old];
     if (!id) return;
@@ -353,7 +353,7 @@ CM.boardFx = (mount, unmount) => {
       if (reduced) { draw(a, bolt); draw(z, bolt); return; }
       // For a direct capture this replaces the ordinary toss. A plague, sacrifice,
       // repel or sprung Snare still has its own animation at the first square.
-      if (current.shared && a === d.to && !current.ranged && d.outcome !== 'defended') {
+      if (current.shared && a === d.to && !current.ranged && d.outcome !== 'defended' && d.outcome !== 'refused') {
         draw(a, piece(d.captured), t => {
           const h = glide(t, .18, .56);
           return [0, 28 * h, 16 * h, 1 - h];

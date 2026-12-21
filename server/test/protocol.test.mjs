@@ -38,7 +38,7 @@ test('formats and presets match app/core/settings.js', () => {
   const list = name => JSON.parse(src.match(new RegExp(`const ${name} = (\\[[^\\]]*\\])`))[1].replace(/'/g, '"'));
   assert.deepEqual([...FORMATS], list('FORMATS'));
   assert.deepEqual([...PRESETS], list('PRESETS'));
-  assert.deepEqual([...CHAOS], ['duel', 'race', 'hill', 'chaos']);
+  assert.deepEqual([...CHAOS], ['duel', 'race', 'hill', 'chaos', 'oblivion']);
 });
 
 test('parseFrame: each message type, unknown fields dropped', () => {
@@ -169,7 +169,7 @@ test('validSettings: normalises like settings.js clean() but rejects bad values'
     assert.deepEqual(validSettings({format, preset, world: 'hill', worlds: ['duel'], extra: 1}), want, preset);
   }
   // Table rules (docs/design/table-rules.md): Chaos needs a world, Random included; other presets drop it.
-  for (const world of ['random', 'duel', 'race', 'hill', 'chaos']) assert.deepEqual(validSettings({format: 'Blitz', preset: 'Chaos', world}), {clock: 'game', format: 'Blitz', preset: 'Chaos', world});
+  for (const world of ['random', 'duel', 'race', 'hill', 'chaos', 'oblivion']) assert.deepEqual(validSettings({format: 'Blitz', preset: 'Chaos', world}), {clock: 'game', format: 'Blitz', preset: 'Chaos', world});
   assert.deepEqual(validSettings({format: 'Blitz', preset: 'Unhinged'}), {clock: 'game', format: 'Blitz', preset: 'Unhinged'});
   const good = {format: 'Blitz', preset: 'Standard'}, chaos = {format: 'Blitz', preset: 'Chaos', world: 'random'};
   const bad = [null, undefined, 'Blitz', [], [good], {}, {...good, format: 'blitz'}, {...good, format: 'Classical'},

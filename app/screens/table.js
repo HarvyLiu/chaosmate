@@ -26,6 +26,8 @@
   const myTurn = () => !CM.match.spectator && (!CM.session.playerSeat() || CM.session.activeSeat() === CM.session.playerSeat());
   const mmss = ms => { const v = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
   const running = () => CM.match.phase === 'play' || CM.match.phase === 'promote' || CM.match.phase === 'place';
+  const oddsText = chances => chances.length > 1 ? CM.t('table.oblivion.range', {min: chances[0], max: chances.at(-1)})
+    : CM.t('table.oblivion.chance', {n: chances[0]});
 
   const TEMPLATE = `
 <div class="tbl" data-table>
@@ -332,6 +334,7 @@
     // One status as {st (data-st), n (chip text or ''), dying, label}.
     function stInfo(s) {
       const st = ST[s.kind], t = turnsOf(s);
+      if (s.kind === 'power') return {st: 'power', label: CM.cardHelp.powerLabel(s.power)};
       if (s.kind === 'split-link') {
         const partner = splitPartner(M.s, s.at);
         return {st: 'split', n: s.id, label: CM.t('table.st.split', {n: s.id, sq: square(partner)})};
@@ -350,13 +353,15 @@
     function badgeHTML(list) {
       const split = list.find(x => x.st === 'split');
       const fire = list.find(x => x.st === 'scorch');
-      const vis = list.filter(x => x !== split && x !== fire).slice(0, 2);
+      const power = list.find(x => x.st === 'power');
+      const vis = list.filter(x => x !== split && x !== fire && x !== power).slice(0, 2);
       const brand = fire ? `<svg class="st-embers" data-st="scorch" viewBox="-50 -50 100 100">${CM.fx.embers(+fire.n)}</svg>` +
         `<span class="st-chip st-fire${fire.hot ? ' is-hot' : ''}" data-st="scorch">${ICON.scorch}${fire.n}/2</span>` : '';
       const rings = vis.map((x, i) => `<span class="st-ring${i ? ' r2' : ''}${x.dying ? ' is-dying' : ''}${x.hot ? ' is-hot' : ''}${x.st === 'follower' ? ' is-follow' : ''}" data-st="${x.st}"></span>`).join('');
       const chips = vis.filter(x => x.st !== 'follower');
       return brand + rings + chips.map((x, i) => `<span class="st-chip${chips.length > 1 ? (i ? ' r' : ' l') : ''}${x.dying ? ' is-dying' : ''}${x.hot ? ' is-hot' : ''}" data-st="${x.st}">${ICON[x.st]}${x.n}</span>`).join('') +
-        (split ? `<span class="st-chip st-split" data-st="split">${CM.cardHelp.splitIcon}${CM.esc(split.n)}</span>` : '');
+        (split ? `<span class="st-chip st-split" data-st="split">${CM.cardHelp.splitIcon}${CM.esc(split.n)}</span>` : '') +
+        (power ? `<span class="st-chip st-power" data-st="power">${CM.cardHelp.powerIcon}</span>` : '');
     }
     // Pass & Play: a snare shows only while the hand of the seat that hid it is up. Online: whatever the server sent.
     function trapsShown() {
@@ -413,6 +418,13 @@
       const card = input ? CM.session.armed() : null;
       const casting = card === SPLIT_CROWN && myTurn() && M.phase === 'play';
       const casts = casting ? CM.session.castTargets() : [];
+      const odds = new Map();
+      if (input && myTurn() && s.mode === 'oblivion' && !casting) {
+        if (placing) for (const place of placing.squares) odds.set(place, [oblivionChance(s, {t: 'move', ...placing, card, place})]);
+        else if (M.phase === 'play') for (const to of all) odds.set(to, oblivionRouteOdds(s, sel, to, card));
+      }
+      st.odds = odds;
+      if (!odds.has(st.oddsSq)) st.oddsSq = -1;
       const partner = !placing && !casting && sel >= 0 ? splitPartner(s, sel) : -1;
       const merge = partner >= 0 && myTurn() ? CM.session.mergeTarget() : -1;
       const partnerHint = merge < 0 ? 'table.split.blocked' : all.includes(merge) ? 'table.split.ready-choice' : 'table.split.ready';
@@ -438,7 +450,10 @@
         const p = pick && (pk === 'place' || pk === 'snare') ? '' : s.b[i];
         const target = all.includes(i), cast = casts.includes(i), movable = myTurn() && CM.session.movable(i);
         const t = b.classList;
-        t.toggle('is-last', !!lm && (i === lm.from || i === lm.to));
+        const sealed = blocked(s, i);
+        t.toggle('is-sealed', sealed);
+        t.toggle('is-last', !!lm && (i === lm.from || lm.outcome !== 'refused' && i === lm.to));
+        t.toggle('is-odds', i === st.oddsSq);
         t.toggle('is-sel', i === sel);
         t.toggle('is-dot', target && !p);
         // Love Potion's picks are occupied squares: they take the corner diamond, as a card capture does.
@@ -456,11 +471,13 @@
           marker = document.createElement('span'); marker.className = 'sq__duel'; marker.setAttribute('aria-hidden', 'true'); b.append(marker);
         }
         if (marker) marker.hidden = !fightTargets.has(i);
-        const who = p ? CM.t('table.sq.piece', {sq: square(i), ownerSeat: side(p), kindPiece: p}) : CM.t('table.sq.empty', {sq: square(i)});
+        const who = sealed ? CM.t('table.sq.sealed', {sq: square(i)}) :
+          p ? CM.t('table.sq.piece', {sq: square(i), ownerSeat: side(p), kindPiece: p}) : CM.t('table.sq.empty', {sq: square(i)});
         const hint = pick ? CM.t(HINT[pk] || HINT.place) : target ? CM.t(fightTargets.get(i) || (cardOnly.includes(i) ? 'table.sq.hint.card' : 'table.sq.hint.legal')) : '';
         const splitLabel = cast ? CM.t(sel < 0 ? 'table.split.cast' : 'table.split.landing') :
           i === partner ? CM.t(merge < 0 ? 'table.split.partner' : target ? 'table.split.either' : 'table.split.merge') : '';
         const label = [who, i === sel ? CM.t('table.sq.selected') : '', splitLabel, i === merge ? '' : hint,
+          odds.has(i) ? oddsText(odds.get(i)) : '',
           i === cue ? CM.t('tutorial.square') : '', ...(words[i] || [])].filter(Boolean).join(CM.t('table.sep'));
         if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
         if (i === sel) b.setAttribute('aria-pressed', 'true');
@@ -474,6 +491,7 @@
       hoverAt(st.hover);
       objective(false);
       details.update();
+      if (s.mode === 'oblivion') { objective(false); askText(); }
       status();
       if (tutorial) paintLesson();
     }
@@ -569,14 +587,19 @@
         mode = rule ? 'card' : 'split'; title = CM.cardName(SPLIT_CROWN); text = st.splitHint;
       } else {
         const card = !M.humanSeat || myTurn() ? CM.session.armed() : null;
-        rule = ['duel', 'potion', 'dragon'].includes(card) ? card : M.s && M.s.mode === 'duel' ? 'duel' : null;
+        const power = M.phase === 'play' && !card && M.s ? powerAt(M.s, M.selected) : null;
+        rule = M.s?.mode === 'oblivion' ? 'oblivion' : ['duel', 'potion', 'dragon', NUCLEAR_BOMB].includes(card) ? card : M.s?.mode === 'duel' ? 'duel' : null;
         if (rule) {
           mode = card === rule ? 'card' : 'world';
           title = CM.cardName(rule);
-          text = CM.rulePreview(rule);
+          text = rule === 'oblivion' ? (M.phase === 'resolving' && M.lastMove?.outcome === 'refused' ? CM.t('table.oblivion.refused')
+            : M.phase === 'play' && st.odds?.has(st.oddsSq) ? CM.t('table.oblivion.confirm', {odds: oddsText(st.odds.get(st.oddsSq))})
+            : M.phase === 'play' && st.odds?.size ? CM.t('table.oblivion.preview') : CM.cardText(rule))
+            : rule === NUCLEAR_BOMB ? CM.t('table.bomb.preview') : CM.rulePreview(rule);
         } else if (M.s && cards[M.s.mode]) {
           mode = 'world'; title = CM.cardName(M.s.mode); text = CM.cardText(M.s.mode);
         }
+        if (power && !st.odds?.has(st.oddsSq)) text = CM.cardHelp.powerLabel(power);
       }
       const kicker = CM.t(KICKER[mode]);
       const key = [mode, kicker, title, text].join('|');
@@ -612,6 +635,8 @@
       let t = '';
       const player = CM.session.playerSeat(), played = M.phase === 'resolving' && (M.spectator || (player && M.lastMove?.seat !== player)) && M.lastMove?.card;
       if (M.phase === 'over') { const r = describe(M.result); t = r.detail ? CM.t('table.status.over', {headline: r.headline, detail: r.detail}) : CM.t('table.status.over.bare', {headline: r.headline}); }
+      else if (M.phase === 'resolving' && M.lastMove?.outcome === 'refused') t = CM.t('table.oblivion.refused');
+      else if (st.odds?.has(st.oddsSq)) t = CM.t('table.oblivion.confirm', {odds: oddsText(st.odds.get(st.oddsSq))});
       else if (played) t = CM.t('table.played.by', {player: CM.playerName(M.lastMove.seat), playedCard: played});
       else if (M.spectator && M.phase === 'duel') t = CM.t('moments.duel.waiting', {waitSeat: M.fight?.chooser});
       else if (M.seat && M.phase === 'resolving') t = CM.t('table.status.wait');
@@ -643,10 +668,17 @@
       const i = sqOf(e.target);
       if (i < 0) return;
       setRoving(i, false);
-      if (M.phase === 'place') { if (M.placing && M.placing.squares.includes(i)) CM.session.place(i); return; }
+      if (M.phase === 'place') { if (M.placing?.squares.includes(i) && !previewOdds(i)) CM.session.place(i); return; }
       selectSquare(i);
     });
+    function previewOdds(i) {
+      if (!st.odds?.has(i) || st.oddsSq === i) return false;
+      st.oddsSq = i;
+      paint();
+      return true;
+    }
     function selectSquare(i, choice) {
+      if (!choice && previewOdds(i)) return;
       if (CM.session.select(i, choice) && M.seat && M.phase === 'resolving') paint();
     }
     el.askBack.addEventListener('click', () => CM.session.place(null));
@@ -781,7 +813,12 @@
     }
     // kind -> [card id (its name is the title), prompt key]
     const PICK = {place: ['drummer', 'table.ask.place'], snare: ['snare', 'table.ask.snare'], convert: ['potion', 'table.ask.convert'], fuse: ['dragon', 'table.ask.fuse']};
-    function askText() { if (st.pick) { el.askTitle.textContent = CM.cardName(st.pick[0]); el.askText.textContent = CM.t(st.pick[1]); } }
+    function askText() {
+      if (!st.pick) return;
+      el.askTitle.textContent = CM.cardName(st.pick[0]);
+      el.askText.textContent = M.phase === 'place' && st.odds?.has(st.oddsSq)
+        ? CM.t('table.oblivion.confirm', {odds: oddsText(st.odds.get(st.oddsSq))}) : CM.t(st.pick[1]);
+    }
     function ask(show, kind) {
       if (show) { st.pick = PICK[kind] || PICK.place; askText(); }
       if (el.ask.hidden === !show) return;
@@ -906,7 +943,7 @@
       labels(); st.lawKey = null; format(); objective(false); laws(false); bars(); counts(); status(); askText();
       paint();
     });
-    on('select', () => { if (M.phase !== 'place') { endPreview(true); ask(false); } paint(); });
+    on('select', () => { st.oddsSq = -1; if (M.phase !== 'place') { endPreview(true); ask(false); } paint(); });
     on('merge-choice', ({from, to}) => {
       const position = M.s, held = M.held;
       const choose = choice => {
@@ -922,8 +959,8 @@
       ]});
       handle.closed.then(() => { if (st.mergeChoice === handle) st.mergeChoice = null; });
     });
-    on('place', d => { startPreview(d); ask(true, d.kind); paint(); });
-    on('arm', () => { paint(); });
+    on('place', d => { st.oddsSq = -1; startPreview(d); ask(true, d.kind); paint(); });
+    on('arm', () => { st.oddsSq = -1; paint(); });
     on('promote', () => { paint(); bars(); });
     on('clock', d => {
       const pos = d && d.seat === st.bars.top.seat ? 'top' : d && d.seat === st.bars.bottom.seat ? 'bottom' : null;
@@ -944,7 +981,7 @@
       endPreview(restorePreview); ask(false);
       if (d.card && M.s && M.s.mode === 'chaos' && (M.s.laws || []).includes(d.card) && !st.lawBy[d.card]) st.lawBy[d.card] = d.army;
       if (d.card && M.s && M.s.table === 'unhinged' && M.s.lastMove && M.s.lastMove.law) st.lawBy[d.card] = d.army;
-      reconcile(d, !view || view.glide || view.ranged, replacedAtSource);
+      reconcile(d.outcome === 'refused' ? null : d, !view || view.glide || view.ranged, replacedAtSource);
       if (view) view.nodes = st.pieces;
       laws(true);
       objective(true);
@@ -1063,6 +1100,7 @@
       later(() => CM.shell.toast(CM.t('table.toast.rotate')), 600);
     }
   }
+  CM.oblivionOddsText = oddsText;
 
   function unmount() {
     if (!ui) return;

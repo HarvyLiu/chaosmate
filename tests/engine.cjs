@@ -7,7 +7,7 @@ const {repetitionKey}=new Function(src+';return {repetitionKey}')();
 const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomAction,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomAction,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}')();
 function board(extra){const s=start();s.rights='';s.b.fill('');Object.assign(s.b,{0:'k',63:'K'},extra);return s;}
 function move(s,i,j,card,p,outcome){assert.ok(legal(s,i,card).includes(j),`${card||'chess'}: ${i} → ${j}`);return resolveMove(s,i,j,p,card,outcome);}
-test('45 cards in the visible catalogue',()=>assert.equal(Object.keys(cards).length,45));
+test('47 cards in the visible catalogue',()=>assert.equal(Object.keys(cards).length,47));
 for(const [card,p,i,j,extra] of [
  ['relay','N',35,27],['slip','B',35,36],['vault','R',35,19,{27:'P'}],['ram','P',35,27,{27:'p'}],
  ['echo','N',35,17],['anchor','B',35,51],['escort','P',54,45],['ferryman','N',33,38],
@@ -224,7 +224,7 @@ const playAll=(s,line)=>line.reduce((n,[i,j,c])=>move(n,i,j,c),s);
 test('tr start() with no options is the ordinary opening; an unknown or non-world mode is ignored',()=>{
  const plain={b:start().b,turn:'White',rights:'KQkq',ep:-1,mode:null,woken:[]};assert.deepEqual(start(),plain);assert.deepEqual(start({}),plain);
  assert.deepEqual(start({mode:'boots'}),plain);assert.deepEqual(start({mode:'nope',table:'quiet'}),plain);});
-test('tr Chaos: each world is in force from move 1',()=>{for(const w of ['duel','race','hill','chaos']){const s=start({mode:w});assert.equal(s.mode,w);assert.equal(s.table,undefined);
+test('tr Chaos: each world is in force from move 1',()=>{for(const w of WORLDS){const s=start({mode:w});assert.equal(s.mode,w);assert.equal(s.table,undefined);
   assert.deepEqual(s.laws,w==='chaos'?[]:undefined);assert.equal(cardReady({...s,woken:[w]},w),false,'the world in force cannot be played again');}});
 test('tr Chaos: Trial by Combat duels from move 1',()=>{const s=playAll(start({mode:'duel'}),[[52,36],[11,27]]);assert.ok(contested(s,36,27));assert.ok(!contested(playAll(start(),[[52,36],[11,27]]),36,27));});
 test('tr Chaos: Crown Run and Claim the Throne win from move 1',()=>{
@@ -286,8 +286,8 @@ test('tr Unhinged lastMove.law names a replaced law; other tables leave it out',
  s=move(s,12,20);s=move(s,51,43,'leap');assert.deepEqual(s.lastMove.law,{replaces:'boots'});s=move(s,11,19,'boots');assert.equal(s.lastMove.law,null);s=move(s,53,45);assert.equal('law' in s.lastMove,false);
  assert.equal('law' in move(start(),52,44,'boots').lastMove,false);});
 // ---- Chaos activation: numbered worlds, per-turn rolls, replacement (docs/design/chaos-activation.md) ----
-test('ca world numbers follow the catalogue; a d6 while there are six worlds or fewer',()=>{assert.deepEqual(WORLDS,['duel','race','hill','chaos']);
- assert.deepEqual(WORLDS.map(worldNo),[1,2,3,4]);assert.equal(worldNo('boots'),0);assert.equal(DIE_SIDES,6);});
+test('ca world numbers follow the catalogue; a d6 while there are six worlds or fewer',()=>{assert.deepEqual(WORLDS,['duel','race','hill','chaos','oblivion']);
+ assert.deepEqual(WORLDS.map(worldNo),[1,2,3,4,5]);assert.equal(worldNo('boots'),0);assert.equal(DIE_SIDES,6);});
 test('ca draw only draws',()=>{const deck=['boots','race'],hand=[];assert.equal(draw(deck,hand),'race');assert.deepEqual(hand,['race']);assert.equal(draw([],hand),null);});
 test('ca rollWorlds: one die, the roller\'s matching dormant card wakes for good',()=>{const s=start();
  assert.equal(rollWorlds(s,['boots','post'],fixed(0)),null,'no dormant world card, no roll');assert.deepEqual(dormant(s,['hill','race','hill','boots']),['race','hill']);
@@ -313,11 +313,86 @@ test('ca each world wins; a replaced world no longer does',()=>{
  let n=move(s,14,6,'hill');assert.equal(n.mode,'hill');assert.equal(ending(n),'','Claim the Throne replaced Crown Run');
  s=board({63:'',35:'K',7:'r'});s.mode='hill';s.turn='Black';s.woken=[...WORLDS];assert.equal(ending(move(s,7,6)),'White wins · Claim the Throne');
  n=move(s,7,6,'race');assert.equal(n.mode,'race');assert.equal(ending(n),'','Crown Run replaced Claim the Throne');
- s=board({63:'',17:'K',55:'R'});s.mode='duel';s.woken=[...WORLDS];for(const w of [undefined,'race','hill','chaos']){n=move(s,55,7,w);assert.equal(ending(n),'White wins · checkmate',String(w));}
+ s=board({63:'',17:'K',55:'R'});s.mode='duel';s.woken=[...WORLDS];for(const w of [undefined,'race','hill','chaos','oblivion']){n=move(s,55,7,w);assert.equal(ending(n),'White wins · checkmate',String(w));}
  assert.equal(ending(move(board({63:'',17:'K',55:'R'}),55,7)),'White wins · checkmate','ordinary chess');});
 test('ca ending() scans a world card under Pandemonium laws: replacing it clears them',()=>{const s=board({17:'P',11:'N',27:'N'});s.turn='Black';s.mode='chaos';s.laws=['echo'];
  assert.equal(ending(s,[]),'Draw · stalemate');assert.ok(legal(s,0,'hill').includes(9),'without the law b7 is safe');assert.equal(ending(s,['hill']),'');assert.equal(ending(s,['boots']),'Draw · stalemate');
  assert.equal(ending({...s,mode:null,table:'unhinged'},['hill']),'Draw · stalemate','Unhinged laws stay when a world is played');});
+
+const {oblivionChance,actionRecord}=new Function(src+';return {oblivionChance,actionRecord}')();
+const fearMove=(from,to,card=null)=>({t:'move',from,to,card});
+
+test('Oblivion uses army losses, caps refusal, and keeps a resolved replay deterministic',()=>{
+ const s={...board({45:'N',23:'p'}),mode:'oblivion',losses:{White:3,Black:8},loanMask:3,ep:20};
+ const action=fearMove(45,30,'watch');
+ assert.equal(controller(s,s.turn),'Black');
+ assert.equal(oblivionChance(s,action),75);
+ const n=resolveAction(s,action,{random:fixed(.2499)});
+ assert.equal(n.b[45],'N');assert.equal(n.b[30],'');assert.equal(n.turn,'Black');assert.equal(n.ep,-1);assert.equal(n.loanMask,1);
+ assert.equal(n.lastMove.clockBonusMs,0);assert.deepEqual(n.losses,s.losses);
+ assert.deepEqual(actionRecord(s,n,action),{from:45,to:30,piece:'N',captured:'',card:null,outcome:'refused',promo:null,army:'White',seat:'Black'});
+ const replay=()=>assert.fail('resolved outcomes must never reroll');
+ assert.deepEqual(resolveAction(s,action,{outcome:'refused',random:replay}),n);
+ assert.equal(resolveAction(s,action,{random:fixed(.25)}).b[30],'N');
+ assert.equal(resolveAction(s,action,{outcome:null,random:replay}).b[30],'N');
+ assert.equal(oblivionChance({...s,losses:{White:100}},action),50);
+ assert.equal(oblivionChance({...s,losses:undefined},action),90);
+ const threatened={...s,b:s.b.slice()};threatened.b[38]='p';
+ assert.equal(oblivionChance(threatened,action),75,'a move from danger into danger still rolls');
+ assert.equal(oblivionChance(s,fearMove(45,35)),100);
+});
+
+test('Oblivion uses visible legal reply captures, including public ranged effects and en passant',()=>{
+ const action=fearMove(45,30);
+ const pinned={...board({0:'',7:'k',23:'p',45:'N',62:'K',63:'R'}),mode:'oblivion'};
+ assert.equal(oblivionChance(pinned,action),100,'a pinned pawn cannot take the knight');
+ const gun={...board({0:'',14:'k',45:'N'}),mode:'oblivion',status:[{kind:'gun',at:14,owner:'Black',plies:2}]};
+ assert.equal(oblivionChance(gun,action),90);
+ assert.equal(oblivionChance({...gun,status:[{...gun.status[0],plies:1}]},action),100);
+ const pawn=fearMove(52,36);
+ const ep={...board({35:'p',52:'P'}),mode:'oblivion'};
+ assert.equal(oblivionChance(ep,pawn),90,'en passant could take the pawn');
+ assert.equal(oblivionChance({...ep,status:[{kind:'trap',at:36,owner:'Black',seat:'Black'}]},pawn),90);
+ assert.equal(oblivionChance({...ep,status:[{kind:'sick',at:35,owner:'Black',plies:1}]},pawn),90,'future deaths are excluded');
+ assert.equal(oblivionChance(ep,fearMove(52,36,'tin')),100,'a shielded pawn cannot be taken');
+ assert.equal(oblivionChance({...ep,b:board({21:'d',52:'P'}).b},pawn),90,'a Dragon can burn the pawn at range');
+});
+
+test('Oblivion guarantees check escapes and moves needed after statuses tick',()=>{
+ const check={...board({4:'r',53:'N',60:'K',63:''}),mode:'oblivion'};
+ const action=fearMove(53,36);
+ assert.ok(legal(check,53).includes(36));
+ assert.equal(oblivionChance(check,action),100);
+ const tick={...check,b:check.b.slice(),status:[{kind:'sick',at:52,owner:'White',plies:1}]};
+ tick.b[52]='R';
+ assert.equal(threat(tick,60,'White'),false);
+ assert.ok(legal(tick,53).includes(36));
+ assert.equal(oblivionChance(tick,action),100);
+ assert.equal(resolveAction(tick,action,{random:()=>assert.fail('guaranteed moves never roll')}).b[36],'N');
+});
+
+test('Oblivion refusal ticks statuses, counts losses, and contributes the new board to repetition',()=>{
+ const s={...board({0:'r',4:'k',23:'p',45:'N',56:'R',60:'K',63:''}),mode:'oblivion',rights:'Qq',
+  status:[{kind:'sick',at:0,owner:'Black',plies:1},{kind:'sick',at:56,owner:'White',plies:2}]};
+ const n=resolveAction(s,fearMove(45,30),{random:fixed(0)});
+ assert.equal(n.b[45],'N');assert.equal(n.b[0],'');assert.equal(n.b[56],'R');assert.equal(n.rights,'Q');
+ assert.equal(n.status[0].plies,1);assert.deepEqual(n.losses,{Black:1});
+ const empty={White:[],Black:[]};
+ const key=s=>repetitionKey({s,hands:empty,decks:empty});
+ assert.notEqual(key(n),key({...n,losses:{Black:2}}));
+ assert.equal(key({...n,mode:null}),key({...n,mode:null,losses:{Black:2}}));
+});
+
+test('Oblivion wakes on five, replaces Pandemonium without rolling, and counts earlier captures and sacrifices',()=>{
+ const s={...board({23:'p',38:'N',52:'P',57:'N',58:'B'}),mode:'chaos',laws:['boots']};
+ const n=move(s,38,23,'dragon',undefined);
+ assert.deepEqual(n.losses,{Black:1,White:2});assert.equal(n.b[23],'D');
+ assert.deepEqual(rollWorlds(n,['oblivion'],fixed(.7)),{die:5,sides:6,woke:'oblivion'});
+ const before={...n,turn:'White',b:n.b.slice()};before.b[45]='N';before.b[23]='p';
+ const woke=resolveAction(before,fearMove(45,30,'oblivion'),{random:()=>assert.fail('casting Oblivion never rolls')});
+ assert.equal(woke.mode,'oblivion');assert.deepEqual(woke.laws,[]);assert.equal(woke.b[30],'N');
+ assert.deepEqual(woke.losses,{Black:1,White:2});
+});
 // Cards v2 stage 2 (docs/design/cards-v2.md sections 1 and 2.8): the Jester rank and Changeling.
 const pick=v=>()=>v;
 test('cv2 Jester is rank 6, outside the ladder, and never a law',()=>{assert.equal(ranks.length,7);assert.equal(ranks[6],'Jester');
@@ -511,6 +586,7 @@ test('st love potion: the queen charms an adjacent enemy (not king or queen) by 
  assert.deepEqual(picks(s,sq('d1'),sq('d4'),undefined,'potion').sort((a,b)=>a-b),[sq('e5'),sq('c4')].sort((a,b)=>a-b));
  const n=move(s,sq('d1'),sq('d4'),'potion',undefined,undefined);assert.equal(n.b[sq('e5')],'n','no pick, no conversion (legal() simulation)');
  const m=resolveMove(s,sq('d1'),sq('d4'),undefined,'potion',undefined,sq('e5'));assert.equal(m.b[sq('e5')],'N');
+ assert.equal(m.losses,undefined,'a conversion is not a permanent loss');
  assert.deepEqual(stat(m,'charm'),{kind:'charm',at:sq('d4'),owner:'White',plies:8});assert.deepEqual(stat(m,'follower'),{kind:'follower',at:sq('e5'),owner:'White',plies:8});
  assert.deepEqual(m.lastMove.effects,[{kind:'convert',at:sq('e5'),piece:'N'}]);
  assert.deepEqual(picks(board({[sq('d1')]:'Q',[sq('e5')]:'n'}),sq('d1'),sq('d4')),[],'no charm, no pick');});
@@ -519,6 +595,7 @@ test('st love potion: a check while charmed defects her and every follower; ille
  assert.deepEqual(picks(s,sq('d4'),sq('a4')),[],'a checking move has no pick');const n=move(s,sq('d4'),sq('a4'));
  assert.equal(n.b[sq('a4')],'q');assert.equal(n.b[sq('e5')],'n');assert.equal(stat(n,'charm'),undefined);assert.equal(stat(n,'follower'),undefined);
  assert.deepEqual(n.lastMove.effects,[{kind:'defect',at:[sq('a4'),sq('e5')]}]);
+ assert.equal(n.losses,undefined,'defection is not a permanent loss');
  const t={...s,b:s.b.slice()};t.b[63]='';t.b[sq('d1')]='K';assert.ok(!legal(t,sq('d4')).includes(sq('a4')),'the defected queen would check d1');
  const d=board({[sq('d4')]:'Q',[sq('d2')]:'R',[sq('d8')]:''});d.b[0]='';d.b[sq('d8')]='k';d.status=[{kind:'charm',at:sq('d4'),owner:'White',plies:6}];
  const r=move(d,sq('d4'),sq('a4'));assert.equal(r.b[sq('a4')],'Q','a discovered check by another piece is not hers');});
@@ -922,6 +999,7 @@ test('Split Crown resolves due plague deaths together before Snare and spreads o
   {status:[...marks(1,'d4','h3'),sick('d4'),sick('h3'),trap('f5')]});
  const n=resolveAction(s,action);
  assert.deepEqual(n.lastMove.effects.map(x=>x.kind),['die','die']);
+ assert.deepEqual(n.losses,{White:2},'both scheduled deaths are counted exactly once');
  assert.equal(n.b[sq('f5')],'');assert.equal(n.b[sq('h3')],'');
  assert.ok(n.status.some(x=>x.kind==='trap')&&!n.status.some(x=>x.kind==='sick'));
  s.status=[...marks(1,'d4','h3'),trap('f5')];
@@ -932,6 +1010,7 @@ test('Split Crown resolves due plague deaths together before Snare and spreads o
  s.b[sq('h8')]='';s.b[sq('h3')]='r';
  const sprung=resolveAction(s,action);
  assert.deepEqual(sprung.lastMove.effects.map(x=>x.result||x.kind),['sprung','linked-loss']);
+ assert.deepEqual(sprung.losses,{White:1,Black:1});
  assert.equal(sprung.b[sq('h3')],'');assert.deepEqual(actionScore(s,sprung,action),{gain:0,scorer:null});
 });
 
@@ -1025,4 +1104,135 @@ test('Split Crown safety scan agrees with full settlement across seeded mixed po
   }
   assert.deepEqual(outcomes,expected,`seed 741, position ${i}`);
  }
+});
+
+const nuclearMove=(from,to,card='bomb',place=null)=>({t:'move',from:sq(from),to:sq(to),card,promo:null,place});
+function nuclearBoard(pieces, flags={}){
+ const s=board({0:'',63:''});
+ for(const [at,p] of Object.entries(pieces))s.b[sq(at)]=p;
+ return Object.assign(s,flags);
+}
+test('Nuclear Bomb wipes shielded and linked pawns by army, seals the throne, and records one replayable roll',()=>{
+ const s=nuclearBoard({d4:'K',e5:'p',b2:'N',h8:'k',a8:'r',h2:'P'},
+  {mode:'hill',woken:['hill','race'],rights:'q',status:[
+   {kind:'shield',at:sq('e5'),owner:'Black',plies:9},
+   {kind:'split-link',at:sq('e5'),id:3},{kind:'split-link',at:sq('a8'),id:3},
+   {kind:'trap',at:sq('e4'),owner:'Black',seat:'Black'}]});
+ const action=nuclearMove('d4','c3');
+ assert.ok(actionLegal(s,action,['bomb']));
+ const n=resolveAction(s,action,{random:fixed(0)});
+ assert.equal(n.sealedCenter,true);
+ assert.equal(n.mode,null);
+ assert.equal(n.rights,'');
+ assert.equal(n.b[sq('a8')],'');
+ assert.equal(n.b.some(p=>p.toLowerCase()==='p'),false);
+ assert.deepEqual(n.losses,{White:1,Black:2});
+ assert.deepEqual(actionScore(s,n,action),{gain:0,scorer:null});
+ assert.equal(ending(n),'');
+ assert.equal(cardReady(n,'hill'),false);
+ assert.deepEqual(dormant({...n,woken:[]},['hill','race']),['race']);
+ assert.ok(cardReady(n,'race'));
+ assert.ok(!n.status.some(x=>x.kind==='trap'||x.kind==='split-link'));
+ assert.equal(n.status.filter(x=>x.kind==='gun'&&x.plies===8).length,2);
+ assert.equal(n.status.find(x=>x.at===sq('b2')&&x.kind==='taunt').plies,1);
+ const record=actionRecord(s,n,action);
+ assert.equal(record.bomb.length,3);
+ assert.deepEqual(resolveAction(s,action,{outcome:record.outcome,bomb:record.bomb,random:()=>assert.fail('replay rolls')}),n);
+ assert.equal(resolveAction(s,action,{outcome:null,bomb:record.bomb.slice(1)}),null);
+ const occupied=nuclearBoard({d4:'K',e5:'n',h8:'k'});
+ assert.ok(actionLegal(occupied,{...action,card:null}));
+ assert.ok(!actionLegal(occupied,action,['bomb']));
+});
+
+test('Nuclear Bomb samples only king-safe powers and checks fixed guns before it can be played',()=>{
+ const s=nuclearBoard({e1:'K',b1:'N',c2:'r',h8:'k'});
+ const action=nuclearMove('b1','a3');
+ for(const roll of [0,.999]){
+  const n=resolveAction(s,action,{random:fixed(roll)});
+  assert.equal(n.lastMove.bomb.find(x=>x.at===sq('c2')).power,'tiptoe','Bell Tower would check e1');
+  assert.ok(!threat(n,sq('e1'),'White'));
+  assert.equal(n.lastMove.bomb.find(x=>x.at===sq('c2')).kind,roll?'sick':'taunt');
+ }
+ const gun=nuclearBoard({e1:'K',b1:'N',e3:'k'});
+ assert.ok(legal(gun,sq('b1')).includes(sq('a3')));
+ assert.ok(!actionLegal(gun,action,['bomb']),'the opposing gun would check e1');
+ const exposed=nuclearBoard({a1:'K',a8:'r',a3:'P',b1:'N',h7:'k'});
+ assert.ok(legal(exposed,sq('b1')).includes(sq('c3')));
+ assert.ok(!actionLegal(exposed,nuclearMove('b1','c3'),['bomb']),'the lost pawn would expose a1');
+});
+
+test('the sealed center stops landings, sliding and placement while allowing jumps and later pawns',()=>{
+ const s=nuclearBoard({a1:'K',h8:'k',d2:'R',d3:'N',c3:'B',b3:'P',e2:'Q'},
+  {sealedCenter:true,table:'unhinged',laws:['bridge','echo']});
+ assert.ok(!legal(s,sq('d2')).includes(sq('d6')),'Rope Bridge cannot cross the seal');
+ assert.ok(!legal(s,sq('d3')).includes(sq('e5')));
+ assert.ok(legal(s,sq('d3')).includes(sq('f5')),'a jump can cross the seal');
+ assert.ok(!legal(s,sq('c3')).includes(sq('f6')),'the diagonal ray stops at d4');
+ assert.ok(!castOutcomes(s,sq('e2')).some(x=>[27,28,35,36].includes(x.at)));
+ assert.ok(!picks(s,sq('b3'),sq('b4'),undefined,'snare').some(x=>[27,28,35,36].includes(x)));
+ const drummer=nuclearMove('b3','b4','drummer',sq('c2'));
+ assert.ok(actionLegal(s,drummer,['drummer']));
+ const n=resolveAction(s,drummer,{outcome:null});
+ assert.equal(n.b[sq('c2')],'P');
+ assert.equal(n.sealedCenter,true);
+});
+
+test('piece powers follow movement and coexist with laws while timers expire',()=>{
+ const s=nuclearBoard({a1:'K',h8:'k',b2:'N',h3:'D',g7:'p'},
+  {mode:'chaos',laws:['echo']});
+ const n=resolveAction(s,nuclearMove('b2','c4'),{random:fixed(0)});
+ assert.deepEqual(n.laws,['echo']);
+ assert.equal(n.mode,'chaos');
+ const black=move(n,sq('h8'),sq('g8'));
+ assert.ok(legal(black,sq('c4')).includes(sq('c5')));
+ assert.ok(legal(black,sq('c4')).includes(sq('a6')));
+ assert.ok(legal(black,sq('h3')).includes(sq('g4')));
+ const white=move(black,sq('c4'),sq('c5'));
+ assert.equal(white.status.find(x=>x.kind==='power'&&x.at===sq('c5')).power,'relay');
+ assert.ok(!white.status.some(x=>x.kind==='taunt'));
+ assert.equal(white.status.find(x=>x.kind==='gun'&&x.owner==='White').plies,6);
+ const hands={White:[],Black:[]}, key=s=>repetitionKey({s,hands,decks:hands});
+ assert.notEqual(key(white),key({...white,sealedCenter:false}));
+ assert.notEqual(key(white),key({...white,status:white.status.map(x=>x.power==='relay'?{...x,power:'echo'}:x)}));
+});
+
+test('Nuclear Bomb resolves after Oblivion and respects a hidden Snare that must hold',()=>{
+ const s=nuclearBoard({g1:'K',h8:'k',h6:'p',f3:'N'},{mode:'oblivion',losses:{White:3}});
+ const action=nuclearMove('f3','g5');
+ assert.ok(actionLegal(s,action,['bomb']));
+ assert.equal(oblivionChance(s,action),75);
+ const refused=resolveAction(s,action,{random:fixed(0)});
+ assert.equal(refused.sealedCenter,undefined);
+ assert.equal(refused.b[sq('h6')],'p');
+ assert.equal(actionRecord(s,refused,action).card,null);
+ const accepted=resolveAction(s,action,{random:fixed(.8)});
+ assert.equal(accepted.sealedCenter,true);
+ assert.equal(accepted.mode,'oblivion');
+ assert.equal(accepted.losses.Black,1);
+ const trap=nuclearBoard({a1:'K',a8:'r',a3:'P',b2:'R',h7:'k'},
+  {status:[{kind:'trap',at:sq('a2'),owner:'Black',seat:'Black'}]});
+ const crossing=nuclearMove('b2','a2');
+ assert.ok(actionLegal(trap,crossing,['bomb']));
+ const held=resolveAction(trap,crossing,{random:fixed(0)});
+ assert.equal(held.b[sq('a2')],'R');
+ assert.equal(held.lastMove.effects.find(e=>e.kind==='spring').result,'held');
+});
+
+test('a Trial by Combat capture skips the duel when only the winning blast is safe',()=>{
+ const s=nuclearBoard({a1:'K',a8:'r',a3:'P',b4:'N',a2:'p',h7:'k'},{mode:'duel'});
+ const action=nuclearMove('b4','a2');
+ assert.ok(actionLegal(s,action,['bomb']));
+ assert.ok(duelOpens(s,action.from,action.to));
+ assert.ok(!duelOpens(s,action.from,action.to,'bomb'));
+ const loss=resolveAction(s,action,{outcome:'defended',random:fixed(0)});
+ // The defender is wiped, which reveals the rook after the blocking pawn is also wiped.
+ assert.equal(loss,null);
+});
+
+test('multiple Red Cloaks allow either legal capture on the reply',()=>{
+ const s=nuclearBoard({e1:'K',b1:'N',g1:'N',c3:'r',f3:'r',h8:'k'},{sealedCenter:true});
+ s.status=['c3','f3'].map(at=>({kind:'taunt',at:sq(at),owner:'Black',plies:1}));
+ assert.deepEqual(legal(s,sq('b1')),[sq('c3')]);
+ assert.deepEqual(legal(s,sq('g1')),[sq('f3')]);
+ assert.deepEqual(legal(s,sq('e1')),[]);
 });
