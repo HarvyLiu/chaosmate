@@ -109,6 +109,7 @@
 .online__expiry { margin-top: var(--space-4); color: var(--cream-2); font-size: .92rem; }
 .online__expiry:empty { display: none; }
 .online__deck .online__label { margin-bottom: 12px; }
+.online__deck .deck-slot__status:empty { display: none; }
 .online__foot { display: grid; gap: var(--space-3); }
 .online__status { color: var(--cream-0); font: 850 1.3rem/1.2 var(--font-display); text-align: center; }
 .online__foot .online__error { text-align: center; }

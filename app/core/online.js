@@ -1,6 +1,6 @@
 'use strict';
 // CM.online: room codes over the network (docs/design/online.md sections 2, 4, 6). No DOM.
-// create(settings, deck) and join(code) return a Promise of {ok, code, seat, error}; they never reject.
+// create(settings, nickname) and join(code) return a Promise of {ok, code, seat, error}; they never reject.
 // ready(deck), resume(), leave() return booleans; state() -> {state, code, seat, lobby, error, rtt};
 // stored() -> the fresh localStorage['cm.online'] entry {server, code, seat, at} or null.
 // Bus event 'net' {state: 'connecting'|'lobby'|'playing'|'reconnecting'|'closed', code, seat, lobby,
@@ -24,7 +24,7 @@ window.CM = window.CM || {};
     'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server', 'outdated', 'watch_unavailable', 'no_public_matches', 'public_match_ended'];
   const st = {state: 'closed', code: null, seat: null, lobby: null, error: null, reason: null, spectator: false};
   let sock = null, token = null, server = null, retry = 0, retryTimer = null, pingTimer = null, pongTimer = null;
-  let pingAt = 0, rtt = null, own = null, roomSettings = null, pendingDeck = null, welcomed = false;
+  let pingAt = 0, rtt = null, own = null, roomSettings = null, welcomed = false;
   let seatAtOver = null, watchTimer = null, watched = false, watchDestination = null, connectionGeneration = 0;
   // Engine version (chaos-engine design 3.5): FNV-1a 32 over the game.js and decks.js this page loaded, \r
   // removed, the same as server/scripts/gen-engine.mjs engineHash(). Sent in `hello`; a server with other
@@ -115,7 +115,7 @@ window.CM = window.CM || {};
   }
   const busy = () => st.state !== 'closed';
 
-  async function create(settings, deck, nickname) {
+  async function create(settings, nickname) {
     if (busy()) return {ok: false, error: failure('bad_request', 'Already in a room')};
     settings = settings && typeof settings === 'object' ? settings : CM.settings.values();
     server = CM.config.server();
@@ -125,7 +125,6 @@ window.CM = window.CM || {};
     if (typeof data.code !== 'string' || typeof data.token !== 'string') return fail(failure('server', 'Bad reply'));
     adopt(settings);
     token = data.token; st.code = data.code; st.seat = SEATS.includes(data.seat) ? data.seat : 'White';
-    pendingDeck = Array.isArray(deck) ? deck.slice() : null;
     write();
     open();
     return {ok: true, code: st.code, seat: st.seat, error: null};
@@ -257,7 +256,7 @@ window.CM = window.CM || {};
   function end(reason, error, o) {
     const opts = o || {};
     stopTimers(); drop();
-    token = null; pendingDeck = null; welcomed = false; seatAtOver = null;
+    token = null; welcomed = false; seatAtOver = null;
     if (st.spectator) {
       if (!opts.keep) { try { sessionStorage.removeItem(WATCH_KEY); } catch {} }
       watched = false;
@@ -305,7 +304,6 @@ window.CM = window.CM || {};
       write();
       Object.assign(st, {lobby: msg.lobby || st.lobby, error: null});
       set({state: stateOf(st.lobby)});
-      if (pendingDeck) { const deck = pendingDeck; pendingDeck = null; ready(deck); }
     } else if (msg.t === 'lobby') {
       st.lobby = msg.lobby || null;
       set({state: stateOf(st.lobby)});
@@ -374,9 +372,8 @@ window.CM = window.CM || {};
   }
 
   function ready(deck) {
-    if (!st.code || !token) return false;
+    if (!st.code || !token || !welcomed) return false;
     const list = Array.isArray(deck) ? deck.slice() : CM.decks.get(nextSeat());
-    if (!welcomed) { pendingDeck = list; return true; }
     return send({t: 'ready', deck: list});
   }
   function resume() {

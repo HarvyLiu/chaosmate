@@ -334,7 +334,7 @@ async function onlineSetup() {
     ok(await page.eval('document.querySelector("[data-start]").textContent === "Create room" && !document.querySelector("[data-join]").hidden && document.querySelector(".deck-slot[data-seat=Black]").hidden'), 'Create room, Join and one deck slot');
     await page.screenshot(path.join(mshots, 'b2-setup-online-390-dark.png'));
     await page.eval('CM.decks.remove("White", CM.decks.get("White")[0])');
-    ok(await page.eval('document.querySelector("[data-start]").disabled && /Your deck/.test(document.querySelector("[data-reason]").textContent)'), 'Create room disabled with a reason when the deck is short');
+    ok(await page.eval('!document.querySelector("[data-start]").disabled && document.querySelector(".deck-slot[data-seat=White]").classList.contains("is-short")'), 'a short deck can be finished after creating a room');
     await page.eval('CM.decks.reset("White")');
     await page.click('[data-mode="pass"]');
     ok(await page.eval('document.querySelector("[data-start]").textContent === "Start match" && document.querySelector("[data-join]").hidden && !document.querySelector(".deck-slot[data-seat=Black]").hidden'), 'Pass & Play restored');
