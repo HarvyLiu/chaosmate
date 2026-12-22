@@ -1,6 +1,28 @@
 # Chaosmate status
 
-## Current milestone — Nuclear Bomb built locally (2026-12-21)
+## Current milestone — Nuclear Bomb Starburst built locally
+
+- Built option A from `bab5694` in a fresh Balanced main session using the motion-design skill. The card's gold star fronts the shockwave. The scene marks pieces that the wipe actually removed, reveals the center seal, and sparkles the survivors as the board displays their powers and timed statuses. Reduced motion shows the settled board with stationary highlights.
+- The outcome button opens Effects and reports the latest cast in English or Traditional Chinese. Effects lists current powers and timed statuses by square. Public history stores the two loss counts so a reconnect can restore them without replaying the scene. A refused cast leaves no outcome, and a repeat cast uses fresh counts with the seal already in place. Older history entries lack the new loss counts.
+- Pass & Play leaves the board visible for the full scene before opening the handoff curtain. Solo and Online allow the next turn at the existing time. A subsequent move can end the scene early, and the summary stays available. The Worker still owns Online clocks. The engine hash changed to `f4d711b1` because the resolved event and history carry additional loss details. Release requires the matching site and Worker.
+- Verified 226 engine, fighter and Solo tests, 129 Worker unit tests, and 26 Wrangler integration cases. Strict i18n passed 62 and bilingual DOM passed 278. Chrome passed 268 Table checks, 61 FX checks, 137 Solo play checks and 1,064 Online checks across Classic, phone, Starburst and spectator. Smoke passed 18 checks in each motion mode with 363 Pass & Play and 133 Online flow checks each. Engine replay verified that the recorded roll reproduces the wipe without new randomness.
+- Reviewed the Starburst beats and settled outcome in Chrome at 390 px. The focused Table audit passed 44 checks across both motion modes in English with touch and Traditional Chinese with a keyboard. Physical devices and production are pending. Next is review of this local build and phone playtesting.
+- Moments passed 385 checks. Its four timing notes record the session reaching handoff before the audit sampled the duel result. In each case the audit verified that the duel stayed visible until Continue.
+
+## Nuclear Bomb VFX direction approved (2026-12-23)
+
+- Harvy chose A, Starburst. Use the gold star from the card art and an outward shockwave. Keep the gold rings and omit the Lockdown strikes and vortex.
+- After a confirmed cast, highlight the pawns and linked losses for 0.3 s. Let the wave clear them through 1.0 s, reveal the four sealed squares by 1.2 s, then sparkle the survivors as permanent powers and timed statuses appear. Settle by 2 s with a readable summary of actual losses, the seal and new effects. Keep the summary accessible after motion ends. Use a static equivalent for reduced motion.
+- Motion-design study used the released board and eight sample losses. Compared three standalone animations in Chrome and checked the outcome at 390 px. No game changes or physical phone test yet.
+- Next is a fresh build session. Confirm workflow first. Derive visuals from resolved events, skip refused casts, and check repeat casts, both seats, handoff, replay and Online without changing rules or clocks. Verify both languages and motion modes at 390 px.
+
+## Oblivion and Nuclear Bomb released (2026-12-22)
+
+- Pushed the verified tree from `5771e99` on `codex/oblivion-nuclear-bomb-release`. **Engine and strict i18n** passed, and PR #5 merged into protected `main` as `bee4403`. Vercel marked the production alias Ready. Eleven live files matched the release tree, and the Vercel 30-minute production error query returned zero records. [Merged PR](https://github.com/HarvyLiu/chaosmate/pull/5) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/6kFv7gysViUQFLVyK2pLK9g1LMSg)
+- Staged Cloudflare Worker version `84232762-0666-4d3e-a8d9-ccd7de3f4d60` with engine `584cf6b1` and activated it at 100% when Vercel began serving the matching build. Two 390 px Chrome touch sessions in English and Traditional Chinese verified the deployed card help, joined a private Online lobby, started in Oblivion, and synced e2–e4. The smoke match ended and both clients left. [Production site](https://chaosmate.vercel.app)
+- Next is phone playtesting of Oblivion and Nuclear Bomb. Sniper still needs its own design gate, including its check reveal and the concealed-piece projection for Oblivion odds.
+
+## Nuclear Bomb built locally (2026-12-21)
 
 - Built the approved Jester from `eff03f2` in a fresh Balanced main session with zero subagents. The move must be legal and leave only pawns or empty squares in the center before the wipe. Every pawn, including a shielded pawn, and any linked partner count as losses for their armies. The four center squares seal permanently against slides, landings, and placement. Jumps can cross, and later cards can still create pawns on open squares. An active Claim the Throne ends before victory is checked, and it can no longer awaken or be played.
 - The engine filters each opposing piece's possible powers against the caster's king after the wipe. The surviving choices can be rolled independently because the new guns are fixed and neither Red Cloak nor Plague changes the immediate attack map. Existing statuses resolve on the move, then the new timers start. If several enemies have Red Cloak, any of the ordinary legal captures of those pieces satisfies it. A later Bomb keeps powers already earned. Oblivion decides refusal on the underlying move before the wipe. In Trial by Combat a capture opens a duel only if the defense can also leave a safe blast. A hidden Snare holds if removing the landing piece would make the cast unsafe. [Approved card design](design/oblivion-nuclear-bomb-sniper.md#nuclear-bomb-jester)
@@ -8,7 +30,7 @@
 - Engine `584cf6b1` passed 225 engine, fighter, and Solo tests on Node 26, 129 Worker unit tests, and all 26 Wrangler integration cases. The new WebSocket case verified both players' powers, pawn losses, the Standard clock reset, the closed throne, and reconnect history. Classic, phone, and spectator Online passed 1,034 browser checks. The static entry resolved all 41 script and stylesheet references, and strict i18n passed 62 checks.
 - Bilingual DOM passed 278 checks. Chrome passed 260 Table, 376 Help, 104 Collection, 187 Title and Setup, 82 Deck Sharing, 127 Solo play, 61 FX, and 80 board-effects checks. In both motion modes Smoke passed 18 checks with 363 Pass & Play and 133 Online flow checks per mode. Reviewed the table and Collection at 390 px, using English touch and Traditional Chinese keyboard input. The last-move outline keeps the sealed square visible, and the mini board applies the same shading to all four squares.
 - Full browser Solo matches ended in 59 plies for Standard, 61 for Chaos, and 90 for Unhinged. Updated the Unhinged fixture seed for the expanded card pool so it still exercises slot laws. Standard and Unhinged ended on threefold repetition, and Chaos ended on Crown Run.
-- Next is review of the local milestone. A release requires the matching site and Worker, followed by a live lobby check on the same engine. Sniper still needs its own design gate, including the exact check reveal and the concealed-piece projection for Oblivion odds. Physical-device and production behavior remain unverified.
+- The local handoff kept physical-device testing open and required the matching site and Worker for release.
 
 ## Oblivion built locally (2026-12-21)
 

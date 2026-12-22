@@ -805,6 +805,10 @@ it('Nuclear Bomb synchronizes the pawn wipe, permanent powers, and closed throne
     assert.deepEqual(view.s.losses, {Black: 8, White: 8});
     assert.equal(view.s.status.filter(x => x.kind === 'power').length, 16);
     assert.equal(view.lastMove.bomb.length, 16);
+    assert.deepEqual(view.lastMove.wipe, {pawns: 16, linked: 0});
+    const wipe = message.events.find(e => e.name === 'effect' && e.detail.kind === 'pawn-wipe').detail;
+    assert.equal(wipe.pawns.length, 16);
+    assert.deepEqual(wipe.linked, []);
     assert.equal(view.clocks.White, 15000);
     assert.deepEqual(view.s.status, a.view.s.status);
     assert.deepEqual(view.lastMove.bomb, a.view.lastMove.bomb);
@@ -814,6 +818,7 @@ it('Nuclear Bomb synchronizes the pawn wipe, permanent powers, and closed throne
   const welcome = await next.t('welcome');
   audit(welcome, 'White');
   assert.deepEqual(welcome.view.history[2].bomb, a.view.lastMove.bomb);
+  assert.deepEqual(welcome.view.history[2].wipe, a.view.lastMove.wipe);
   assert.deepEqual(welcome.view.s, a.view.s);
   next.send({t: 'resign'});
   await B.over();

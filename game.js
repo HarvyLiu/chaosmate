@@ -329,7 +329,8 @@ function resolveBomb(after,army,replay,random){
   const owner=pool[i].owner;
   n.status.push({kind:'power',at,power},{kind,at,owner,plies:PLIES[kind]});
  }
- n.lastMove={...after.lastMove,bomb,effects:[...after.lastMove.effects,...effects,{kind:'pawn-wipe',pawns}]};
+ const wipe={kind:'pawn-wipe',pawns,linked:effects.map(({at,piece})=>({at,piece})),firstSeal:!after.sealedCenter};
+ n.lastMove={...after.lastMove,bomb,effects:[...after.lastMove.effects,...effects,wipe]};
  return n;
 }
 // Piece statuses after the board move of i to j: the mover's travel to j, a castling rook's to its new square, an Understudy
@@ -722,13 +723,14 @@ function actionScore(s0,s,action,outcome){
 function actionRecord(s0,s,action,outcome){
  const {t,from,promo}=action,to=t==='cast'?s.lastMove.split.at:action.to;
  const refused=s.lastMove.outcome==='refused';
+ const wipe=s.lastMove.effects.find(e=>e.kind==='pawn-wipe');
  return {from,to,piece:s0.b[from],captured:s.lastMove.captured,card:refused?null:actionCard(action),outcome:refused?'refused':outcome||null,
   promo:t==='move'&&!refused&&outcome!=='defended'&&promotionAt(s0,from,to)?promo||'q':null,
   army:s0.turn,seat:controller(s0,s0.turn),...(t==='move'?{}:{action:t,split:s.lastMove.split}),
-  ...(s.lastMove.bomb?{bomb:s.lastMove.bomb}:{})};
+  ...(s.lastMove.bomb?{bomb:s.lastMove.bomb}:{}),...(wipe?{wipe:{pawns:wipe.pawns.length,linked:wipe.linked.length}}:{})};
 }
-function publicMove({from,to,piece,captured,card,outcome,promo,army,seat,action,split,bomb},seq){
- return {seq,from,to,piece,captured,card,outcome,promo,army,seat,...(action?{action,split}:{}),...(bomb?{bomb}:{})};
+function publicMove({from,to,piece,captured,card,outcome,promo,army,seat,action,split,bomb,wipe},seq){
+ return {seq,from,to,piece,captured,card,outcome,promo,army,seat,...(action?{action,split}:{}),...(bomb?{bomb}:{}),...(wipe?{wipe}:{})};
 }
 // Applies a move's lastMove.effects to seat-owned state m = {s, hands, decks, used, fresh?} for the mover's seat,
 // after the played card is on m.used[seat]. Random choices happen here, never in s. Returns what happened, per

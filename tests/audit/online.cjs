@@ -78,6 +78,11 @@ const DECKS = {
     White: ['boots', 'boots', 'watch', 'retreat', 'leap', 'lance', 'ram', 'compass', 'mask', 'split'],
     Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'anchor', 'escort', 'ferryman', 'mirror']
   },
+  bomb: {
+    settings: {preset: 'Standard'},
+    White: ['boots', 'boots', 'watch', 'retreat', 'leap', 'lance', 'ram', 'compass', 'mask', 'bomb'],
+    Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'anchor', 'escort', 'ferryman', 'mirror']
+  },
   dragon: {
     settings: {preset: 'Standard'},
     White: ['boots', 'boots', 'watch', 'retreat', 'leap', 'lance', 'ram', 'compass', 'mask', 'dragon'],
@@ -91,7 +96,8 @@ const SEEDS = {
   duel: findSeed(DECKS.duel.White, DECKS.duel.Black, r => r.w[r.w.length - 1] === 'duel' && r.die === 1),
   post: findSeed(DECKS.post.White, DECKS.post.Black, r => r.w[r.w.length - 1] === 'post'),
   split: findSeed(DECKS.split.White, DECKS.split.Black, r => r.w[r.w.length - 1] === 'split'),
-  dragon: findSeed(DECKS.dragon.White, DECKS.dragon.Black, r => r.w.at(-1) === 'dragon')
+  dragon: findSeed(DECKS.dragon.White, DECKS.dragon.Black, r => r.w.at(-1) === 'dragon'),
+  bomb: findSeed(DECKS.bomb.White, DECKS.bomb.Black, r => r.w.at(-1) === 'bomb')
 };
 const sq = name => 'abcdefgh'.indexOf(name[0]) + 8 * (8 - Number(name[1]));
 
@@ -834,6 +840,40 @@ async function splitCrown() {
   } finally { await closePlayer(p1); await closePlayer(p2); }
 }
 
+async function bomb() {
+  const white = await openPlayer('White'), black = await openPlayer('Black', {reducedMotion: true});
+  try {
+    await startMatch(white, black, 'bomb', SEEDS.bomb);
+    for (const p of [white, black]) await p.eval('CM.fx.enable(true)');
+    await play(white, 'e2', 'e4');
+    await play(black, 'e7', 'e5');
+    await play(white, 'g1', 'f3', {card: 'bomb'});
+    await Promise.all([
+      white.waitFor('document.querySelectorAll(".fx-bomb__loss").length === 16'),
+      black.waitFor('document.querySelector(".fx-bomb.is-still")')
+    ]);
+    await synced(white, black, 'after Nuclear Bomb');
+    for (const p of [white, black]) {
+      ok(await p.eval(() => CM.match.history.at(-1).wipe.pawns === 16 &&
+        document.querySelector('[data-bomb-losses]').textContent.includes('16')), p.name + ' sees the resolved result');
+    }
+    await play(black, 'g8', 'f6');
+    await synced(white, black, 'after the next move');
+    await black.send('Page.reload');
+    await black.waitFor('window.CM?.shell?.current() === "title"', 10000);
+    await installHooks(black);
+    await black.eval('CM.fx.enable(true)');
+    await press(black, '.title [data-return]');
+    await black.waitFor('CM.shell.current() === "table" && CM.match.history.length === 4', 10000);
+    ok(await black.eval(() => !document.querySelector('.fx-bomb') &&
+      document.querySelector('[data-bomb-losses]').textContent.includes('16')), 'reconnect restores the previous result silently');
+    const bad = [...problems(white), ...problems(black)];
+    ok(!bad.length, 'Nuclear Bomb pages have no errors: ' + bad.join(' | '));
+    await white.eval('CM.online.leave()');
+    await black.eval('CM.online.leave()');
+  } finally { await closePlayer(white); await closePlayer(black); }
+}
+
 async function dragon() {
   const white = await openPlayer('White'), black = await openPlayer('Black');
   const target = `[data-sq="${sq('h3')}"]`;
@@ -1011,7 +1051,7 @@ async function randomSpectator() {
     await startWrangler();
     // Optional scenario names on the command line run only those (e.g. \`node tests/audit/online.cjs post\`).
     const only = process.argv.slice(2);
-    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone], ['split', splitCrown], ['dragon', dragon], ['spectator', spectator], ['random', randomSpectator]]) {
+    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone], ['split', splitCrown], ['dragon', dragon], ['bomb', bomb], ['spectator', spectator], ['random', randomSpectator]]) {
       if (only.length && !only.includes(name)) continue;
       try { await fn(); console.log(`ok   ${name} (passed so far ${passed})`); } catch (e) { console.error(`FAIL ${name}: ${e.message}`); throw e; }
     }

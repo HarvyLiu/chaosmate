@@ -1136,6 +1136,10 @@ test('Nuclear Bomb wipes shielded and linked pawns by army, seals the throne, an
  assert.equal(n.status.filter(x=>x.kind==='gun'&&x.plies===8).length,2);
  assert.equal(n.status.find(x=>x.at===sq('b2')&&x.kind==='taunt').plies,1);
  const record=actionRecord(s,n,action);
+ assert.deepEqual(record.wipe,{pawns:2,linked:1});
+ const wipe=n.lastMove.effects.find(e=>e.kind==='pawn-wipe');
+ assert.deepEqual(wipe.linked,[{at:sq('a8'),piece:'r'}]);
+ assert.equal(wipe.firstSeal,true);
  assert.equal(record.bomb.length,3);
  assert.deepEqual(resolveAction(s,action,{outcome:record.outcome,bomb:record.bomb,random:()=>assert.fail('replay rolls')}),n);
  assert.equal(resolveAction(s,action,{outcome:null,bomb:record.bomb.slice(1)}),null);
@@ -1159,6 +1163,16 @@ test('Nuclear Bomb samples only king-safe powers and checks fixed guns before it
  const exposed=nuclearBoard({a1:'K',a8:'r',a3:'P',b1:'N',h7:'k'});
  assert.ok(legal(exposed,sq('b1')).includes(sq('c3')));
  assert.ok(!actionLegal(exposed,nuclearMove('b1','c3'),['bomb']),'the lost pawn would expose a1');
+});
+
+test('Nuclear Bomb reports linked losses from the wipe separately from the preceding capture',()=>{
+ const s=nuclearBoard({a1:'K',b1:'N',c3:'b',b7:'r',h2:'P',h8:'k'},{status:[
+  {kind:'split-link',at:sq('c3'),id:2},{kind:'split-link',at:sq('b7'),id:2}]});
+ const action=nuclearMove('b1','c3');
+ assert.ok(actionLegal(s,action,['bomb']));
+ const n=resolveAction(s,action,{random:fixed(0)});
+ assert.ok(n.lastMove.effects.some(e=>e.kind==='linked-loss'&&e.at===sq('b7')));
+ assert.deepEqual(actionRecord(s,n,action).wipe,{pawns:1,linked:0});
 });
 
 test('the sealed center stops landings, sliding and placement while allowing jumps and later pawns',()=>{

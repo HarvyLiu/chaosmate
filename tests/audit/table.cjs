@@ -634,21 +634,40 @@ async function oblivionRun(lang, touch) {
     await page.screenshot(path.join(shots, `table-oblivion-${lang}-390x844.png`));
     await select(30);
     ok(await page.eval(() => CM.match.history[0]?.outcome === 'refused' && CM.match.s.b[45] === 'N' && !CM.match.s.b[30]), `${lang}: second activation records a refusal at the origin`);
+    await page.eval(() => {
+      CM.session.start({random: () => 0});
+      const {s, hands} = CM.match;
+      s.mode = 'oblivion'; s.losses = {White: 3}; s.rights = '';
+      s.b.fill(''); Object.assign(s.b, {7: 'k', 23: 'p', 45: 'N', 62: 'K'});
+      hands.White = ['bomb'];
+      CM.bus.emit('reveal', {seat: 'White', newest: null});
+      CM.fx.enable(true);
+      CM.session.arm(0);
+    });
+    await select(45);
+    await select(30);
+    await select(30);
+    await page.waitFor('CM.match.history[0]?.outcome === "refused"');
+    ok(await page.eval(() => !CM.match.history[0].wipe && !document.querySelector('.fx-bomb') &&
+      document.querySelector('[data-bomb-outcome]').hidden && CM.match.hands.White.includes('bomb')), `${lang}: refusal keeps the cast private and leaves no Starburst result`);
     clean(page, `${lang} Oblivion`);
   });
 }
 
-async function bombRun(lang, touch) {
-  await cdp.run(url, {width: 390, height: 844, mobile: true, touch, lang, reducedMotion: true}, async page => {
+async function bombRun(lang, touch, reducedMotion) {
+  await cdp.run(url, {width: 390, height: 844, mobile: true, touch, lang, reducedMotion}, async page => {
     if (!touch) await page.send('Emulation.setEmulatedMedia', {features: [
-      {name: 'prefers-color-scheme', value: 'dark'}, {name: 'prefers-reduced-motion', value: 'reduce'}]});
+      {name: 'prefers-color-scheme', value: 'dark'},
+      {name: 'prefers-reduced-motion', value: reducedMotion ? 'reduce' : 'no-preference'}]});
     await toTable(page);
     await page.eval(() => {
+      CM.fx.enable(true);
       CM.session.start({random: () => 0});
       const {s, hands} = CM.match;
       s.mode = 'hill'; s.rights = ''; s.b.fill('');
-      Object.assign(s.b, {7: 'k', 28: 'p', 35: 'K', 49: 'N'});
-      hands.White = ['bomb'];
+      Object.assign(s.b, {0: 'r', 7: 'k', 28: 'p', 35: 'K', 49: 'N'});
+      s.status = [{kind: 'split-link', at: 0, id: 3}, {kind: 'split-link', at: 28, id: 3}];
+      hands.White = ['bomb']; hands.Black = ['bomb'];
       CM.bus.emit('reveal', {seat: 'White', newest: null});
       CM.session.arm(0);
     });
@@ -661,20 +680,66 @@ async function bombRun(lang, touch) {
     await select(35);
     ok(await page.eval(() => document.querySelector('[data-sq="42"]').classList.contains('is-target')), `${lang}: cast destination is offered`);
     await select(42);
+    await page.waitFor('document.querySelector(".fx-bomb")');
+    ok(await page.eval(red => {
+      const stage = document.querySelector('.fx-bomb');
+      return red ? stage.classList.contains('is-still') && !stage.querySelector('.fx-bomb__wave') &&
+        stage.getAnimations({subtree: true}).every(anim => anim.effect.getKeyframes().every(frame => !frame.transform)) :
+        !!stage.querySelector('.fx-bomb__wave') && stage.querySelectorAll('.fx-bomb__loss').length === 2 &&
+        stage.querySelectorAll('.fx-bomb__seal').length === 4;
+    }, reducedMotion), `${lang}: resolved pawn and linked losses drive the selected motion mode`);
+    if (!reducedMotion) {
+      const freeze = ms => page.eval(time => {
+        const stage = document.querySelector('.fx-bomb');
+        const badges = document.querySelector('[data-board]').getAnimations({subtree: true})
+          .filter(a => a.animationName === 'bomb-badges');
+        for (const a of [...stage.getAnimations({subtree: true}), ...badges]) {
+          a.pause();
+          a.currentTime = time;
+        }
+      }, ms);
+      for (const [beat, time] of [['mark', 200], ['blast', 640], ['powers', 1400]]) {
+        await freeze(time);
+        await page.screenshot(path.join(shots, `table-bomb-${beat}-${lang}-390x844.png`));
+      }
+      await page.eval(() => document.querySelector('[data-board]').getAnimations({subtree: true})
+        .filter(a => a.playState === 'paused').forEach(a => a.play()));
+    }
     await passTurn(page);
     ok(await page.eval(() => CM.match.s.mode === null && CM.match.history[0]?.card === 'bomb'), `${lang}: cast ends the throne before handoff`);
     ok(await page.eval(() => [...document.querySelectorAll('.sq.is-sealed')].length === 4 &&
       document.querySelector('[data-sq="28"]').ariaLabel === CM.t('table.sq.sealed', {sq: 'e5'})), `${lang}: four sealed squares are visible and named`);
     ok(await page.eval(() => document.querySelectorAll('.st-power').length === 3 &&
       document.querySelector('[data-sq="49"]').ariaLabel.includes(CM.cardHelp.powerLabel('relay'))), `${lang}: permanent powers are visible and named`);
-    await page.screenshot(path.join(shots, `table-bomb-${lang}-390x844.png`));
-    await page.eval(() => [...document.querySelectorAll('[data-effects-open]')].find(x => x.getBoundingClientRect().width).click());
+    ok(await page.eval(() => {
+      const summary = document.querySelector('[data-bomb-outcome]');
+      const bounds = summary.getBoundingClientRect();
+      return bounds.width > 0 && bounds.bottom < innerHeight && summary.scrollWidth <= summary.clientWidth &&
+        summary.querySelector('[data-bomb-losses]').textContent === CM.t('table.bomb.result.linked', {
+          pawns: CM.t('table.bomb.loss.pawn', {n: 1}), linked: CM.t('table.bomb.loss.linked', {n: 1})
+        });
+    }), `${lang}: persistent localized result fits at 390px after handoff`);
+    await page.screenshot(path.join(shots, `table-bomb-${lang}-${reducedMotion ? 'reduced' : 'normal'}-390x844.png`));
+    await page.click('[data-bomb-outcome]');
     await page.waitFor('document.querySelector("#dialog .effect")');
     ok(await page.eval(() => {
       const text = document.querySelector('#dialog .effect').textContent;
-      return text.includes('b2') && text.includes(CM.cardName('relay')) && text.includes('h8') && text.includes(CM.cardName('holiday'));
+      return text.includes('b2') && text.includes(CM.cardName('relay')) && text.includes('h8') && text.includes(CM.cardName('holiday')) &&
+        text.includes(CM.t('table.st.taunt')) && text.includes(CM.t('table.st.gun', {n: 4}));
     }), `${lang}: Effects lists both armies’ powers and their squares`);
     await page.eval(() => document.querySelector('#dialog .cm-dialog__actions .btn').click());
+    await boardFree(page);
+    await page.eval(() => CM.session.arm(0));
+    await select(7);
+    await select(15);
+    await page.waitFor('document.querySelector(".fx-bomb")');
+    ok(await page.eval(() => {
+      const move = CM.match.history.at(-1), stage = document.querySelector('.fx-bomb');
+      return move.seat === 'Black' && move.wipe?.pawns === 0 && move.wipe.linked === 0 &&
+        !stage.querySelector('.fx-bomb__loss, .fx-bomb__seal') && CM.match.s.sealedCenter;
+    }), `${lang}: Black can cast again without replaying prior losses or opening the seal`);
+    await passTurn(page);
+    if (!reducedMotion) await page.send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
     await page.eval(() => CM.shell.go('collection'));
     await page.waitFor('CM.shell.current() === "collection" && !document.documentElement.classList.contains("is-transitioning")');
     await page.eval(() => {
@@ -696,9 +761,14 @@ async function bombRun(lang, touch) {
 }
 
 (async () => {
-  await bombRun('en', true);
-  await bombRun('zh-TW', false);
-  if (process.argv.includes('--bomb')) { console.log(`PASS table ${passed} checks`); return; }
+  await bombRun('en', true, false);
+  await bombRun('zh-TW', false, true);
+  if (process.argv.includes('--bomb')) {
+    await bombRun('en', true, true);
+    await bombRun('zh-TW', false, false);
+    console.log(`PASS table ${passed} checks`);
+    return;
+  }
   await oblivionRun('en', true);
   await oblivionRun('zh-TW', false);
   await statusRun(1280, 800, false);

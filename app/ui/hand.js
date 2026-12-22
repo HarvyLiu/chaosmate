@@ -507,7 +507,7 @@
       // On phones, keep the board clear while a placement or transformation resolves.
       const placement = (compact() || document.documentElement.classList.contains('is-portrait')) &&
         M.lastMove?.effects?.some(e => ['place', 'trap', 'fuse', 'convert'].includes(e.kind));
-      const a = reduced() || placement
+      const a = reduced() || placement || card === NUCLEAR_BOMB
         ? el.animate([{opacity: 1}, {opacity: 0}], {duration: 150, fill: 'forwards'})
         : el.animate([
           {transform: `translate(0px, 0px) rotate(${rot}deg) scale(${Math.min(s0, 2.4).toFixed(3)})`, opacity: 1, easing: ENTER},

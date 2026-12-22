@@ -421,6 +421,25 @@ async function cardFollowup(page, touch) {
   await page.eval('CM.fx.enable(null)');
 }
 
+async function bomb(page, touch) {
+  await stage(page, {seat: 'Black', pieces: {d4: 'K', b2: 'N', h8: 'k', e5: 'p'},
+    hands: {White: ['bomb'], Black: []}, piles: {White: [], Black: []}});
+  await enter(page, touch);
+  await page.eval('CM.fx.enable(true)');
+  await action(page, move('d4', 'c3', 'bomb'));
+  await page.waitFor('document.querySelector(".fx-bomb")');
+  await page.waitFor('CM.match.phase === "play" && CM.session.activeSeat() === "Black"');
+  check(await page.eval(() => {
+    const move = CM.match.history.at(-1);
+    return move.seat === 'White' && move.wipe.pawns === 1 && !!document.querySelector('.fx-bomb') &&
+      !document.querySelector('[data-bomb-outcome]').hidden;
+  }), 'the computer cast shows the Starburst and result without holding the human turn');
+  await action(page, move('h8', 'h7'), false);
+  check(await page.eval(() => !document.querySelector('.fx-bomb') &&
+    !document.querySelector('[data-bomb-outcome]').hidden), 'a following Solo ply replaces motion and keeps the outcome');
+  await page.eval('CM.fx.enable(null)');
+}
+
 async function randomDeck(page, touch) {
   await page.eval(() => CM.shell.go('collection', {seat: 'White', back: 'title'}));
   if (touch) await press(page, '[data-handle]', true);
@@ -508,6 +527,7 @@ async function fullMatch(preset, side, seed) {
         for (const difficulty of ['easy', 'normal']) await rematch(page, difficulty);
       }
       await cardFollowup(page, touch);
+      await bomb(page, touch);
       await randomDeck(page, touch);
       check(page.exceptions.length === 0 && page.console.length === 0, JSON.stringify(page.errors()));
     });
