@@ -238,7 +238,7 @@ async function toSetupOnline(page, touch = false) {
   await press(page, '[data-mode="online"]', touch);
   await page.waitFor('document.querySelector("[data-mode=online]").getAttribute("aria-pressed") === "true"', 3000);
 }
-async function createRoom(page, scenario, touch = false) {
+async function createRoom(page, scenario, touch = false, short = false) {
   await toSetupOnline(page, touch);
   ok(await page.eval('document.querySelector("[data-start]").textContent.trim()') === 'Create room', `${page.name}: setup shows Create room when Online is chosen`);
   ok(await page.eval('getComputedStyle(document.querySelector(".deck-slot[data-seat=Black]")).display === "none" || document.querySelector(".deck-slot[data-seat=Black]").offsetParent === null'), 'the Black deck slot is hidden online');
@@ -252,7 +252,7 @@ async function createRoom(page, scenario, touch = false) {
     await press(page, `[data-preset="${d.settings.preset}"]`, touch);
     await page.waitFor(`CM.settings.values().preset === "${d.settings.preset}"`, 3000);
   }
-  await setDeck(page, 'White', d.White);
+  await setDeck(page, 'White', short ? d.White.slice(0, -1) : d.White);
   await page.waitFor('!document.querySelector("[data-start]").disabled', 3000);
   await press(page, '[data-start]', touch);
   await page.waitFor('CM.shell.current() === "online"', 5000);
@@ -271,7 +271,12 @@ async function joinRoom(page, code, touch = false, nickname = '') {
   await press(page, '.online [data-join]', touch);
   await page.waitFor('!document.querySelector("[data-panel=lobby]").hidden', 8000);
 }
-// Page 1 creates, page 2 joins and readies; both reach the table.
+async function readyPlayer(page, touch = false) {
+  await page.waitFor('!document.querySelector(".online [data-ready]").disabled', 5000);
+  await press(page, '.online [data-ready]', touch);
+}
+
+// Page 1 creates, page 2 joins, and both submit their decks.
 async function startMatch(p1, p2, scenario, seed) {
   const code = await createRoom(p1, scenario);
   ok(/^[A-HJ-NP-Z]{4,6}$/.test(code), `room code read from the DOM: ${code}`);
@@ -281,6 +286,8 @@ async function startMatch(p1, p2, scenario, seed) {
     await waitFrame(p1, f => f.t === 'debug' && f.ok === true);
     passed++; // the debug frame was accepted (TEST_HOOKS, loopback)
   }
+  await readyPlayer(p1);
+  await p1.waitFor('CM.online.state().lobby?.seats.White.ready');
   await joinRoom(p2, code, false, scenario === 'classic' ? NAMES.Black : '');
   if (scenario === 'classic') {
     for (const p of [p1, p2]) await p.waitFor(`document.querySelector('[data-players]').textContent.includes(${JSON.stringify(NAMES.Black)})`);
@@ -289,8 +296,7 @@ async function startMatch(p1, p2, scenario, seed) {
   const d = DECKS[scenario];
   ok(await p2.eval('CM.settings.values().preset') === d.settings.preset, 'the joiner adopts the room settings');
   await setDeck(p2, 'Black', d.Black);
-  await p2.waitFor('!document.querySelector(".online [data-ready]").disabled', 5000);
-  await press(p2, '.online [data-ready]');
+  await readyPlayer(p2);
   for (const p of [p1, p2]) await p.waitFor('CM.shell.current() === "table" && CM.match.phase === "play" && !!CM.match.s', 10000);
   for (const p of [p1, p2]) await idle(p);
   return code;
@@ -720,7 +726,14 @@ async function phone() {
     await p1.screenshot(path.join(shots, 'b5-setup-online-390.png'));
     await p1.eval('CM.shell.go("title")'); await idle(p1);
     await p1.waitFor('CM.shell.current() === "title"', 3000);
-    const code = await createRoom(p1, 'chaos', true);
+    const code = await createRoom(p1, 'chaos', true, true);
+    await p1.waitFor('CM.online.state().state === "lobby"');
+    ok(await p1.eval(() => {
+      const ready = document.querySelector('[data-ready]');
+      const bounds = ready.getBoundingClientRect();
+      return !CM.online.state().lobby.seats.White.ready && bounds.width > 0 && bounds.bottom <= innerHeight &&
+        ready.disabled && !document.querySelector('[data-edit]').disabled;
+    }), 'the host can edit a short deck while the room code and disabled Ready fit on screen');
     ok(/Chaos \u00b7 Random world|Chaos.*Random world/.test(await p1.eval('[...document.querySelectorAll("[data-summary] *")].map(n => n.textContent).join(" \u00b7 ")')), 'lobby summary names Chaos and a Random world');
     ok((await overflow(p1)).length === 0, `create screen fits 390 px: ${JSON.stringify(await overflow(p1))}`);
     await p1.screenshot(path.join(shots, 'b5-online-create-390.png'));
@@ -743,7 +756,18 @@ async function phone() {
     for (const p of [p1, p2]) ok((await overflow(p)).length === 0, `${p.name} lobby fits 390 px: ${JSON.stringify(await overflow(p))}`);
     await p1.screenshot(path.join(shots, 'b5-online-lobby-creator-390.png'));
     await p2.screenshot(path.join(shots, 'b5-online-lobby-joiner-390.png'));
-    await press(p2, '.online [data-ready]', true);
+    await readyPlayer(p2, true);
+    await p1.waitFor('CM.online.state().lobby.seats.Black.ready');
+    ok(await p1.eval('CM.online.state().state === "lobby" && !CM.online.state().lobby.seats.White.ready'), 'the guest cannot start the match without the host');
+    await press(p1, '.online [data-edit]', true);
+    await p1.waitFor('CM.shell.current() === "collection"');
+    await press(p1, '[data-add="echo"]', true);
+    ok(await p1.eval('CM.decks.ready("White") && CM.decks.get("White").includes("echo")'), 'host can complete the deck in Collection');
+    await press(p1, '.cl [data-back]', true);
+    await p1.waitFor('CM.shell.current() === "online" && !document.querySelector("[data-ready]").disabled');
+    ok(await p1.eval(c => CM.online.state().code === c && CM.online.state().lobby.seats.Black.ready, code), 'the edited deck returns to the same room');
+    ok(await p1.eval(() => !document.querySelector('[data-slot] [data-status]').getClientRects().length), 'the completed deck has no redundant Ready status');
+    await readyPlayer(p1, true);
     for (const p of [p1, p2]) await p.waitFor('CM.shell.current() === "table" && CM.match.phase === "play"', 10000);
     ok(true, 'the phone-width pages reach the table from the lobby');
     // table-rules.md: the server draws the world; both seats get it in force from move 1 and see the opening banner.
@@ -942,8 +966,8 @@ async function spectator() {
     await joinRoom(player, code);
     ok(await player.eval(() => document.querySelector('[data-visibility]').hidden), 'the joining player has no visibility controls');
     await setDeck(player, 'Black', DECKS.classic.Black);
-    await player.waitFor('!document.querySelector(".online [data-ready]").disabled');
-    await press(player, '.online [data-ready]');
+    await readyPlayer(host);
+    await readyPlayer(player);
     for (const page of [host, player]) await page.waitFor('CM.shell.current() === "table" && CM.match.phase === "play"');
     await press(guest, '.online [data-join]', true);
     await guest.waitFor('CM.shell.current() === "table" && CM.match.spectator');
@@ -1012,8 +1036,8 @@ async function randomSpectator() {
 
     await joinRoom(player, code);
     await setDeck(player, 'Black', DECKS.classic.Black);
-    await player.waitFor('!document.querySelector(".online [data-ready]").disabled');
-    await press(player, '.online [data-ready]');
+    await readyPlayer(host);
+    await readyPlayer(player);
     for (const p of [host, player]) await p.waitFor('CM.shell.current() === "table" && CM.match.phase === "play"');
     await press(guest, '[data-retry]', true);
     await guest.waitFor('CM.shell.current() === "table" && CM.match.spectator && CM.match.seat === null');

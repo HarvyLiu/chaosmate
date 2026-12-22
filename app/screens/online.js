@@ -113,22 +113,6 @@
         '</div>' +
         // the lobby both seats share
         '<section class="online__lobby" data-panel="lobby" hidden>' +
-          '<div class="panel online__panel online__rules">' +
-            '<h2 class="online__label">' + CM.esc(CM.t('online.match')) + '</h2>' +
-            '<div class="online__chips" data-summary></div>' +
-            '<ul class="online__players" data-players></ul>' +
-            '<p class="online__expiry tabular" data-expiry></p>' +
-          '</div>' +
-          '<section class="panel online__panel" data-visibility hidden>' +
-            `<h2 class="online__label" id="online-visibility-label">${CM.esc(CM.t('online.watch.visibility'))}</h2>` +
-            '<div class="setup__seg setup__seg--kind online__visibility" role="group" aria-labelledby="online-visibility-label">' +
-              `<button type="button" class="btn btn--quiet" data-watch-mode="off" aria-pressed="true"><span class="setup__seg-main">${CM.esc(CM.t('online.watch.off'))}</span></button>` +
-              `<button type="button" class="btn btn--quiet" data-watch-mode="code" aria-pressed="false"><span class="setup__seg-main">${CM.esc(CM.t('online.watch.code'))}</span></button>` +
-              `<button type="button" class="btn btn--quiet" data-watch-mode="public" aria-pressed="false"><span class="setup__seg-main">${CM.esc(CM.t('online.watch.public'))}</span></button>` +
-            '</div>' +
-            `<p class="online__hint">${CM.esc(CM.t('online.watch.hint'))}</p>` +
-            '<p class="online__error" data-visibility-error aria-live="polite"></p>' +
-          '</section>' +
           '<div class="online__deck">' +
             '<h2 class="online__label" id="online-deck-label">' + CM.esc(CM.t('online.your-deck')) + '</h2>' +
             '<div class="deck-slot" data-slot aria-labelledby="online-deck-label">' +
@@ -148,6 +132,21 @@
             '<button type="button" class="btn btn--quiet online__leave" data-newcode-lobby hidden>' + CM.esc(CM.t('online.new-code')) + '</button>' +
             '<button type="button" class="btn btn--quiet online__leave" data-leave>' + CM.esc(CM.t('online.leave')) + '</button>' +
           '</div>' +
+          '<div class="panel online__panel online__rules">' +
+            '<h2 class="online__label">' + CM.esc(CM.t('online.match')) + '</h2>' +
+            '<div class="online__chips" data-summary></div>' +
+            '<ul class="online__players" data-players></ul>' +
+            '<p class="online__expiry tabular" data-expiry></p>' +
+          '</div>' +
+          '<section class="panel online__panel" data-visibility hidden>' +
+            `<h2 class="online__label" id="online-visibility-label">${CM.esc(CM.t('online.watch.visibility'))}</h2>` +
+            '<div class="setup__seg setup__seg--kind online__visibility" role="group" aria-labelledby="online-visibility-label">' +
+              `<button type="button" class="btn btn--quiet" data-watch-mode="off" aria-pressed="true"><span class="setup__seg-main">${CM.esc(CM.t('online.watch.off'))}</span></button>` +
+              `<button type="button" class="btn btn--quiet" data-watch-mode="code" aria-pressed="false"><span class="setup__seg-main">${CM.esc(CM.t('online.watch.code'))}</span></button>` +
+              `<button type="button" class="btn btn--quiet" data-watch-mode="public" aria-pressed="false"><span class="setup__seg-main">${CM.esc(CM.t('online.watch.public'))}</span></button>` +
+            '</div>' +
+            `<p class="online__hint">${CM.esc(CM.t('online.watch.hint'))}</p>` +
+          '</section>' +
         '</section>' +
       '</div></div>';
     return el;
@@ -275,11 +274,11 @@
       setText(q(S, '[data-seat-name]'), me.nickname || CM.seatName(seat));
       setText(q(S, '[data-count]'), String(n));
       setText(q(S, '[data-size]'), String(size));
-      setText(q(S, '[data-status]'), missing > 0 ? CM.t('online.deck.short', {n: missing}) : CM.t('online.ready'));
-      const edit = q(S, '[data-edit]');
-      edit.disabled = ready; edit.setAttribute('aria-label', CM.t('online.edit-seat-deck', {deckSeat: seat}));
+      setText(q(S, '[data-status]'), missing > 0 ? CM.t('online.deck.short', {n: missing}) : '');
       const go = r.state === 'playing' || (r.lobby && r.lobby.state === 'playing');
-      if (ready || go || r.error) S.pending = false;
+      if (ready || r.state !== 'lobby' || r.error) S.pending = false;
+      const edit = q(S, '[data-edit]');
+      edit.disabled = ready || S.pending; edit.setAttribute('aria-label', CM.t('online.edit-seat-deck', {deckSeat: seat}));
       const rb = q(S, '[data-ready]');
       rb.disabled = ready || S.pending || missing > 0 || !r.lobby || r.state !== 'lobby' || go;
       rb.innerHTML = ready ? `${CHECK}<span>${CM.esc(CM.t('online.ready'))}</span>` : `<span>${CM.esc(CM.t('online.ready'))}</span>`;
@@ -287,12 +286,7 @@
       setText(q(S, '[data-status-line]'), statusFor(r));
       const err = r.error && r.error.code !== 'replaced' ? copy(r.error.code, r.error.retryAfter) : '';
       setText(q(S, '[data-error]'), err);
-      setText(q(S, '[data-visibility-error]'), S.created && sharing ? err : '');
       setHidden(q(S, '[data-newcode-lobby]'), !(S.created && friendIn && !go));
-      // The creator is ready from the moment the room exists, so until a friend joins there is nothing to
-      // choose: the code panel (Copy, New code, Cancel) is the only set of actions.
-      setHidden(q(S, '.online__deck'), sharing);
-      setHidden(q(S, '[data-ready]'), sharing);
       setHidden(q(S, '[data-leave]'), sharing);
     }
   }
@@ -312,7 +306,7 @@
     const name = readName('create');
     if (name === null) return;
     S.view = 'making'; S.created = true; S.note = CM.t('online.making'); S.cancelled = false; render();
-    const res = await CM.online.create(CM.settings.values(), CM.decks.get('White'), name);
+    const res = await CM.online.create(CM.settings.values(), name);
     if (res.ok && S && S.cancelled) { CM.online.leave(); return; }
     if (!S) { if (res.ok) CM.online.leave(); return; }
     if (res.ok) { S.view = 'room'; render(); const b = S.el.querySelector('[data-copy]'); if (b && !b.closest('[hidden]')) b.focus({preventScroll: true}); return; }

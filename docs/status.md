@@ -1,12 +1,25 @@
 # Chaosmate status
 
-## Current milestone — Nuclear Bomb Starburst built locally
+## Current milestone — Online lobby Ready built locally
+
+- Reproduced the production host issue in a 390 px Chrome lobby. Creating a room automatically sent the host's deck and marked the host Ready. Edit deck and Ready were then locked.
+- Built the approved lobby flow in Balanced mode in the main session. The host can create a room with an unfinished deck, share the code, and return from Collection to the same lobby. Both players submit their decks by pressing Ready. The room starts after both valid submissions. The lobby puts deck controls and Ready ahead of match details and spectator settings so they stay visible on phones.
+- The full Online browser audit passed 6,605 checks. After reordering the lobby panels, Classic and phone passed 1,005 checks and the final focused phone regression passed 39. The phone audit checks the guest pressing Ready first, the host returning from Collection with a complete deck, and the match starting after the host presses Ready. Reviewed the 390 px Chrome capture. The engine, fighter and Solo suite passed 226, Setup passed 187, strict i18n passed 62 and bilingual DOM passed 278. Smoke passed 18 in each motion mode, with 363 Pass & Play and 135 Online flow checks each.
+- The change is client-side and uses the existing Worker readiness protocol with engine `f4d711b1`. Next is review and site deployment. Physical-phone testing remains open.
+
+## Nuclear Bomb Starburst released
+
+- Released the verified tree from `d417d77` on `codex/starburst-release`. **Engine and strict i18n** passed and PR #6 merged into protected `main` as `d162493`. Vercel marked the production deployment Ready. All 12 checked public files matched the verified release tree. [Merged PR](https://github.com/HarvyLiu/chaosmate/pull/6) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/xL8gXTbF13P1By2pfUxr3w5d5Duf)
+- Staged Cloudflare Worker version `d11a8f30-85c9-4142-8cf4-24101088b5f1` and activated it at 100% after the production alias served the matching game and FX files. English and Traditional Chinese Chrome clients at 390 px both computed engine `f4d711b1`, reached a private live Online lobby, and synced e2–e4. The test match ended and both clients left. [Production site](https://chaosmate.vercel.app)
+- Next is physical-phone playtesting.
+
+## Nuclear Bomb Starburst built locally
 
 - Built option A from `bab5694` in a fresh Balanced main session using the motion-design skill. The card's gold star fronts the shockwave. The scene marks pieces that the wipe actually removed, reveals the center seal, and sparkles the survivors as the board displays their powers and timed statuses. Reduced motion shows the settled board with stationary highlights.
 - The outcome button opens Effects and reports the latest cast in English or Traditional Chinese. Effects lists current powers and timed statuses by square. Public history stores the two loss counts so a reconnect can restore them without replaying the scene. A refused cast leaves no outcome, and a repeat cast uses fresh counts with the seal already in place. Older history entries lack the new loss counts.
 - Pass & Play leaves the board visible for the full scene before opening the handoff curtain. Solo and Online allow the next turn at the existing time. A subsequent move can end the scene early, and the summary stays available. The Worker still owns Online clocks. The engine hash changed to `f4d711b1` because the resolved event and history carry additional loss details. Release requires the matching site and Worker.
 - Verified 226 engine, fighter and Solo tests, 129 Worker unit tests, and 26 Wrangler integration cases. Strict i18n passed 62 and bilingual DOM passed 278. Chrome passed 268 Table checks, 61 FX checks, 137 Solo play checks and 1,064 Online checks across Classic, phone, Starburst and spectator. Smoke passed 18 checks in each motion mode with 363 Pass & Play and 133 Online flow checks each. Engine replay verified that the recorded roll reproduces the wipe without new randomness.
-- Reviewed the Starburst beats and settled outcome in Chrome at 390 px. The focused Table audit passed 44 checks across both motion modes in English with touch and Traditional Chinese with a keyboard. Physical devices and production are pending. Next is review of this local build and phone playtesting.
+- Reviewed the Starburst beats and settled outcome in Chrome at 390 px. The focused Table audit passed 44 checks across both motion modes in English with touch and Traditional Chinese with a keyboard.
 - Moments passed 385 checks. Its four timing notes record the session reaching handoff before the audit sampled the duel result. In each case the audit verified that the duel stayed visible until Continue.
 
 ## Nuclear Bomb VFX direction approved (2026-12-23)

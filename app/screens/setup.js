@@ -208,8 +208,8 @@
       if (missing > 0) short.push(seat);
     }
     const start = el.querySelector('[data-start]');
-    start.disabled = starting || short.length > 0;
-    el.querySelector('[data-reason]').textContent = !short.length ? ''
+    start.disabled = starting || (!isOnline && short.length > 0);
+    el.querySelector('[data-reason]').textContent = isOnline || !short.length ? ''
       : short.length === 2 ? CM.t('setup.reason.both')
       : ownDeck ? CM.t('setup.reason.you', {n: shortBy('White')})
       : CM.t('setup.reason.seat', {shortSeat: short[0], n: shortBy(short[0])});
@@ -241,8 +241,8 @@
       const start = el.querySelector('[data-start]');
       start.addEventListener('click', () => {
         if (starting) return;
-        if (mode === 'online') { // room server only; the deck must be full (the button is disabled otherwise)
-          if (online() && CM.decks.get('White').length >= CM.decks.size()) CM.shell.go('online', {mode: 'create'});
+        if (mode === 'online') {
+          if (online()) CM.shell.go('online', {mode: 'create'});
           else CM.shell.toast(CM.t('setup.toast.create'));
           return;
         }

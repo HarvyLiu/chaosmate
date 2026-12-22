@@ -75,6 +75,8 @@ workers.dev; server-kept clocks; 4-letter codes; Pass & Play unchanged; `game.js
   (same normalising as settings.js:15). Each seat sends its deck in `ready`; the server accepts it only if
   `deck.length === size()` and `valid(deck)` under `makeDecks(room.settings)`, never its own defaults
   (audit section 1, decks.js:41-49).
+  The host can share the room code with an unfinished deck. Both seats can edit their drafts in the
+  lobby until they press Ready. The match begins once both connected seats have submitted valid decks.
 
 ## 2. Message protocol (version 1)
 
@@ -316,7 +318,7 @@ current `duel` stage or `over` if the snapshot is in one. `receive(update)`: cop
 still reads `.length`), set phase `resolving` if the events include `move`, then emit the events in order
 with the existing `dispatching`/`settleQueued`/`generation` guards. `fromView` lives in session.js;
 the socket, backoff, token storage and lobby state live in a new `app/core/online.js` (`CM.online`:
-`create(settings, deck)`, `join(code)`, `ready(deck)`, `resume()`, `leave()`, `state()`; bus event `net`
+`create(settings, nickname)`, `join(code)`, `ready(deck)`, `resume()`, `leave()`, `state()`; bus event `net`
 `{state: 'connecting'|'lobby'|'playing'|'reconnecting'|'closed', code, seat, lobby, error}`).
 Server URL: `app/core/config.js` uses `<meta name="cm-server">` in production and ignores `?server=`
 there (a shared `?server=wss://evil` link would hand an attacker the deck, RNG and result). Only on
