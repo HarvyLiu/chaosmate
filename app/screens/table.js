@@ -78,6 +78,11 @@
       <button type="button" class="tbl__rule-details" data-rule-details data-i18n="table.details" hidden></button>
       <button type="button" class="tbl__laws-pill" data-laws-pill hidden><span class="tbl__laws-gems" data-laws-gems aria-hidden="true"></span><span data-laws-pill-n></span></button>
     </section>
+    <button type="button" class="tbl__bomb-outcome" data-bomb-outcome hidden>
+      <strong data-i18n="card.bomb.name"></strong>
+      <span data-bomb-losses role="status"></span>
+      <span data-i18n="table.bomb.effects"></span>
+    </button>
     <section class="tbl__laws" data-laws hidden aria-labelledby="tbl-laws-label">
       <div class="tbl__laws-head"><h2 class="tbl__label" id="tbl-laws-label" data-i18n="table.laws"></h2><span class="tbl__laws-n" data-laws-n></span></div>
       <ol class="tbl__llist" data-llist></ol>

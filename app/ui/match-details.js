@@ -2,6 +2,7 @@
 // Match details use the same public records and board state for both seats and all layouts.
 (function () {
   const LETTER = {p: '', n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K', d: 'D'};
+  const BOMB_TIMERS = {gun: 'table.st.gun', taunt: 'table.st.taunt', sick: 'table.st.sick'};
   const h = (tag, cls, text) => {
     const el = document.createElement(tag);
     if (cls) el.className = cls;
@@ -33,9 +34,17 @@
       pairs.get(id).push({at, piece: s.b[at]});
     }
     const links = [...pairs].flatMap(([id, members]) => members.length === 2 ? [{card: 'split', id, members}] : []);
+    const timed = statuses.filter(x => Object.hasOwn(BOMB_TIMERS, x.kind));
     const powers = statuses.filter(x => x.kind === 'power' && s.b[x.at])
-      .map(({at, power}) => ({at, power, piece: s.b[at]})).sort((a, b) => a.at - b.at);
+      .map(({at, power}) => ({at, power, piece: s.b[at], timed: timed.filter(x => x.at === at)})).sort((a, b) => a.at - b.at);
     return [...dragons, ...timers, ...links, ...(s.sealedCenter ? [{card: NUCLEAR_BOMB, id: 'center', powers}] : [])];
+  }
+
+  function bombSummary(wipe) {
+    return CM.t(wipe.linked ? 'table.bomb.result.linked' : 'table.bomb.result', {
+      pawns: CM.t('table.bomb.loss.pawn', {n: wipe.pawns}),
+      linked: CM.t('table.bomb.loss.linked', {n: wipe.linked})
+    });
   }
 
   function mount(root, perspective) {
@@ -178,9 +187,14 @@
       } else if (card === NUCLEAR_BOMB) {
         title.textContent = CM.t('effects.bomb.title');
         li.append(title);
+        const wipe = M.history.findLast(move => move.wipe)?.wipe;
+        if (wipe) li.append(h('p', 'effect__rule', bombSummary(wipe)));
         for (const ownerArmy of ['White', 'Black']) {
-          const powers = effect.powers.filter(x => side(x.piece) === ownerArmy).map(({at, piece, power}) =>
-            CM.t('effects.bomb.piece', {sq: square(at), kindPieceLabel: piece, power: CM.cardHelp.powerName(power)}));
+          const powers = effect.powers.filter(x => side(x.piece) === ownerArmy).map(({at, piece, power, timed}) => {
+            const label = CM.t('effects.bomb.piece', {sq: square(at), kindPieceLabel: piece, power: CM.cardHelp.powerName(power)});
+            const marks = timed.map(({kind, plies}) => CM.t(BOMB_TIMERS[kind], {n: Math.ceil(plies / 2)}));
+            return marks.length ? label + ' (' + marks.join(CM.t('table.sep')) + ')' : label;
+          });
           if (powers.length) li.append(h('p', 'effect__rule', CM.t('effects.bomb.army', {ownerArmy, list: powers.join(CM.t('table.sep'))})));
         }
         li.append(cardAction(effect, source));
@@ -254,7 +268,13 @@
         }
       }
       const history = M.history, newMoves = JSON.stringify([history.at(-1), history.length, lang, M.names, perspective()]);
-      const entries = effects(M.s), newEffects = JSON.stringify([entries, lang]);
+      const wipe = history.findLast(move => move.wipe)?.wipe;
+      const outcome = q('[data-bomb-outcome]');
+      outcome.hidden = !wipe;
+      const losses = outcome.querySelector('[data-bomb-losses]');
+      const summary = wipe ? bombSummary(wipe) : '';
+      if (losses.textContent !== summary) losses.textContent = summary;
+      const entries = effects(M.s), newEffects = JSON.stringify([entries, lang, wipe]);
       if (movesKey !== newMoves) fillMoves(rail, null);
       if (effectsKey !== newEffects) {
         fillEffects(effectRail, null, entries);
@@ -278,6 +298,7 @@
     q('[data-played]').addEventListener('click', () => { const row = lastCard(); if (row) inspectCard(row.card); });
     root.querySelectorAll('[data-moves-open]').forEach(b => b.addEventListener('click', () => openSheet('moves')));
     effectButtons.forEach(b => b.addEventListener('click', () => openSheet('effects')));
+    q('[data-bomb-outcome]').addEventListener('click', () => openSheet('effects'));
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('keydown', escape, true);
     document.addEventListener('scroll', positionTip, true);

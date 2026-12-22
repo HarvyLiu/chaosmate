@@ -1080,3 +1080,8 @@
 "table.oblivion.confirm","Screen text: table","{odds} · Select again to continue","{odds}・再選一次以繼續","","","","",""
 "table.oblivion.refused","Screen text: table","The piece refused. The turn passes.","棋子拒絕移動，換對手行棋。","","","","",""
 "moments.oblivion.summary","Screen text: moments","{moverSeat} tried {from} to {to}. The piece refused.","{moverSeat}嘗試從 {from} 走到 {to}，棋子拒絕了。","","","","",""
+"table.bomb.loss.pawn.other","Screen text: table","{n} pawns","{n} 枚兵","","","","",""
+"table.bomb.loss.linked.other","Screen text: table","{n} linked pieces","{n} 枚相連棋子","","","","",""
+"table.bomb.result","Screen text: table","{pawns} lost · Center sealed permanently","失去 {pawns}・中央永久封鎖","","","","",""
+"table.bomb.result.linked","Screen text: table","{pawns} and {linked} lost · Center sealed permanently","失去 {pawns}及 {linked}・中央永久封鎖","","","","",""
+"table.bomb.effects","Screen text: table","Powers and timed statuses · See Effects","永久能力與限時狀態・查看效果","","","","",""

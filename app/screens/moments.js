@@ -861,7 +861,9 @@
     }
     cover('duel', false);
     D.handle.close();
-    if (p.kind === 'handoff') later(() => whenFree(() => openCurtain(p.d, p.g)), DUEL_RESULT_MS);
+    const blast = CM.fx?.bombDuration(CM.match.lastMove) || 0;
+    if (p.kind === 'handoff') later(() => whenFree(() => openCurtain(p.d, p.g)), Math.max(DUEL_RESULT_MS, blast));
+    else if (blast) later(() => showOver(p.d, p.g), blast);
     else showOver(p.d, p.g);
     flush();
   }
@@ -1326,7 +1328,7 @@
       const g = gen;
       if (banner && !banner.sweeping) endBanner();
       if (duel) { settleDuel('handoff', d, g); return; }
-      later(() => whenFree(() => openCurtain(d, g)), 180);
+      later(() => whenFree(() => openCurtain(d, g)), Math.max(180, CM.fx?.bombRemaining() || 0));
     },
     reveal() { paintMatchMenu(); if (banner && !banner.sweeping) endBanner(); if (curtain && !curtain.leaving) dropCurtain(); },
     settled: paintMatchMenu,
@@ -1347,7 +1349,7 @@
       // Online a resignation can end the match mid-duel: nothing to wait for, drop the duel.
       if (duel && (online() || solo()) && duel.d.stage !== 'done' && !duel.queue.some(q => q.stage === 'done')) { const D = duel; duel = null; cover('duel', false); D.handle.close(); }
       if (duel) { settleDuel('over', d, g); return; }
-      later(() => whenFree(() => showOver(d, g)), reduced() ? 0 : 420);
+      later(() => whenFree(() => showOver(d, g)), reduced() ? 0 : Math.max(420, CM.fx?.bombRemaining() || 0));
     },
     start(d) {
       reset(); leaving = false; onlineActive = !!(d && d.online);

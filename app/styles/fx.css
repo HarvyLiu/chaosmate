@@ -27,6 +27,60 @@
    board layer and the world banner stage are size containers. .is-soft is the glowing look of the status moments,
    the burn and the shot; the inked look (worlds, fireball) matches the printed card art. */
 .fx { container-type: size; }
+.fx-bomb { inset: 0; z-index: 3; }
+.fx-bomb > div { position: absolute; }
+.fx-bomb__seal { background: var(--board-light); animation: bomb-uncover 220ms 940ms both; }
+.fx-bomb__seal.is-dark { background: var(--board-dark); }
+.fx-bomb__loss { animation: bomb-loss 130ms var(--hit) both; }
+.fx-bomb__loss svg, .fx-bomb__star svg { display: block; width: 100%; height: 100%; }
+.fx-bomb__loss::after, .fx-bomb__survivor::before {
+  content: ""; position: absolute; inset: 11%; border: max(1px, .5cqw) solid var(--gold);
+  border-radius: 50%; box-shadow: 0 0 0 1px var(--felt-0);
+}
+.fx-bomb__mark, .fx-bomb__wave, .fx-bomb__star { aspect-ratio: 1; left: 50%; top: 50%; translate: -50% -50%; }
+.fx-bomb__mark {
+  width: 31%; border: .6cqw solid var(--gold); border-radius: 50%;
+  animation: bomb-uncover 130ms 270ms both;
+}
+.fx-bomb__wave {
+  width: 150%; border: .9cqw solid var(--gold); border-radius: 50%;
+  box-shadow: inset 0 0 0 .45cqw var(--cream-0), 0 0 1.8cqw .45cqw var(--gold);
+  background: radial-gradient(circle, transparent 53%, #f4c14f44 69%, transparent 70%);
+  animation: bomb-wave 690ms 300ms linear both;
+}
+.fx-bomb__star { width: 40%; filter: drop-shadow(0 .65cqw var(--felt-0)); animation: bomb-star 760ms 270ms both; }
+.fx-bomb__survivor { animation: bomb-spark 750ms 1200ms both; }
+.fx-bomb__survivor::after {
+  content: ""; position: absolute; width: 44%; aspect-ratio: 1; left: 2%; top: 0;
+  background: var(--cream-0); filter: drop-shadow(0 0 .65cqw var(--gold));
+  clip-path: polygon(50% 0, 62% 36%, 100% 50%, 62% 63%, 50% 100%, 37% 63%, 0 50%, 37% 36%);
+}
+.fx-bomb.is-still :is(.fx-bomb__star, .fx-bomb__survivor) { animation: bomb-still 950ms both; }
+.fx-bomb.is-still .fx-bomb__star { width: 17%; }
+.board:has(.fx-bomb__seal) .st-power,
+.board:has(.fx-bomb:not(.is-still)) .pc__st :is([data-st="blunder"], [data-st="cloak"], [data-st="plague"]) {
+  animation: bomb-badges 180ms 1120ms both;
+}
+@keyframes bomb-uncover { to { opacity: 0; } }
+@keyframes bomb-loss { to { opacity: 0; transform: scale(.74); } }
+@keyframes bomb-wave {
+  from { opacity: .95; transform: scale(.09); }
+  72% { opacity: .9; }
+  to { opacity: 0; transform: scale(1); }
+}
+@keyframes bomb-star {
+  0% { opacity: 0; transform: scale(.25); }
+  38%, 52% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.14); }
+}
+@keyframes bomb-spark {
+  from { opacity: 0; transform: scale(.8); }
+  25%, 50% { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.1); }
+}
+@keyframes bomb-still { 0%, 100% { opacity: 0; } 14%, 72% { opacity: 1; } }
+@keyframes bomb-badges { from { opacity: 0; } }
+
 .fx-board { inset: 0; }
 .fx-board > svg { display: block; width: 100%; height: 100%; }
 .fx-board > canvas { position: absolute; width: 30%; height: 30%; }

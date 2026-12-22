@@ -163,6 +163,9 @@
       const svg = t.content.querySelector('svg'), parts = svg ? [...svg.children].slice(2) : [];
       const layer = (name, a, b) => sym(name, '0 0 160 104', parts.slice(a, b).map(e => e.outerHTML).join(''));
       layer('guard', 0, 3); layer('left', 3, 4); layer('right', 4, 5); layer('flash', 5);
+      t.innerHTML = cardFace('bomb');
+      const star = [...(t.content.querySelector('svg')?.children || [])].slice(-2);
+      sym('bomb', '55 3 52 51', star.map(path => path.outerHTML).join(''));
     }
     if (typeof chessman === 'function') for (const p of ['K', 'k', 'P', 'n']) {
       t.innerHTML = chessman(p);
@@ -379,6 +382,54 @@
       {opacity: 1, transform: `translate(${dx}px, ${dy}px) rotate(0deg) scale(${end})`, offset: .85},
       {opacity: 0, transform: `translate(${dx}px, ${dy}px) scale(${end})`}], {duration: 520, easing: 'cubic-bezier(0.3, 0, 0.2, 1)'});
   }
+  const BOMB_MS = 2000;
+  let bombScene = null;
+  function stopBomb() {
+    bombScene?.cancel();
+    bombScene = null;
+  }
+  function starburst(wipe, survivors) {
+    stopBomb();
+    const layer = boardLayer();
+    const stage = el('fx-bomb', null, layer);
+    if (!stage) return;
+    const still = reduced();
+    function part(cls, at) {
+      const node = document.createElement('div');
+      node.className = 'fx-bomb__' + cls;
+      if (at !== undefined) {
+        const r = sq(at);
+        Object.assign(node.style, box(r, 0));
+        node.dataset.at = at;
+      }
+      stage.append(node);
+      return node;
+    }
+    stage.classList.toggle('is-still', still);
+    note('bomb');
+    if (!still && wipe.firstSeal) {
+      for (const at of CENTER) {
+        part('seal', at).classList.toggle('is-dark', board().querySelector(`[data-sq="${at}"]`).classList.contains('sq--dark'));
+      }
+    }
+    if (!still) {
+      for (const {at, piece} of [...wipe.pawns, ...(wipe.linked || [])]) {
+        const loss = part('loss', at);
+        const distance = Math.hypot(at % 8 - 3.5, Math.floor(at / 8) - 3.5);
+        loss.style.setProperty('--hit', `${Math.round(330 + distance * 105)}ms`);
+        loss.innerHTML = chessman(piece);
+      }
+      part('mark');
+      part('wave');
+    }
+    artLib();
+    part('star').innerHTML = '<svg viewBox="0 0 52 51"><use href="#fx-art-bomb"/></svg>';
+    for (const {at} of survivors) part('survivor', at);
+    const anim = bombScene = run(stage, [{opacity: 1}, {opacity: 1}], {duration: still ? 950 : BOMB_MS, easing: 'linear'});
+    const release = () => { if (bombScene === anim) bombScene = null; };
+    anim.finished.then(release, release);
+  }
+
   function showOpponentCard(d) {
     const seat = CM.session.playerSeat();
     if (!seat || seat === d.seat || !cards[d.card]) return;
@@ -459,7 +510,7 @@
     if (d.outcome === 'refused') return; // Status effects still arrive on their own events.
     const M = CM.match, s = M.s, rank = d.card && cards[d.card] ? cards[d.card][0] : -1;
     const land = reduced() ? 0 : LAND;
-    if (d.card) showOpponentCard(d);
+    if (d.card && d.card !== NUCLEAR_BOMB) showOpponentCard(d);
     note(d.card ? `cast:${rank}` : 'move');
     const lm = M.lastMove, rangedHit = !!(lm && lm.from === d.from && lm.to === d.to && (lm.effects || []).some(x => RANGED.has(x.kind) && x.at === d.to));
     const landed = CARD_STATUS[d.card] && d.outcome !== 'defended' && s && (s.status || []).some(x => x.kind === CARD_STATUS[d.card] && x.at === d.to);
@@ -537,6 +588,9 @@
       // Only a sprung snare (public: it kills the piece) gets the VFX v2 spring; a cleared one keeps the quiet ring.
       note('spring');
       later(() => { if (e.result === 'sprung') statusFx('spring', e.at, e); else ring(e.at, rootVar('--st-snare', '#4fb3a9'), {scale: 1.5, dur: 520}); }, land);
+    } else if (e.kind === 'linked-loss' && M.lastMove?.effects?.some(f =>
+      f.kind === 'pawn-wipe' && f.linked?.some(x => x.at === e.at && x.piece === e.piece))) {
+      return; // Starburst draws these pieces with the pawns.
     } else if (e.kind === 'defect' ? Array.isArray(e.at) :
       ['die', 'convert', 'grow', 'fuse', 'linked-loss'].includes(e.kind) && Number.isInteger(e.at)) {
       note(e.kind);
@@ -564,6 +618,7 @@
   let generation = 0;
   function clear() {
     generation++;
+    stopBomb();
     boardFx.clear();
     recent = null;
     for (const t of timers) clearTimeout(t);
@@ -593,7 +648,18 @@
   }
   // The latest move's squares: a ranged effect (burn, shot, fireball) flies from its from square.
   let recent = null;
-  on('move', d => { if (d && d.from != null) { recent = {from: d.from, to: d.to}; play(onMove, d); } });
+  on('move', d => {
+    if (!d || d.from == null) return;
+    stopBomb();
+    recent = {from: d.from, to: d.to};
+    play(onMove, d);
+    const wipe = d.card === NUCLEAR_BOMB && d.outcome !== 'refused' &&
+      CM.match.lastMove?.effects?.find(e => e.kind === 'pawn-wipe');
+    if (wipe && d.bomb) play(() => {
+      // A deferred duel result can be superseded while the fight layer is still open.
+      if (CM.match.history.at(-1)?.seq === d.seq) starburst(wipe, d.bomb);
+    });
+  });
   on('effect', e => { if (e) play(onEffect, e); });
   on('world', d => { if (!d || !cards[d.id]) return; note('world'); sound('world'); later(world, d.opening ? 0 : (reduced() ? 0 : LAND)); });
   // Online there is no curtain: the die is a toast, so it sounds here. Pass & Play sounds in the curtain's tumble.
@@ -627,6 +693,10 @@
     boardIdle: boardFx.idle,
     embers: boardFx.embers,
     enabled,
+    bombDuration(move) { return enabled() && !reduced() && move?.wipe ? BOMB_MS : 0; },
+    bombRemaining() {
+      return bombScene && !reduced() ? Math.max(0, BOMB_MS - Number(bombScene.currentTime)) : 0;
+    },
     enable(v) { forced = v == null ? null : !!v; if (!enabled()) clear(); },
     clear,
     cue,

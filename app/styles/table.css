@@ -39,6 +39,21 @@
 }
 .tbl__left { grid-area: left; justify-self: end; }
 .tbl__right { grid-area: right; justify-self: start; justify-content: safe center; overflow-x: hidden; overflow-y: auto; }
+.tbl__bomb-outcome:not([hidden]) {
+  display: grid; gap: 3px; flex: none; text-align: start;
+  padding: 8px 12px; border: 1px solid var(--gold-dark); border-radius: 12px;
+  background: var(--felt-1); color: var(--cream-0); font: 500 .8rem/1.25 var(--font-ui);
+  cursor: pointer;
+}
+.tbl__bomb-outcome strong { color: var(--gold); }
+.tbl__bomb-outcome :last-child { text-decoration: underline; text-underline-offset: 2px; }
+.is-compact .tbl__bomb-outcome:not([hidden]) { display: none; }
+.is-portrait .tbl:has(.tbl__bomb-outcome:not([hidden])) {
+  --bomb-outcome-space: 64px;
+  grid-template-rows: auto var(--bar-row) var(--board) var(--bar-row) 40px auto minmax(0, 1fr);
+  grid-template-areas: "menu obj" "top top" "board board" "bottom bottom" "controls controls" "bomb bomb" "hand hand";
+}
+.is-portrait .tbl__bomb-outcome { grid-area: bomb; justify-self: center; width: var(--board); }
 .tbl__menu-row { display: flex; align-items: center; gap: var(--space-3); height: var(--bar-h); flex: none; }
 .tbl__format {
   display: inline-flex; align-items: center; min-height: 30px; padding: 0 var(--space-3);
@@ -414,7 +429,7 @@ body:has(> .fx-table > .fx-played-card) .tbl__played-face { opacity: 0; }
   --gap: 8px;
   --bar-h: 52px;
   --bar-gap: 6px;
-  --board: min(calc(100vw - 16px), max(168px, calc(100dvh - 102px - 2 * var(--bar-row) - 95px)), 640px);
+  --board: min(calc(100vw - 16px), max(168px, calc(100dvh - 102px - 2 * var(--bar-row) - 95px - var(--bomb-outcome-space, 0px))), 640px);
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: auto var(--bar-row) var(--board) var(--bar-row) 40px minmax(0, 1fr);
   grid-template-areas:
