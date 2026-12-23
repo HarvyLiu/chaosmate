@@ -26,6 +26,7 @@
     server: 'online.err.server',
     outdated: 'online.err.outdated',
     replaced: 'online.err.replaced',
+    cancelled: 'online.err.left', // a cancelled create/join is normally shown nothing; never fall through to the server copy
     expired: 'online.err.expired',
     abandoned: 'online.err.abandoned',
     left: 'online.err.left',
@@ -305,10 +306,12 @@
   async function doCreate() {
     const name = readName('create');
     if (name === null) return;
+    const s = S;
     S.view = 'making'; S.created = true; S.note = CM.t('online.making'); S.cancelled = false; render();
     const res = await CM.online.create(CM.settings.values(), name);
-    if (res.ok && S && S.cancelled) { CM.online.leave(); return; }
-    if (!S) { if (res.ok) CM.online.leave(); return; }
+    // Cancelled, superseded, or this mount is gone: CM.online has already dropped the late reply.
+    // Never call leave() here -- by now it could quit a new local/solo game instead of this room.
+    if (S !== s || s.cancelled || (!res.ok && res.error.code === 'cancelled')) return;
     if (res.ok) { S.view = 'room'; render(); const b = S.el.querySelector('[data-copy]'); if (b && !b.closest('[hidden]')) b.focus({preventScroll: true}); return; }
     S.view = 'failed'; S.note = copy(res.error.code, res.error.retryAfter); render();
   }
@@ -319,9 +322,10 @@
     if (S.watching) { doWatch(code); return; }
     const name = readName('join');
     if (name === null) return;
-    S.busy = true; S.error = ''; render();
+    const s = S;
+    S.busy = true; S.error = ''; S.cancelled = false; render();
     const res = await CM.online.join(code, name);
-    if (!S) { if (res.ok) CM.online.leave(); return; }
+    if (S !== s || s.cancelled || (!res.ok && res.error.code === 'cancelled')) return; // as in doCreate: no stale leave()
     S.busy = false;
     if (res.ok) { S.view = 'room'; S.created = false; S.error = ''; render(); const rb = q(S, '[data-ready]'); if (!rb.disabled) rb.focus({preventScroll: true}); return; }
     S.error = copy(res.error.code, res.error.retryAfter); render(); input.focus();
@@ -339,7 +343,7 @@
   }
 
   function leaveRoom() {
-    if (S.view === 'making') S.cancelled = true;
+    if (S.view === 'making' || S.busy) S.cancelled = true;
     S.leaving = true;
     if (!S.watching || room().spectator) CM.online.leave();
     CM.shell.go('setup');

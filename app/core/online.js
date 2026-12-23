@@ -5,8 +5,10 @@
 // stored() -> the fresh localStorage['cm.online'] entry {server, code, seat, at} or null.
 // Bus event 'net' {state: 'connecting'|'lobby'|'playing'|'reconnecting'|'closed', code, seat, lobby,
 // error: {code, message} | null, reason (on 'closed': expired, abandoned, left, friend_left, gone or null)}.
-// Error codes are the server's (section 2) plus 'replaced' (close 4000: another tab took the seat);
-// a network failure is 'server'. User-facing wording belongs to the screens.
+// Error codes are the server's (section 2) plus 'replaced' (close 4000: another tab took the seat)
+// and 'cancelled' (leave() or a newer attempt superseded a create/join still waiting on HTTP; the
+// late reply is dropped and screens show nothing for it); a network failure is 'server'.
+// User-facing wording belongs to the screens.
 // Settings (D9): joining saves the user's CM.settings and adopts the room's; they come back when the
 // room closes or on leave(), not after each match (a rematch needs the room's settings for its deck).
 // Rematch (D10): seats swap. A 'seat' field on 'update'/'lobby'/'welcome' wins; without one, the
@@ -21,11 +23,28 @@ window.CM = window.CM || {};
   const SEATS = ['White', 'Black'];
   const STATUS = {400: 'bad_request', 404: 'not_found', 426: 'protocol', 429: 'rate_limited'};
   const CODES = ['bad_request', 'protocol', 'bad_settings', 'bad_code', 'not_found', 'rate_limited', 'bad_token',
-    'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server', 'outdated', 'watch_unavailable', 'no_public_matches', 'public_match_ended'];
+    'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server', 'outdated', 'watch_unavailable', 'no_public_matches', 'public_match_ended', 'cancelled'];
   const st = {state: 'closed', code: null, seat: null, lobby: null, error: null, reason: null, spectator: false};
   let sock = null, token = null, server = null, retry = 0, retryTimer = null, pingTimer = null, pongTimer = null;
   let pingAt = 0, rtt = null, own = null, roomSettings = null, welcomed = false;
   let seatAtOver = null, watchTimer = null, watched = false, watchDestination = null, connectionGeneration = 0;
+  // Create/join attempts: each bumps attemptGeneration and owns an AbortController. leave(), end(),
+  // resume() and watch bump it too, so a reply that lands after its attempt was cancelled or
+  // superseded is recognised as stale and dropped instead of resurrecting the room.
+  let attemptGeneration = 0, pendingAttempt = null;
+  function beginAttempt() {
+    const attempt = {generation: ++attemptGeneration, controller: typeof AbortController === 'function' ? new AbortController() : null};
+    pendingAttempt = attempt;
+    return attempt;
+  }
+  function cancelAttempt() {
+    attemptGeneration++;
+    if (pendingAttempt && pendingAttempt.controller) { try { pendingAttempt.controller.abort(); } catch {} }
+    pendingAttempt = null;
+  }
+  const stale = attempt => attempt.generation !== attemptGeneration;
+  function settleAttempt(attempt) { if (pendingAttempt === attempt) pendingAttempt = null; }
+  const cancelled = () => ({ok: false, error: failure('cancelled', 'Cancelled')});
   // Engine version (chaos-engine design 3.5): FNV-1a 32 over the game.js and decks.js this page loaded, \r
   // removed, the same as server/scripts/gen-engine.mjs engineHash(). Sent in `hello`; a server with other
   // rules answers `error outdated`. undefined while loading, null when the files cannot be read.
@@ -95,14 +114,17 @@ window.CM = window.CM || {};
   }
 
   // ---- HTTP
-  async function request(path, body) {
+  async function request(path, body, attempt) {
     const base = CM.config.http();
     if (!base) return {error: failure('server', 'No server configured')};
     let res;
     try {
       res = await fetch(base + path, {method: 'POST', headers: {'content-type': 'application/json'},
-        body: JSON.stringify({p: P, ...body})});
-    } catch (e) { return {error: failure('server', 'Server unreachable')}; }
+        body: JSON.stringify({p: P, ...body}), signal: attempt && attempt.controller ? attempt.controller.signal : undefined});
+    } catch (e) {
+      if (attempt && stale(attempt)) return {error: failure('cancelled', 'Cancelled')};
+      return {error: failure('server', 'Server unreachable')};
+    }
     let data = null;
     try { data = await res.json(); } catch { data = null; }
     if (res.ok && data && typeof data === 'object') return {data};
@@ -119,8 +141,11 @@ window.CM = window.CM || {};
     if (busy()) return {ok: false, error: failure('bad_request', 'Already in a room')};
     settings = settings && typeof settings === 'object' ? settings : CM.settings.values();
     server = CM.config.server();
+    const attempt = beginAttempt();
     set({state: 'connecting', code: null, seat: null, lobby: null, error: null, reason: null});
-    const {data, error} = await request('/api/rooms', {settings, nickname});
+    const {data, error} = await request('/api/rooms', {settings, nickname}, attempt);
+    settleAttempt(attempt);
+    if (stale(attempt)) return cancelled();
     if (error) { set({state: 'closed', error}); return {ok: false, error}; }
     if (typeof data.code !== 'string' || typeof data.token !== 'string') return fail(failure('server', 'Bad reply'));
     adopt(settings);
@@ -138,8 +163,11 @@ window.CM = window.CM || {};
       return {ok: false, error};
     }
     server = CM.config.server();
+    const attempt = beginAttempt();
     set({state: 'connecting', code, seat: null, lobby: null, error: null, reason: null});
-    const {data, error} = await request(`/api/rooms/${code}/join`, {nickname});
+    const {data, error} = await request(`/api/rooms/${code}/join`, {nickname}, attempt);
+    settleAttempt(attempt);
+    if (stale(attempt)) return cancelled();
     if (error) { set({state: 'closed', error}); return {ok: false, error}; }
     if (typeof data.token !== 'string' || !SEATS.includes(data.seat)) return fail(failure('server', 'Bad reply'));
     adopt(data.settings);
@@ -159,6 +187,7 @@ window.CM = window.CM || {};
 
   function startWatch(code, destination, resume) {
     if (busy()) return false;
+    cancelAttempt();
     server = CM.config.server();
     if (!server) return false;
     retry = 0;
@@ -255,6 +284,7 @@ window.CM = window.CM || {};
   // The room is over for this page: stop, forget the seat, give the user's settings back.
   function end(reason, error, o) {
     const opts = o || {};
+    cancelAttempt();
     stopTimers(); drop();
     token = null; welcomed = false; seatAtOver = null;
     if (st.spectator) {
@@ -378,6 +408,7 @@ window.CM = window.CM || {};
   }
   function resume() {
     if (busy()) return false;
+    cancelAttempt();
     const e = read();
     if (!e || Date.now() - e.at > MAX_AGE || e.server !== CM.config.server()) return false;
     server = e.server; token = e.token; own = e.own || null;
@@ -389,9 +420,12 @@ window.CM = window.CM || {};
     return true;
   }
   function leave() {
-    if (!busy() && !token) { clear(); restore(); return false; }
+    if (!busy() && !token && !pendingAttempt) { clear(); restore(); return false; }
+    // Cancelling a create/join still waiting on HTTP: abort it and drop its late reply. No seat was
+    // ever attached, so do not quit the session -- it may already be a new local/solo game.
+    const cancelling = !!pendingAttempt && !token && !sock;
     if (!st.spectator) send({t: 'leave'}); // queued before the close frame
-    end('left', null, {quit: true});
+    end('left', null, {quit: !cancelling});
     return true;
   }
   function state() { return {state: st.state, code: st.code, seat: st.seat, lobby: st.lobby, error: st.error, rtt, spectator: st.spectator}; }
