@@ -295,7 +295,7 @@
   function readName(mode) {
     const input = q(S, '[data-nickname="' + mode + '"]');
     const name = input.value.trim();
-    if (name.isWellFormed() && [...name].length <= 16 && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)) return name;
+    if (name.isWellFormed() && [...name].length <= 16 && !/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(name)) return name;
     S.nameError = copy('bad_nickname');
     render();
     input.focus();
@@ -303,17 +303,20 @@
   }
 
   async function doCreate() {
+    if (S.busy) return;
+    const screen = S;
     const name = readName('create');
     if (name === null) return;
-    S.view = 'making'; S.created = true; S.note = CM.t('online.making'); S.cancelled = false; render();
+    S.view = 'making'; S.created = true; S.note = CM.t('online.making'); S.busy = true; render();
     const res = await CM.online.create(CM.settings.values(), name);
-    if (res.ok && S && S.cancelled) { CM.online.leave(); return; }
-    if (!S) { if (res.ok) CM.online.leave(); return; }
+    if (S !== screen || S.leaving || res.error?.code === 'cancelled') return;
+    S.busy = false;
     if (res.ok) { S.view = 'room'; render(); const b = S.el.querySelector('[data-copy]'); if (b && !b.closest('[hidden]')) b.focus({preventScroll: true}); return; }
     S.view = 'failed'; S.note = copy(res.error.code, res.error.retryAfter); render();
   }
   async function doJoin() {
     if (S.busy) return;
+    const screen = S;
     const input = q(S, '[data-code]'), code = normalize(input.value);
     if (!validCode(code)) { S.error = copy('bad_code'); render(); input.focus(); return; }
     if (S.watching) { doWatch(code); return; }
@@ -321,7 +324,7 @@
     if (name === null) return;
     S.busy = true; S.error = ''; render();
     const res = await CM.online.join(code, name);
-    if (!S) { if (res.ok) CM.online.leave(); return; }
+    if (S !== screen || S.leaving || res.error?.code === 'cancelled') return;
     S.busy = false;
     if (res.ok) { S.view = 'room'; S.created = false; S.error = ''; render(); const rb = q(S, '[data-ready]'); if (!rb.disabled) rb.focus({preventScroll: true}); return; }
     S.error = copy(res.error.code, res.error.retryAfter); render(); input.focus();
@@ -339,7 +342,6 @@
   }
 
   function leaveRoom() {
-    if (S.view === 'making') S.cancelled = true;
     S.leaving = true;
     if (!S.watching || room().spectator) CM.online.leave();
     CM.shell.go('setup');
@@ -415,7 +417,7 @@
       const mode = params && ['create', 'join', 'lobby', 'watch', 'random'].includes(params.mode) ? params.mode : 'join';
       const el = build();
       root.append(el);
-      S = {el, watching: mode === 'watch' || mode === 'random', random: mode === 'random', visibilityPending: null, view: 'note', created: false, note: '', error: '', nameError: '', busy: false, pending: false, cancelled: false, leaving: false, went: false, offs: [], timer: 0};
+      S = {el, watching: mode === 'watch' || mode === 'random', random: mode === 'random', visibilityPending: null, view: 'note', created: false, note: '', error: '', nameError: '', busy: false, pending: false, leaving: false, went: false, offs: [], timer: 0};
       const on = (node, type, fn) => { node.addEventListener(type, fn); S.offs.push(() => node.removeEventListener(type, fn)); };
       const cur = room();
 

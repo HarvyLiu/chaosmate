@@ -523,6 +523,9 @@ async function touchPlacement(width, height, card, pick) {
     await tapSquare(52);
     await tapSquare(36);
     await page.waitFor('CM.match.phase === "place"');
+    const budget = await page.eval(() => CM.match.clocks.White);
+    await page.waitFor(`CM.match.phase === "place" && CM.match.clocks.White < ${budget}`);
+    ok(true, card + ': the Pass & Play clock runs while choosing a square');
     await page.wait(220);
     ok(await page.eval(() => !document.querySelector('[data-ask]').hidden && CM.match.placing.squares.every(i => {
       const square = document.querySelector(`[data-sq="${i}"]`);

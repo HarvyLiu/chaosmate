@@ -20,6 +20,8 @@ test('nicknames: optional, trimmed, and limited by Unicode code point', () => {
   const emoji = '\u{1f409}';
   assert.equal(parseNickname(emoji.repeat(16)), emoji.repeat(16));
   assert.equal(parseNickname(emoji.repeat(17)), null);
+  assert.equal(parseNickname('Name\u202e'), null);
+  assert.equal(parseNickname('Family\u200dName'), 'Family\u200dName');
   assert.equal(parseNickname('line\nbreak'), null);
   assert.equal(parseNickname({name: 'White'}), null);
 });

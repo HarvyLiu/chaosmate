@@ -729,7 +729,7 @@
     generation++; dispatching = settleQueued = false;
     Object.assign(M, blank());
     takeView(msg);
-    M.history = Array.isArray(view.history) ? view.history.slice() : [];
+    M.history = Array.isArray(view.history) ? view.history.map(move => publicMove(move, move.seq)) : [];
     const g = generation;
     emit('start', {format: M.format, preset: M.preset, online: true});
     if (g !== generation) return true;

@@ -48,8 +48,15 @@
   }
   function store() {
     try {
-      localStorage.setItem('cmDecks', JSON.stringify(saved));
-      persisted = {...saved};
+      const disk = readStorage();
+      for (const k of new Set([...Object.keys(saved), ...Object.keys(persisted)])) {
+        if (JSON.stringify(saved[k]) === JSON.stringify(persisted[k])) continue;
+        if (Object.hasOwn(saved, k)) disk[k] = saved[k];
+        else delete disk[k];
+      }
+      localStorage.setItem('cmDecks', JSON.stringify(disk));
+      saved = {...disk};
+      persisted = disk;
     } catch {}
   }
   const cfg = () => CM.settings;
@@ -93,6 +100,7 @@
   const MAX_CODE_LENGTH = 1024;
   const encode = list => 'CM1:' + list.join(',');
   function decode(code, settings = cfg()) {
+    if (typeof code !== 'string') return {error: 'syntax'};
     if (code.length > MAX_CODE_LENGTH) return {error: 'length'};
     const match = /^CM([0-9]+):([\s\S]*)$/i.exec(code.trim());
     if (!match) return {error: 'syntax'};
@@ -146,7 +154,9 @@
   }
   function get(seat) {
     check(seat);
-    const k = key(seat), draft = saved[k];
+    const k = key(seat);
+    try { syncDraft(k, readStorage()); } catch {}
+    const draft = saved[k];
     if (!Array.isArray(draft)) return starter();
     if (valid(draft)) return draft.slice();
     saved[k] = trim(draft);
@@ -207,7 +217,9 @@
   }
   function reset(seat) {
     check(seat);
-    delete saved[key(seat)];
+    const k = key(seat);
+    try { syncDraft(k, readStorage()); } catch {}
+    delete saved[k];
     store();
     CM.bus.emit('deck', {seat, list: get(seat)});
   }

@@ -43,8 +43,8 @@
     // The preset stored as 'Standard' shows as Full Table (time-control.md: Standard is the time-control name).
     presetName: {value: p => PRESETS.includes(p) ? CM.t('settings.preset.' + p.toLowerCase()) : p},
     // Time-control kind for a line such as 'Standard \u00b7 Full Table': Standard (per move) or the Classic format.
-    kindName: {value: v => (v || S).clock === 'move' ? CM.t('settings.standard') : CM.t('settings.format.' + (v || S).format.toLowerCase())},
-    formatName: {value: f => CM.t('settings.format.' + f.toLowerCase())},
+    kindName: {value: v => (v || S).clock === 'move' ? CM.t('settings.standard') : CM.t('settings.format.' + (FORMATS.includes(v?.format) ? v.format : S.format).toLowerCase())},
+    formatName: {value: f => CM.t('settings.format.' + (FORMATS.includes(f) ? f : S.format).toLowerCase())},
     presets: {value: PRESETS},
     chaos: {value: CHAOS},
     worlds: {value: WORLDS},

@@ -1,6 +1,21 @@
 # Chaosmate status
 
-## Current milestone — Sniper built locally
+## Current milestone — Audit fixes built locally
+
+- Reviewed the four open GitHub issues and draft PR #8 in the Balanced main session with zero subagents. The cancel-race fix is adapted to the current Online client, with request and connection timeouts, engine readiness before socket hello, a reconnect on missed hello, and a refresh for the current room's resume entry. Reconnect also normalizes the history rows the same way as live updates. A reservation already accepted by the server before cancellation follows the existing room expiry.
+- #9 now scopes deferred intents to the match that queued them. #10 restores Pass & Play placement clocks and resign, bounds a never-completed Classic opening by the existing four-hour room cap, and recovers a Solo turn from failed planning or rejected submission where a seat-visible alternative is legal. An active Classic match can continue past the cap.
+- #11 now uses a portable explicit Worker test glob and runs those tests and the Online cancellation regression in PR checks. Draft edits merge by deck across tabs. Nickname validation blocks bidirectional control characters while preserving joined emoji. Added fallbacks for malformed deck codes and missing format names. The earlier production release record was already current.
+- #12 adds shared-link metadata, the existing gameplay preview, a favicon, and Chrome discovery with a readable launch error. The deployed unbundled page references 41 JavaScript and CSS files totaling 1,041,133 bytes before compression and 304,152 bytes over gzip or identity. All 41 responses reported Vercel cache hits and a revalidation policy. Bundling remains open.
+- Verified 236 engine, fighter and Solo tests, 132 Worker unit tests, 26 Wrangler integration cases, 42 cancellation checks, 62 strict i18n checks, 1,042 Online browser checks, 270 Table checks, 82 deck-sharing checks, 282 bilingual DOM checks and 18 smoke checks. The Worker unit suite also passed on Node 24. Reviewed the Pass & Play placement clock at 390 px in Chrome.
+- Remaining items include the failed-join budget policy, spectator capacity and privacy controls, session token lifecycle, suspected malformed server views, tutorial and first-run guidance, automated release verification, and seeded-suite profiling. The local engine is `ddb05dd8`. A release requires the matching site and Worker. [Audit issues](https://github.com/HarvyLiu/chaosmate/issues) · [Draft cancel-race PR](https://github.com/HarvyLiu/chaosmate/pull/8)
+
+## Sniper released
+
+- Released the verified Sniper tree through PR #13. **Engine and strict i18n** passed and protected `main` merged at `71355ca`. Seven files on the production alias matched the verified tree. [Merged PR](https://github.com/HarvyLiu/chaosmate/pull/13)
+- Activated Cloudflare Worker version `c300322c-7843-42ab-b2ff-c3b524f0c52f` at 100% after the alias matched engine `4f3d4299`. Two live connections using the production origin joined a private room, readied Blitz decks containing Sniper, and synced e2–e4. The test match ended and the clients left. [Production site](https://chaosmate.vercel.app)
+- Next is the physical-phone playtest of Sniper and its concealment rules.
+
+## Sniper built locally
 
 - Built the approved design from `3a836bf` in a fresh Balanced main session with zero subagents. Sniper is a Legendary Status card. Its bishop stays on the authoritative board, and the caster retains the full move through changes of army control. Concealment ticks on completed plies, including refusals. Capture of an enemy queen resets it to two plies. Conversion ends that bishop's concealment when it changes armies.
 - The committed position supplies temporary check and Oblivion safety reveals. The acting seat's projection drives hints, preview and the actual refusal roll. The full board decides legality. Rejected guesses keep the clock running and preserve the card, board and history. A Standard timeout validates an unfinished speculative promotion or placement before it can commit.

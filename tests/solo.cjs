@@ -13,8 +13,7 @@ const sq = name => (8 - Number(name[1])) * 8 + 'abcdefgh'.indexOf(name[0]);
 const move = (from, to, card = null, place = null, promo = null) => ({t: 'move', from: sq(from), to: sq(to), card, promo, place});
 const split = (t, from, to) => ({t, from: sq(from), to: sq(to)});
 
-function app() {
-  const storage = new Map();
+function app(storage = new Map()) {
   const localStorage = {getItem: id => storage.get(id), setItem: (id, value) => storage.set(id, value)};
   const ctx = vm.createContext({performance, localStorage, setTimeout, clearTimeout});
   ctx.window = ctx;
@@ -614,6 +613,31 @@ test('silent worker returns a complete fallback; failures, deadline and route ex
   assert.ok(S.resign()); assert.ok(S.rematchSolo()); assert.ok(S.readySolo(S.soloToken()));
   assert.equal((await restarting).committed, false);
   assert.equal(M.history.length, 0);
+});
+
+test('a throwing Solo planner falls back to a legal move on the untimed Classic opening', async () => {
+  const {M, settings, begin, solo, soloPlanner} = app();
+  settings.set({clock:'game'});
+  begin('Black');
+  soloPlanner.plan = () => ({advance() { throw new Error('planner failed'); }});
+  const result = await solo.playTurn({minThink:0, maxThink:25, createWorker: () => { throw new Error('worker unavailable'); }});
+  assert.equal(result.reason, 'planner-error');
+  assert.equal(result.committed, true);
+  assert.equal(M.history.length, 1);
+});
+
+test('stale deck tabs preserve independent drafts and recent edits to the same deck', () => {
+  const store = new Map(), one = app(store), two = app(store);
+  const draft = plain(one.decks.get('White'));
+  assert.ok(one.decks.remove('White', draft[0]));
+  assert.ok(two.decks.remove('Black', draft[0]));
+  assert.ok(two.decks.remove('White', draft[1]));
+  const after = draft.slice();
+  after.splice(after.indexOf(draft[0]), 1);
+  assert.deepEqual(plain(two.decks.get('Black')), after);
+  after.splice(after.indexOf(draft[1]), 1);
+  assert.deepEqual(plain(one.decks.get('White')), after);
+  assert.equal(one.decks.decode(null).error, 'syntax');
 });
 
 test('Solo projects Sniper for the planner and retries only against the authority', async () => {

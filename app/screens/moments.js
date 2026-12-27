@@ -1232,7 +1232,7 @@
       const seat = CM.session.playerSeat() || CM.session.activeSeat();
       confirm(CM.t('moments.menu.resign.title'), CM.t('moments.menu.concedes', {loserSeat: seat, winnerSeat: enemy(seat)}), CM.t('moments.menu.resign'), () => { CM.session.resign(); });
     });
-    resign.disabled = !live && !(M.humanSeat && !M.result && ['opening', 'place', 'resolving'].includes(M.phase));
+    resign.disabled = !live && M.phase !== 'place' && !(M.humanSeat && !M.result && ['opening', 'resolving'].includes(M.phase));
     const quit = button('btn btn--quiet mo-menu__btn', CM.t('moments.menu.quit.title'), () => {
       confirm(CM.t('moments.menu.quit.confirm.title'), CM.t('moments.menu.quit.confirm'), CM.t('moments.menu.quit'), () => { CM.session.quit(); CM.shell.go('title'); });
     });

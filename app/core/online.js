@@ -17,10 +17,11 @@ window.CM = window.CM || {};
   const CODE = /^[A-HJ-NP-Z]{4,6}$/;
   const PUBLIC_WATCH_ID = /^[A-Za-z0-9_-]{22}$/;
   const KEY = 'cm.online', MAX_AGE = 4 * 3600 * 1000, P = 1;
+  const IO_TIMEOUT = 10000, ENGINE_TIMEOUT = 8000;
   const PING_MS = 20000, PONG_MS = 10000, BACKOFF = [500, 1000, 2000, 4000, 8000];
   const SEATS = ['White', 'Black'];
   const STATUS = {400: 'bad_request', 404: 'not_found', 426: 'protocol', 429: 'rate_limited'};
-  const CODES = ['bad_request', 'protocol', 'bad_settings', 'bad_code', 'not_found', 'rate_limited', 'bad_token',
+  const CODES = ['bad_request', 'protocol', 'bad_settings', 'bad_nickname', 'bad_code', 'not_found', 'rate_limited', 'bad_token',
     'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server', 'outdated', 'watch_unavailable', 'no_public_matches', 'public_match_ended'];
   const st = {state: 'closed', code: null, seat: null, lobby: null, error: null, reason: null, spectator: false};
   let sock = null, token = null, server = null, retry = 0, retryTimer = null, pingTimer = null, pongTimer = null;
@@ -29,7 +30,7 @@ window.CM = window.CM || {};
   // Engine version (chaos-engine design 3.5): FNV-1a 32 over the game.js and decks.js this page loaded, \r
   // removed, the same as server/scripts/gen-engine.mjs engineHash(). Sent in `hello`; a server with other
   // rules answers `error outdated`. undefined while loading, null when the files cannot be read.
-  let engine;
+  let engine, pendingRequest = null, lastWrite = 0;
   function engineHash(gameText, decksText) {
     const text = gameText.replace(/\r/g, '') + '\0' + decksText.replace(/\r/g, '');
     let h = 0x811c9dc5;
@@ -41,7 +42,7 @@ window.CM = window.CM || {};
     try {
       const urls = [scriptUrl('/game.js'), scriptUrl('/app/core/decks.js')];
       if (urls.some(u => !u)) return (engine = null);
-      const [g, d] = await Promise.all(urls.map(u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })));
+      const [g, d] = await Promise.all(urls.map(u => fetch(u, {signal: AbortSignal.timeout(ENGINE_TIMEOUT)}).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })));
       return (engine = engineHash(g, d));
     } catch { return (engine = null); }
   })();
@@ -65,7 +66,8 @@ window.CM = window.CM || {};
   }
   function write() {
     try {
-      localStorage.setItem(KEY, JSON.stringify({server, code: st.code, seat: st.seat, token, at: Date.now(),
+      lastWrite = Date.now();
+      localStorage.setItem(KEY, JSON.stringify({server, code: st.code, seat: st.seat, token, at: lastWrite,
         settings: roomSettings, own}));
     } catch {}
   }
@@ -95,16 +97,18 @@ window.CM = window.CM || {};
   }
 
   // ---- HTTP
-  async function request(path, body) {
+  async function request(path, body, attempt) {
     const base = CM.config.http();
     if (!base) return {error: failure('server', 'No server configured')};
-    let res;
+    const timeout = setTimeout(() => attempt.abort(), IO_TIMEOUT);
+    let res, data = null;
     try {
       res = await fetch(base + path, {method: 'POST', headers: {'content-type': 'application/json'},
-        body: JSON.stringify({p: P, ...body})});
-    } catch (e) { return {error: failure('server', 'Server unreachable')}; }
-    let data = null;
-    try { data = await res.json(); } catch { data = null; }
+        body: JSON.stringify({p: P, ...body}), signal: attempt.signal});
+      data = await res.json();
+    } catch {}
+    finally { clearTimeout(timeout); }
+    if (!res || attempt.signal.aborted) return {error: failure('server', 'Server unreachable')};
     if (res.ok && data && typeof data === 'object') return {data};
     const d = data && typeof data === 'object' ? data : {};
     const named = typeof d.code === 'string' ? d.code : typeof d.error === 'string' ? d.error
@@ -118,9 +122,13 @@ window.CM = window.CM || {};
   async function create(settings, nickname) {
     if (busy()) return {ok: false, error: failure('bad_request', 'Already in a room')};
     settings = settings && typeof settings === 'object' ? settings : CM.settings.values();
+    const attempt = pendingRequest = new AbortController();
     server = CM.config.server();
     set({state: 'connecting', code: null, seat: null, lobby: null, error: null, reason: null});
-    const {data, error} = await request('/api/rooms', {settings, nickname});
+    const {data, error} = await request('/api/rooms', {settings, nickname}, attempt);
+    // Cancellation wins even if fetch already resolved or ignores abort.
+    if (pendingRequest !== attempt) return {ok: false, error: {code: 'cancelled'}};
+    pendingRequest = null;
     if (error) { set({state: 'closed', error}); return {ok: false, error}; }
     if (typeof data.code !== 'string' || typeof data.token !== 'string') return fail(failure('server', 'Bad reply'));
     adopt(settings);
@@ -137,9 +145,12 @@ window.CM = window.CM || {};
       set({state: 'closed', error});
       return {ok: false, error};
     }
+    const attempt = pendingRequest = new AbortController();
     server = CM.config.server();
     set({state: 'connecting', code, seat: null, lobby: null, error: null, reason: null});
-    const {data, error} = await request(`/api/rooms/${code}/join`, {nickname});
+    const {data, error} = await request(`/api/rooms/${code}/join`, {nickname}, attempt);
+    if (pendingRequest !== attempt) return {ok: false, error: {code: 'cancelled'}};
+    pendingRequest = null;
     if (error) { set({state: 'closed', error}); return {ok: false, error}; }
     if (typeof data.token !== 'string' || !SEATS.includes(data.seat)) return fail(failure('server', 'Bad reply'));
     adopt(data.settings);
@@ -213,7 +224,15 @@ window.CM = window.CM || {};
     // The seat token also rides as a subprotocol so a reconnect gets past the server's global
     // failed-join budget (design 3.3); `hello` stays the authentication. The server answers 'cm1'.
     const protocols = /^[A-Za-z0-9_-]+$/.test(token) ? ['cm1', 'tok.' + token] : ['cm1'];
-    connect(`${server}/api/rooms/${encodeURIComponent(st.code)}/ws?p=${P}`, protocols);
+    const generation = connectionGeneration;
+    const openPlayer = hash => {
+      if (generation !== connectionGeneration) return;
+      if (!hash) { end(null, failure('outdated'), {keep: true}); return; }
+      connect(`${server}/api/rooms/${encodeURIComponent(st.code)}/ws?p=${P}`, protocols);
+      if (sock) watchTimer = setTimeout(lost, IO_TIMEOUT);
+    };
+    if (engine === undefined) engineReady.then(openPlayer);
+    else openPlayer(engine);
   }
   function connect(url, protocols) {
     let ws;
@@ -226,7 +245,7 @@ window.CM = window.CM || {};
       pingTimer = setInterval(ping, PING_MS);
     };
     ws.onmessage = e => { if (ws === sock) message(e.data); };
-    ws.onclose = e => { if (ws === sock) closed(e.code); };
+    ws.onclose = e => { if (ws === sock) closed(e.code, e.reason); };
     ws.onerror = () => {};
   }
   function ping() {
@@ -244,10 +263,11 @@ window.CM = window.CM || {};
     set({state: 'reconnecting'});
     retryTimer = setTimeout(open, delay);
   }
-  function closed(code) {
+  function closed(code, reason) {
     if (code === 4004) return end('gone', st.spectator ? failure('watch_unavailable') : null);
     if (code === 4008 && st.spectator) return end(null, failure('rate_limited'));
     if (code === 4001) return end(null, failure('protocol', 'Out of date'));
+    if (code === 4003 && reason === 'hello') return lost();
     if (code === 4003) return end(null, failure('bad_token', 'Seat not recognised'));
     if (code === 4000) return end(null, failure('replaced', 'This seat was opened somewhere else'), {keep: true});
     lost();
@@ -256,6 +276,9 @@ window.CM = window.CM || {};
   function end(reason, error, o) {
     const opts = o || {};
     stopTimers(); drop();
+    const attempt = pendingRequest;
+    pendingRequest = null;
+    if (attempt) attempt.abort();
     token = null; welcomed = false; seatAtOver = null;
     if (st.spectator) {
       if (!opts.keep) { try { sessionStorage.removeItem(WATCH_KEY); } catch {} }
@@ -267,7 +290,7 @@ window.CM = window.CM || {};
       if (!opts.keep) clear();
       restore();
     }
-    if (opts.quit) CM.session.quit(); else CM.session.detach();
+    if (opts.quit && !attempt) CM.session.quit(); else CM.session.detach();
     set({state: 'closed', lobby: null, error: error || null, reason: reason || null});
   }
 
@@ -283,6 +306,7 @@ window.CM = window.CM || {};
     if (data === 'pong') {
       clearTimeout(pongTimer); pongTimer = null;
       rtt = Math.round(performance.now() - pingAt);
+      if (welcomed && !st.spectator && token && Date.now() - lastWrite >= 60000 && read()?.token === token) write();
       return;
     }
     let msg;
@@ -291,6 +315,7 @@ window.CM = window.CM || {};
     if (st.spectator) { spectatorMessage(msg); return; }
     if (SEATS.includes(msg.seat) && msg.t !== 'welcome' && msg.seat !== st.seat) { st.seat = msg.seat; seatAtOver = null; write(); }
     if (msg.t === 'welcome') {
+      clearTimeout(watchTimer); watchTimer = null;
       welcomed = true; retry = 0;
       if (SEATS.includes(msg.seat) && msg.seat !== st.seat) { st.seat = msg.seat; seatAtOver = null; }
       if (typeof msg.code === 'string') st.code = msg.code;

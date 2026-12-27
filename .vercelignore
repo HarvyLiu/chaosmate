@@ -1,6 +1,7 @@
 server/
 tests/
 tasks/
-docs/
+docs/*
+!docs/readme-gameplay.png
 .claude/
 AGENTS.md

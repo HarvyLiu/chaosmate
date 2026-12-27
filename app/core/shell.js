@@ -296,7 +296,7 @@ CM.layers = CM.layers || {};
     if (clockTimer) return;
     // Online the server clock also runs during duel and resolving, so tick in every live phase.
     const ticks = phase => CM.match.seat != null || CM.match.spectator ? phase !== 'idle' && phase !== 'over'
-      : phase === 'play' || phase === 'promote' || (CM.match.humanSeat && phase === 'place');
+      : phase === 'play' || phase === 'promote' || phase === 'place';
     clockTimer = setInterval(() => { if (ticks(CM.match.phase)) CM.session.tick(performance.now()); }, 200);
   }
 
