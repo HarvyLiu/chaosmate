@@ -9,7 +9,13 @@
     const available = snapshot.clockRunning === false ? Infinity : Math.max(0, snapshot.clocks[snapshot.seat] - CLOCK_MARGIN);
     const earliest = started + Math.min(minThink, available);
     const deadline = started + Math.min(maxThink, available);
-    const plan = CM.soloPlanner.plan(snapshot, seed);
+    let plan;
+    try { plan = CM.soloPlanner.plan(snapshot, seed); } catch {}
+    const fallback = () => {
+      const s = CM.soloPlanner.engineState(snapshot);
+      const cards = snapshot.hand.filter(id => cardReady(s, id, snapshot.used[snapshot.seat]));
+      deliver({action: progress.fallback || randomAction(s, Math.random, cards), source: 'fallback', reason: 'planner-error'});
+    };
     let worker = null, sliceTimer, watchdog, delivery, finished = false, local = false;
     let result = null, resolve, progress = {fallback: null, done: false}, failure = null, worstSlice = 0;
     const promise = new Promise(done => { resolve = done; });
@@ -57,7 +63,7 @@
     function slice() {
       if (finished || result) return;
       const t = performance.now(), expired = t >= deadline;
-      progress = plan.advance(SLICE, !local || expired);
+      try { progress = plan.advance(SLICE, !local || expired); } catch { fallback(); return; }
       worstSlice = Math.max(worstSlice, performance.now() - t);
       if (expired) deadlineResult();
       else if (local && progress.done) deliver({action: progress.action, source: 'local', reason: failure, limited: progress.limited});
@@ -128,8 +134,8 @@
       if (pending !== request) return {...result, committed: false};
       pending = null;
       let committed = !!result.action && CM.session.submitComputer(token, result.action);
-      if (!committed && snapshot.state.sniperFog) {
-        // Retry from the same seat-visible position when the authority rejects a hidden obstruction.
+      if (!committed && CM.session.computerTurn(token)) {
+        // Retry from the same seat-visible position, including when a hidden obstruction causes rejection.
         const rejected = JSON.stringify(result.action);
         const s = CM.soloPlanner.engineState(snapshot);
         for (const action of legalActions(s, snapshot.hand, snapshot.used[snapshot.seat])) {

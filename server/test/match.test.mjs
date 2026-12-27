@@ -368,7 +368,7 @@ test('both seats gone: grace pauses, the first back restarts the other\'s grace'
   assert.equal(r.room.m.result, 'White seat wins \u00b7 abandoned');
 });
 
-test('expiry: lobby idle, after over, 4 h cap only outside playing', () => {
+test('expiry: idle lobby, unfinished Classic opening, and completed match', () => {
   let {room} = R.createRoom({code: 'KXRT', settings: SETTINGS, hash: TOKENS.White, now: T0});
   assert.equal(R.nextAlarm(room), T0 + 15 * MIN);
   assert.ok(R.alarm(room, {now: T0 + 15 * MIN - 1}).room);
@@ -377,13 +377,18 @@ test('expiry: lobby idle, after over, 4 h cap only outside playing', () => {
   assert.deepStrictEqual(r.out.map(o => o.msg ? o.msg : o), [{t: 'closed', reason: 'expired'}, {t: 'closed', reason: 'expired'},
     {close: '*', code: 4004, reason: 'expired'}]);
   assert.equal(R.join(room, {hash: 'x', now: T0 + 15 * MIN}).error, 'not_found');
-  // a long match stays open past 15 min and past 4 h of room age
+  // A Classic match awaiting its first completed ply expires at the room cap.
   ({room} = start());
+  assert.ok(R.isLive(room, T0 + R.TIMES.cap - 1));
+  assert.equal(R.alarm(room, {now:T0 + R.TIMES.cap}).room, null);
+  // An active long match stays open beyond the room cap.
+  ({room} = start());
+  room = go(room, 'White', mv(room, 52, 36), T0 + 1000).room;
   room = R.debugClocks(room, {clocks: {White: 20 * 3600000, Black: 20 * 3600000}, now: T0}).room;
   const late = T0 + 5 * 3600000;
   r = R.alarm(room, {now: late});
   assert.equal(r.room.state, 'playing');
-  r = go(r.room, 'White', mv(r.room, 52, 36), late);
+  r = go(r.room, 'Black', mv(r.room, 12, 28), late);
   assert.deepStrictEqual(errorsIn(r.out), []);
   r = go(r.room, 'Black', {t: 'resign'}, late + 1000);
   assert.equal(r.room.state, 'over');
@@ -645,6 +650,19 @@ test('pending: resign and leave wait; the mate still wins; with an escape the re
   d = drain(r.room, {now: b.t + 100, random: mulberry32(3)});
   assert.equal(d.room.m.result, 'Black seat wins \u00b7 resignation');
   assert.deepStrictEqual(eventsOf(d.out).map(e => e.name), ['over']);
+});
+
+test('pending: a rematch discards remaining requests from the finished match', () => {
+  const b = beforeMate(NO_ESCAPE), deck = deckFor(SETTINGS);
+  let room = mate(b).room;
+  for (const seat of ['White', 'Black', 'White']) {
+    room = go(room, seat, {t:'ready', deck}, b.t + 30).room;
+  }
+  const done = drain(room, {now:b.t + 100, random:mulberry32(3)});
+  assert.equal(done.room.matches, 2);
+  assert.equal(done.room.state, 'playing');
+  assert.deepEqual(errorsIn(done.out), [], 'the extra old Ready never reaches the new match');
+  assert.equal(done.room.seats.Black.hash, TOKENS.White);
 });
 
 test('pending: flag time passed never pre-empts the end check', () => {

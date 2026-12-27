@@ -28,3 +28,7 @@ jobs:
         run: node --test tests/engine.cjs tests/fighter.cjs tests/solo.cjs
       - name: Strict i18n
         run: node tests/audit/i18n.cjs --strict
+      - name: Online cancellation regression
+        run: node tests/online-cancel.cjs
+      - name: Server unit tests
+        run: npm --prefix server test

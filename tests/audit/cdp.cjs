@@ -14,7 +14,14 @@
 const {spawn} = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 
-const CHROME = process.env.CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const windowsDirs = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean);
+const installed = process.platform === 'win32'
+  ? windowsDirs.map(dir => path.join(dir, 'Google', 'Chrome', 'Application', 'chrome.exe'))
+  : process.platform === 'darwin'
+    ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+    : ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium'];
+const CHROME = process.env.CHROME || installed.find(file => fs.existsSync(file)) ||
+  (process.platform === 'win32' ? 'chrome.exe' : 'google-chrome');
 const TIMEOUT = 15000; // every DevTools command, the connection and the page load
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function withTimeout(promise, what, ms = TIMEOUT) {
@@ -41,10 +48,11 @@ async function open(url, options) {
   if (o.reducedMotion) args.push('--force-prefers-reduced-motion');
   args.push('about:blank');
   const proc = spawn(CHROME, args, {stdio: 'ignore'});
-  let ws = null;
+  let ws = null, launchError = null;
+  proc.once('error', error => { launchError = error; });
   async function cleanup() {
     try { if (ws) ws.close(); } catch {}
-    if (proc.exitCode == null) {
+    if (proc.pid && proc.exitCode == null) {
       try { proc.kill(); } catch {}
       await Promise.race([new Promise(r => proc.once('exit', r)), sleep(3000)]);
     }
@@ -61,6 +69,8 @@ async function open(url, options) {
     let port = 0;
     for (let i = 0; i < 300 && !port; i++) {
       await sleep(50);
+      if (launchError) throw new Error(`Could not launch Chrome at "${CHROME}". Set CHROME to your browser executable.`, {cause: launchError});
+      if (proc.exitCode != null) throw new Error(`Chrome exited before exposing DevTools (exit ${proc.exitCode}).`);
       try { port = Number(fs.readFileSync(portFile, 'utf8').split('\n')[0]); } catch {}
     }
     if (!port) throw new Error('Chrome did not expose a DevTools port');

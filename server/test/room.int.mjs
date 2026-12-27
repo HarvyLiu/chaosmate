@@ -486,11 +486,12 @@ it('debug frames are refused from a non-loopback address', async () => {
 it('a match past 15 min and past 4 h of room age stays open', async () => {
   const r = await pair();
   await begin(r);
+  const [opening] = await move(r.A, r.B, 1, 'e2', 'e4');
   await r.A.debug({shift: 4 * 60 * MIN + 16 * MIN, clocks: {White: 170000, Black: 170000}});
   await sleep(500);
   assert.equal(r.A.closeInfo, null); assert.equal(r.B.closeInfo, null);
   assert.ok(!r.A.all.some(m => m.t === 'closed' || (m.t === 'update' && m.events.some(e => e.name === 'over'))));
-  const [a] = await move(r.A, r.B, 1, 'd2', 'd4');
+  const [a] = await move(r.B, r.A, opening.v, 'd7', 'd5');
   assert.equal(a.view.phase, 'play');
   r.A.send({t: 'resign'});
   await r.A.over();

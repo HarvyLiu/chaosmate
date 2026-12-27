@@ -196,7 +196,9 @@ export function seatOf(room, hash) {
   if (!room || typeof hash !== 'string') return null;
   return SEATS.find(seat => room.seats[seat].hash === hash) || null;
 }
-const expired = (room, now) => room.state !== 'playing' &&
+// Preserve the untimed Classic first move, but expire a room that never completes an opening ply.
+const roomCapApplies = room => room.state !== 'playing' || !room.m.running && classicOpening(room.m);
+const expired = (room, now) => roomCapApplies(room) &&
   ((room.expiresAt != null && now >= room.expiresAt) || now >= room.created + TIMES.cap);
 export const isLive = (room, now) => !!room && !expired(room, now);
 const flagAt = m => m && m.phase !== 'over' && m.running ? m.since + m.clocks[m.running] : null;
@@ -214,6 +216,7 @@ export function nextAlarm(room) {
     if (f != null) times.push(f);
     if (room.liveAt != null) times.push(room.liveAt);
     if (room.pending) times.push(room.pending.at);
+    if (roomCapApplies(room)) times.push(room.created + TIMES.cap);
   } else {
     if (room.expiresAt != null) times.push(room.expiresAt);
     times.push(room.created + TIMES.cap);
@@ -506,8 +509,10 @@ function resolve(input, escaped, now, random, chunk) {
     out.push(...updates(room, [finish(room, result, now)], now));
   } else m.fresh[p.next] = false; // session.js reveal(), with no curtain online
   let at = result ? now : -Infinity;
+  const match = room.matches;
   for (const d of p.deferred) {
-    if (!room) break;
+    // The queue belongs to the old match. A rematch can change who owns each seat.
+    if (!room || room.matches !== match) break;
     at = Math.max(at, d.at);
     const r = intent(room, {seat: d.seat, msg: d.msg, now: at, random, chunk});
     room = r.room;

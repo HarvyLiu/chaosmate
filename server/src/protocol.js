@@ -54,7 +54,7 @@ export function parseNickname(value) {
   if (value == null) return '';
   if (typeof value !== 'string') return null;
   const name = value.trim();
-  return name.isWellFormed() && [...name].length <= 16 && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name) ? name : null;
+  return name.isWellFormed() && [...name].length <= 16 && !/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(name) ? name : null;
 }
 
 // Each field reader returns [ok, value]. Missing nullable fields read as null.
