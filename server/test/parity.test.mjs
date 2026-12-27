@@ -629,8 +629,14 @@ test('Split Crown Online session sends typed intents and uses the saved outcome 
   const {S, match: m} = p.sess;
   const sent = [];
   S.attach({seat: 'White', now: () => 0, send: msg => sent.push(json(msg))});
-  S.receive(R.welcome(p.room, 'White', p.now));
+  const welcome = R.welcome(p.room, 'White', p.now);
+  S.receive(welcome);
   const before = json(m.s);
+  const malformed = json(welcome);
+  malformed.v++;
+  malformed.view.s.b = ['K'];
+  assert.equal(S.receive(malformed), false);
+  assert.deepEqual(json(m.s), before, 'an invalid reconnect snapshot leaves the last board intact');
   assert.equal(S.arm(0), true);
   assert.equal(S.select(59), true);
   assert.equal(S.select(20), false, 'a rejected square sends no intent');

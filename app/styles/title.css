@@ -73,6 +73,7 @@
   padding: var(--space-8) clamp(24px, 6vw, 112px) clamp(40px, 7vh, 72px);
 }
 .title__brand { grid-area: brand; align-self: end; display: grid; justify-items: start; }
+.title__menu [data-howto].is-first-visit { color: var(--gold, #f4c14f); }
 .title__menu { grid-area: menu; align-self: start; }
 .title__fan { grid-area: fan; align-self: end; justify-self: end; margin: 0 clamp(0px, 3vw, 64px) calc(clamp(8px, 3vh, 32px) + 60px) 0; }
 

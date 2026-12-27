@@ -713,8 +713,17 @@
     if (M.phase !== 'idle') { M.phase = 'over'; M.selected = M.held = -1; M.promotion = null; }
     return true;
   }
+  // Reject malformed snapshots before the transport or the session adopts their state.
+  function acceptsView(view) {
+    const s = view?.s;
+    return !!s && SEATS.includes(s.turn) && Array.isArray(s.b) && s.b.length === 64 &&
+      s.b.every(p => typeof p === 'string' && (p === '' || /^[pnbrqkd]$/i.test(p))) &&
+      (s.status == null || Array.isArray(s.status) && s.status.every(x => x && inBoard(x.at) && typeof x.kind === 'string')) &&
+      (view.history == null || Array.isArray(view.history) && view.history.every(move => move && typeof move.piece === 'string'));
+  }
   function receive(msg) {
     if (!link || !msg || typeof msg !== 'object') return false;
+    if (msg.view != null && !acceptsView(msg.view)) return false;
     if (Number.isInteger(msg.v)) version = msg.v;
     if (msg.t === 'welcome') return onlineWelcome(msg);
     if (msg.t === 'update') return onlineUpdate(msg);
@@ -836,7 +845,7 @@
   CM.session = {
     start: begin, select, submit, arm, promote, place, reveal, duelChoose, duelEnd, duelMode, resign, offerDraw, respondDraw, tick, quit, settle,
     activeSeat, armyOf, playable, boardView, moveView, historyView, canTry, targets: moveTargets, movable, armed, castTargets, mergeTarget, openingClockHeld, onlineClockSeat,
-    attach, detach, receive, fromView,
+    attach, detach, receive, fromView, acceptsView,
     startSolo, rematchSolo, readySolo, soloToken, soloCurrent, computerTurn, computerPosition, submitComputer, playerSeat,
     startTutorial, tutorialCue, settleToken
   };

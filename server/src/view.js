@@ -131,5 +131,5 @@ export function lobby(room) {
     const r = room.seats[seat];
     seats[seat] = {taken: !!r.hash, connected: !!r.connected, ready: !!r.ready, graceUntil: r.graceUntil ?? null, nickname: r.nickname || ''};
   }
-  return {state: room.state, seats, watch: room.watch || 'off', expiresAt: room.expiresAt ?? null, rematch: {...room.rematch}};
+  return {state: room.state, seats, host: SEATS.find(seat => room.seats[seat].creator), watch: room.watch || 'off', expiresAt: room.expiresAt ?? null, rematch: {...room.rematch}};
 }

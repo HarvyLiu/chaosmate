@@ -312,6 +312,10 @@ window.CM = window.CM || {};
     let msg;
     try { msg = JSON.parse(data); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
+    if (msg.view != null && CM.session.acceptsView && !CM.session.acceptsView(msg.view)) {
+      lost();
+      return;
+    }
     if (st.spectator) { spectatorMessage(msg); return; }
     if (SEATS.includes(msg.seat) && msg.t !== 'welcome' && msg.seat !== st.seat) { st.seat = msg.seat; seatAtOver = null; write(); }
     if (msg.t === 'welcome') {
@@ -343,7 +347,7 @@ window.CM = window.CM || {};
           const names = msg.view && msg.view.names;
           const seats = {...st.lobby.seats};
           if (names) for (const seat of SEATS) seats[seat] = {...seats[seat], nickname: names[seat]};
-          st.lobby = {...st.lobby, seats, state: 'playing'};
+          st.lobby = {...st.lobby, seats, host: msg.host || st.lobby.host, state: 'playing'};
         }
         st.state = 'playing';
       }

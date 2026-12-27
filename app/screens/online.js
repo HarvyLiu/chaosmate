@@ -236,7 +236,7 @@
       code.setAttribute('aria-label', CM.t('online.code-aria', {code: r.code.split('').join(' ')}));
     }
     if (inRoom) {
-      setHidden(q(S, '[data-visibility]'), !S.created);
+      setHidden(q(S, '[data-visibility]'), !(r.lobby?.host ? r.lobby.host === mySeat(r) : S.created));
       const selectedVisibility = r.lobby?.watch || 'off';
       if (S.visibilityPending === selectedVisibility || r.error) S.visibilityPending = null;
       q(S, '[data-visibility]').querySelectorAll('[data-watch-mode]').forEach(b => {

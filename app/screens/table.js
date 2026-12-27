@@ -154,24 +154,28 @@
     const clearTimers = () => { st.timers.forEach(clearTimeout); st.timers.clear(); };
     const lesson = q('[data-lesson]'), lessonTitle = q('#lesson-title'), lessonPrompt = q('#lesson-prompt');
     const progress = q('[data-lesson-progress]'), hint = q('[data-lesson-hint]'), hintText = q('#lesson-hint');
-    function closeHint() {
-      hint.setAttribute('aria-expanded', 'false');
-      hintText.hidden = true;
+    function showHint(open) {
+      hint.setAttribute('aria-expanded', String(open));
+      hintText.hidden = !open;
+      lessonPrompt.hidden = open;
     }
+    let hintStep = 0;
     function paintLesson() {
       const complete = M.phase === 'complete';
       // Hold the previous instruction until Black's move has finished presenting.
       const settled = M.history.length - (M.phase === 'resolving' ? 1 : 0);
       const step = Math.min(3, Math.floor(settled / 2) + 1);
       const title = CM.t(complete ? 'tutorial.complete' : 'tutorial.title.' + step);
-      const message = complete ? '' : CM.t('tutorial.prompt.' + step);
+      const message = CM.t(complete ? 'tutorial.next' : 'tutorial.prompt.' + step);
       const count = complete ? '' : CM.t('tutorial.progress', {n: step});
       el.table.classList.toggle('is-lesson-card', step === 2 && M.phase === 'play');
       if (progress.textContent !== count) progress.textContent = count;
       if (lessonTitle.textContent !== title) lessonTitle.textContent = title;
       if (lessonPrompt.textContent !== message) lessonPrompt.textContent = message;
-      hint.hidden = complete || step !== 3;
-      if (hint.hidden) closeHint();
+      hint.hidden = complete;
+      if (hint.hidden || hintStep !== step) showHint(false);
+      hintStep = step;
+      hintText.textContent = CM.t(step === 3 ? 'tutorial.hint.text' : 'tutorial.hint.' + step);
       q('[data-lesson-actions]').hidden = !complete;
     }
     if (tutorial) {
@@ -185,8 +189,7 @@
       q('[data-lesson-play]').addEventListener('click', () => { if (M.phase === 'complete') leave('setup'); });
       q('[data-lesson-replay]').addEventListener('click', () => { if (M.phase === 'complete') CM.session.startTutorial(); });
       hint.addEventListener('click', () => {
-        hintText.hidden = !hintText.hidden;
-        hint.setAttribute('aria-expanded', String(!hintText.hidden));
+        showHint(hintText.hidden);
       });
     }
 
@@ -691,7 +694,11 @@
     }
     function selectSquare(i, choice) {
       if (!choice && previewOdds(i)) return;
-      if (CM.session.select(i, choice) && M.seat && M.phase === 'resolving') paint();
+      const accepted = CM.session.select(i, choice);
+      if (accepted && M.seat && M.phase === 'resolving') paint();
+      if (tutorial && M.phase === 'play' && i !== M.selected && !hint.hidden) {
+        showHint(true);
+      }
     }
     el.askBack.addEventListener('click', () => CM.session.place(null));
     function setRoving(i, focus) {

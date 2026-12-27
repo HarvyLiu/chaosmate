@@ -3,7 +3,7 @@
 // drives it with Node's global WebSocket and fetch, and always stops wrangler in a `finally`.
 // Waits of 30 s / 120 s / 15 min / 4 h use `debug shift` (TEST_HOOKS only) instead of real time.
 // Each scenario uses its own loopback address in CF-Connecting-IP (wrangler dev passes the header
-// through), so the per-IP Gate limits do not interfere; the global failed-join budget runs last.
+// through), so the per-IP Gate limits do not interfere.
 import {spawn, execFileSync} from 'node:child_process';
 import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -33,7 +33,6 @@ const starter = settings => makeDecks(settings).starter();
 
 let ipSeq = 1;
 const nextIp = () => { ipSeq++; return `127.0.${ipSeq >> 8}.${ipSeq & 255}`; };
-let failedJoins = 0; // every join or upgrade answered 404 counts toward the global budget (30 / 10 min)
 
 // ---- wrangler ----
 const logs = [];
@@ -94,7 +93,6 @@ async function post(path, body, {ip = nextIp(), origin = ORIGIN, raw} = {}) {
   if (origin) headers.Origin = origin;
   const res = await fetch(HTTP + path, {method: 'POST', headers, body: raw !== undefined ? raw : JSON.stringify(body)});
   const data = await res.json().catch(() => null);
-  if (/\/join$/.test(path) && res.status === 404) failedJoins++;
   return {status: res.status, body: data, acao: res.headers.get('access-control-allow-origin')};
 }
 
@@ -137,7 +135,6 @@ class Client {
       this.all.push(msg); this.queue.push(msg); this.wake();
     };
     this.ws.onclose = e => {
-      if (!publicWatch && e.code === 4004 && (!this.all.length || this.all[0].code === 'watch_unavailable')) failedJoins++; // refused upgrade to an unknown code
       this.closeInfo = {code: e.code, reason: e.reason}; clearInterval(this.pinger); this.onClosed(this.closeInfo); this.wake(); };
     this.opened = new Promise(resolve => {
       this.ws.onopen = () => {
@@ -255,6 +252,8 @@ it('origin, CORS and protocol checks', async () => {
   assert.equal(file.acao, 'null');
   const local = await post('/api/rooms', {p: 1, settings}, {origin: 'http://127.0.0.1:9'});
   assert.equal(local.status, 201); assert.equal(local.acao, 'http://127.0.0.1:9');
+  const engine = await fetch(HTTP + '/api/engine');
+  assert.deepEqual(await engine.json(), {engine:ENGINE_HASH});
   const pre = await fetch(HTTP + '/api/rooms', {method: 'OPTIONS', headers: {Origin: 'http://localhost:3000',
     'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type'}});
   assert.equal(pre.status, 204);
@@ -909,14 +908,27 @@ it('watch by code has a separate read-only connection and leaves player state in
   const recovered = connect(code, {watch: true, ip: nextIp()});
   assert.deepEqual((await recovered.t('welcome')).view.history.map(m => m.to), [sq('e4')]);
   await move(B, A, ply.v, 'e7', 'e5');
+  const watchIp = nextIp(), nearby = [];
+  for (let i = 0; i < 4; i++) {
+    const viewer = connect(code, {watch:true, ip:watchIp});
+    await viewer.t('welcome');
+    nearby.push(viewer);
+  }
+  const limited = connect(code, {watch:true, ip:watchIp});
+  assert.equal((await limited.t('error')).code, 'rate_limited');
+  await limited.closedWith(4008);
+  for (const viewer of nearby) viewer.close();
+
   A.send({t: 'resign'});
   assert.match((await recovered.over()).view.result, /resignation/);
-  A.send({t: 'leave'});
+  A.send({t: 'watchVisibility', visibility: 'off'});
+  await A.next(m => m.t === 'lobby' && m.lobby.watch === 'off');
   assert.equal((await recovered.t('closed')).reason, 'gone');
-  recovered.close();
+  recovered.close(); // The browser also closes its socket on the room's closed message.
   const gone = connect(code, {watch: true, ip: nextIp()});
   assert.equal((await gone.t('error')).code, 'watch_unavailable');
   await gone.closedWith(4004);
+  A.send({t: 'leave'});
 });
 
 it('random watch connects only to active Public rooms and uses a match-scoped watch ID', async () => {
@@ -997,42 +1009,14 @@ it('random watch connects only to active Public rooms and uses a match-scoped wa
   assert.notEqual((await selected()).reply.watchId, rematch.reply.watchId);
 });
 
-it('global failed-join budget: 30 failed joins or upgrades in 10 min, then every join and upgrade gets 429, except a seated reconnect', async () => {
-  const open = await createRoom();
-  const live = await pair();
-  await begin(live);
-  live.A.close();
-  await live.B.next(m => m.t === 'lobby' && !m.lobby.seats.White.connected, 5000, 'lobby White gone');
-  assert.ok(failedJoins < 30, `failed joins so far ${failedJoins}`);
-  // fill the rest with upgrades to unknown codes (fresh IPs): they spend the same budget as failed joins
-  while (failedJoins < 30) { assert.equal(await rawUpgrade('/api/rooms/ZZZZ/ws?p=1', {Origin: ORIGIN, 'CF-Connecting-IP': nextIp()}), 101); failedJoins++; }
-  assert.equal(await rawUpgrade('/api/rooms/ZZZZ/ws?p=1', {Origin: ORIGIN, 'CF-Connecting-IP': nextIp()}), 429, 'upgrade to an unknown code refused');
-  assert.equal(await rawUpgrade(`/api/rooms/${open.code}/ws?p=1`, {Origin: ORIGIN, 'CF-Connecting-IP': nextIp()}), 429, 'upgrade to a live code refused too: no existence oracle');
-  const blocked = await post('/api/rooms/ZZZZ/join', {p: 1});
-  assert.equal(blocked.status, 429); assert.ok(blocked.body.retryAfter > 60, 'window is 10 min');
-  const real = await post(`/api/rooms/${open.code}/join`, {p: 1});
-  assert.equal(real.status, 429, 'a real join from a fresh IP is refused too');
-  assert.equal((await post('/api/rooms', {p: 1, settings: BLITZ})).status, 201, 'create still works');
-  // past the budget: the seat token offered as a subprotocol lets a seated player reconnect
-  const path = code => `/api/rooms/${code}/ws?p=1`, H = {Origin: ORIGIN};
-  const wrongTok = randomBytes(16).toString('base64url');
-  const unknown = await upgradeInfo(path('ZZZZ'), {...H, 'CF-Connecting-IP': nextIp(), ...tokProto(wrongTok)});
-  const wrong = await upgradeInfo(path(live.code), {...H, 'CF-Connecting-IP': nextIp(), ...tokProto(wrongTok)});
-  const elsewhere = await upgradeInfo(path('ZZZZ'), {...H, 'CF-Connecting-IP': nextIp(), ...tokProto(live.tokA)});
-  const noTok = await upgradeInfo(path(live.code), {...H, 'CF-Connecting-IP': nextIp(), 'Sec-WebSocket-Protocol': 'cm1'});
-  for (const [what, x] of [['unknown code', unknown], ['live code, wrong token', wrong], ['unknown code, a real token', elsewhere], ['live code, no token', noTok]]) {
-    assert.equal(x.status, 429, what);
-    assert.deepEqual(Object.keys(x.body).sort(), ['code', 'message', 'retryAfter'], what + ': body fields');
-    assert.equal(x.body.code, 'rate_limited', what);
-    assert.ok(Math.abs(x.body.retryAfter - unknown.body.retryAfter) <= 1, what + ': same retryAfter as an unknown code');
+it('failed joins are scoped to the requesting address', async () => {
+  const ip = nextIp(), open = await createRoom();
+  for (let i = 0; i < 10; i++) assert.equal((await post('/api/rooms/ZZZZ/join', {p: 1}, {ip})).status, 404);
+  for (let i = 0; i < 20; i++) {
+    assert.equal(await rawUpgrade('/api/rooms/ZZZZ/ws?p=1', {Origin: ORIGIN, 'CF-Connecting-IP': ip}), 101);
   }
-  const A2 = connect(live.code, {token: live.tokA, ip: nextIp()});
-  assert.ok(await A2.opened, 'reconnect with a valid token opens (101)');
-  assert.equal(A2.ws.protocol, 'cm1', 'the 101 answers subprotocol cm1');
-  const w = await A2.t('welcome');
-  assert.equal(w.seat, 'White'); assert.equal(w.v, 1); assert.equal(w.view.phase, 'play');
-  await live.B.next(m => m.t === 'lobby' && m.lobby.seats.White.connected, 5000, 'lobby White back');
-  await move(A2, live.B, 1, 'e2', 'e4');
+  assert.equal(await rawUpgrade('/api/rooms/ZZZZ/ws?p=1', {Origin: ORIGIN, 'CF-Connecting-IP': ip}), 429);
+  assert.equal((await post(`/api/rooms/${open.code}/join`, {p: 1})).status, 200, 'fresh address can still join');
 });
 
 // ---- runner ----

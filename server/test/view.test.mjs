@@ -145,6 +145,8 @@ test('spectator snapshots and events protect both seats', () => {
   const randomWelcome = R.watchWelcome(room, T0, 'current');
   assert.equal(randomWelcome.watchId, 'current');
   assert.deepEqual(randomWelcome.view.names, {});
+  assert.deepEqual(R.watchWelcome(room, T0).view.names, {}, 'Public code watchers are anonymous too');
+  room.watch = 'code';
   assert.equal(R.watchWelcome(room, T0).view.names.White, 'Example nickname');
   room.state = 'over';
   assert.equal(R.watchWelcome(room, T0, 'current'), null);

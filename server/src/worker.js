@@ -101,12 +101,14 @@ async function readBody(request) {
 const roomStub = (env, code) => env.ROOM.get(env.ROOM.idFromName(code));
 
 async function limited(env, key, kind, origin) {
-  const verdict = await gateStub(env).check(key, kind);
+  const verdict = await gateStub(env, key).check(key, kind);
   return verdict.ok ? null : fail(429, 'rate_limited', origin, {retryAfter: verdict.retryAfter});
 }
 
 // ---- handlers ----
 async function create(request, env, origin, key) {
+  const stop = await limited(env, key, 'create', origin);
+  if (stop) return stop;
   const body = await readBody(request);
   if (body === TOO_BIG) return fail(413, 'bad_request', origin);
   if (!body) return fail(400, 'bad_request', origin);
@@ -115,8 +117,6 @@ async function create(request, env, origin, key) {
   if (!settings) return fail(400, 'bad_settings', origin);
   const nickname = parseNickname(body.nickname);
   if (nickname === null) return fail(400, 'bad_nickname', origin);
-  const stop = await limited(env, key, 'create', origin);
-  if (stop) return stop;
   for (let i = 0; i < CODE_TRIES; i++) {
     const code = newCode(), token = newToken();
     const r = await roomStub(env, code).claim({code, settings, hash: await hashToken(token), nickname});
@@ -126,6 +126,8 @@ async function create(request, env, origin, key) {
 }
 
 async function join(request, env, origin, key, rawCode) {
+  const stop = await limited(env, key, 'join', origin);
+  if (stop) return stop;
   const body = await readBody(request);
   if (body === TOO_BIG) return fail(413, 'bad_request', origin);
   if (!body) return fail(400, 'bad_request', origin);
@@ -134,12 +136,10 @@ async function join(request, env, origin, key, rawCode) {
   if (!parsed.ok) return json(400, {code: 'bad_code', message: parsed.message}, origin);
   const nickname = parseNickname(body.nickname);
   if (nickname === null) return fail(400, 'bad_nickname', origin);
-  const stop = await limited(env, key, 'join', origin);
-  if (stop) return stop;
   const token = newToken();
   const r = await roomStub(env, parsed.code).join({hash: await hashToken(token), nickname});
   if (!r.ok) {
-    await gateStub(env).failedJoin();
+    await gateStub(env, key).failedJoin();
     return fail(404, 'not_found', origin);
   }
   return json(200, {code: parsed.code, seat: r.seat, token, settings: r.settings}, origin);
@@ -153,9 +153,9 @@ async function upgrade(request, env, origin, key, rawCode, url) {
   const watching = /\/watch\/?$/.test(url.pathname);
   if (watching && url.searchParams.get('engine') !== ENGINE_HASH) return refuseSocket(request, CLOSE.protocol, 'outdated', 'outdated');
   const room = roomStub(env, parsed.code);
-  const verdict = await gateStub(env).check(key, 'upgrade');
+  const verdict = await gateStub(env, key).check(key, 'upgrade');
   if (!verdict.ok) {
-    // Past the global failed-join budget only a seated player's reconnect gets through: its seat token
+    // Past this address's failed-join budget only a seated player's reconnect gets through: its seat token
     // rides in the subprotocol list and the Room checks the hash. An unknown code and a live code
     // without a valid token get the same 429, so there is still no oracle for live codes.
     const token = !watching && verdict.budget ? offeredProtocols(request.headers.get('Sec-WebSocket-Protocol')).token : null;
@@ -163,20 +163,27 @@ async function upgrade(request, env, origin, key, rawCode, url) {
     if (!seated) return watching ? refuseSocket(request, CLOSE.rate_limited, 'rate_limited', 'rate_limited') :
       fail(429, 'rate_limited', null, {retryAfter: verdict.retryAfter});
   }
-  const res = await room.fetch(request);
+  const res = await room.fetch(watching ? watchRequest(url, request, key) : request);
+  if (!watching && res.status === 429) return fail(429, 'rate_limited', null, {retryAfter: 10});
   if (watching && res.status === 429) return refuseSocket(request, CLOSE.rate_limited, 'rate_limited', 'rate_limited');
   if (res.status === 404) { // counts like a failed join, so /ws cannot list live codes past the budget
-    await gateStub(env).failedJoin();
+    await gateStub(env, key).failedJoin();
     return refuseSocket(request, CLOSE.gone, watching ? 'watch_unavailable' : null, 'gone');
   }
   return res;
+}
+
+function watchRequest(url, request, key) {
+  const copy = new Request(url, request);
+  copy.headers.set('X-Chaosmate-Watch-Key', key);
+  return copy;
 }
 
 async function upgradePublicWatch(request, env, key, destination, url) {
   if (request.headers.get('Upgrade') !== 'websocket') return fail(426, 'bad_request', null);
   if (url.searchParams.get('p') !== String(P)) return refuseSocket(request, CLOSE.protocol, 'protocol', 'protocol');
   if (url.searchParams.get('engine') !== ENGINE_HASH) return refuseSocket(request, CLOSE.protocol, 'outdated', 'outdated');
-  if (!(await gateStub(env).check(key, 'publicWatch')).ok) {
+  if (!(await gateStub(env, key).check(key, 'publicWatch')).ok) {
     return refuseSocket(request, CLOSE.rate_limited, 'rate_limited', 'rate_limited');
   }
   const directory = publicWatchStub(env), random = destination === 'random';
@@ -189,7 +196,7 @@ async function upgradePublicWatch(request, env, key, destination, url) {
   let full = false;
   for (const {id, room} of candidates) {
     url.pathname = `/api/watch/${id}`;
-    const result = await env.ROOM.get(env.ROOM.idFromString(room)).fetch(new Request(url, request));
+    const result = await env.ROOM.get(env.ROOM.idFromString(room)).fetch(watchRequest(url, request, key));
     if (result.status === 101) return result;
     if (result.status === 404) await directory.retirePublicWatch(id);
     else if (result.status === 429) full = true;
@@ -202,6 +209,9 @@ async function upgradePublicWatch(request, env, key, destination, url) {
 
 async function route(request, env) {
   const url = new URL(request.url);
+  if (request.method === 'GET' && url.pathname === '/api/engine') {
+    return Response.json({engine: ENGINE_HASH}, {headers: {'Cache-Control': 'no-store'}});
+  }
   const m = url.pathname.match(/^\/api\/rooms(?:\/([^/]{1,64})\/(join|ws|watch))?\/?$/);
   const publicWatch = url.pathname.match(/^\/api\/watch\/([A-Za-z0-9_-]{1,22})\/?$/)?.[1];
   if (!m && publicWatch !== 'random' && !TOKEN_RE.test(publicWatch || '')) return fail(404, 'not_found', null);
