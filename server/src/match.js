@@ -94,6 +94,7 @@
 import {cards, formats, enemy, start as newGame, controller, ending, draw, rollWorlds, makeDecks,
   duelOpens, duelRound, duelStart, applyEffects, cardReady, randomAction, actionLegal, resolveAction,
   actionRecord, actionScore, oblivionOutcome, inBoard, SPLIT_CROWN, countPosition, REPETITION_DRAW, AGREEMENT_DRAW} from './gen/engine.js';
+import {sniperSecrets} from './gen/engine.js';
 import {view, redact, lobby as lobbyOf, startsIn, clockLeft, publicMove} from './view.js';
 
 import {WATCH_VISIBILITIES} from './protocol.js';
@@ -156,9 +157,9 @@ export function welcome(room, seat, now) {
 // seat (D10) from the rematch `start` update.
 const updates = (room, events, now) => {
   const out = SEATS.map(seat => ({to: seat, msg: {t: 'update', seat, v: room.v,
-    events: redact(events, seat), view: view(room, seat, now), now, startsIn: startsIn(room.m, now)}}));
+    events: redact(events, seat, room.m?.lastMove?.privacy), view: view(room, seat, now), now, startsIn: startsIn(room.m, now)}}));
   if (room.watch === 'code' || room.watch === 'public') {
-    const publicEvents = redact(events, null);
+    const publicEvents = redact(events, null, room.m?.lastMove?.privacy);
     if (publicEvents.length) out.push({spectators: true, msg: {t: 'update', v: room.v, events: publicEvents,
       view: view(room, null, now), now, startsIn: startsIn(room.m, now)}});
   }
@@ -596,8 +597,10 @@ function play(room, seat, msg, now, random, chunk) {
   if (!outcome && msg.t === 'move' && duelOpens(s, from, to, card || undefined, at == null ? undefined : at)) {
     const army = s.turn;
     m.phase = 'duel';
+    const privacy = sniperSecrets(s, s, msg, []);
     m.fight = {
       from, to, promo, place: at, card, army, attacker: seat,
+      ...(privacy && {privacy}),
       defender: controller(s, enemy(army)), chooser: seat, round: 1,
       ...duelStart(s, from, to), choices: [], last: null, hit: null, end: null
     };
@@ -609,7 +612,7 @@ function play(room, seat, msg, now, random, chunk) {
 
 function duelDetail(f, stage, extra) {
   return {stage, seat: f.chooser, attacker: f.attacker, defender: f.defender, army: f.army,
-    from: f.from, to: f.to, h: f.h.slice(), max: (f.max || f.h).slice(), round: f.round, last: f.last && f.last.slice(),
+    from: f.from, to: f.to, ...(f.privacy && {privacy: f.privacy}), h: f.h.slice(), max: (f.max || f.h).slice(), round: f.round, last: f.last && f.last.slice(),
     hit: f.hit ? f.hit.slice() : null, end: f.end || null, ...extra};
 }
 
@@ -685,10 +688,11 @@ function commit(room, action, outcome, now, random, lead = [], chunk = CHUNK) {
   const world = card && cards[card][0] === 5 ? card : null, replaced = world ? s0.mode || null : null;
   // A room from before history has only its previous committed move available.
   const history = m.history || (m.history = m.lastMove ? [publicMove(m.lastMove, 1)] : []);
-  m.lastMove = {...record, gain, scorer,
+  const privacy = sniperSecrets(s0, s, s.lastMove.outcome === 'refused' ? {...action, card: null} : action, effects);
+  m.lastMove = {...record, gain, scorer, ...(privacy && {privacy}),
     world, replaced, dealt, roll, bonusMs: s.lastMove.clockBonusMs, effects, timeout};
   const move = publicMove(m.lastMove, history.length + 1);
-  history.push(move);
+  history.push(move.bomb && privacy ? {...move, privacy} : move);
   const events = [...lead, {name: 'move', detail: {...move, gain}}, ...effects.map(detail => ({name: 'effect', detail}))];
   if (world) events.push({name: 'world', detail: {id: world, replaced}});
   if (dealt || roll) events.push({name: 'draw', detail: {seat, id: drawn, roll}});

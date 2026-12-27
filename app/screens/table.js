@@ -269,7 +269,7 @@
     // Bring the piece elements in line with the engine board. `detail` (a bus 'move' detail)
     // names the primary mover so a promoted pawn keeps its element.
     function reconcile(detail, animate, replacedAtSource = false) {
-      const b = M.s ? M.s.b : new Array(64).fill('');
+      const s = CM.session.boardView(), b = s?.b || new Array(64).fill('');
       const next = new Array(64).fill(null), free = [], need = [], moves = [];
       for (let i = 0; i < 64; i++) {
         const node = st.pieces[i];
@@ -290,14 +290,15 @@
       for (const j of need.slice()) {
         let best = -1, dist = 99;
         free.forEach((o, k) => {
-          if (o.node.dataset.p !== b[j]) return;
+          if (o.node.dataset.p !== b[j] || isBishop(b[j]) && (s.sniperFog || st.sniperFog)) return;
           const d = Math.max(Math.abs(o.sq % 8 - j % 8), Math.abs((o.sq >> 3) - (j >> 3)));
           if (d < dist) { dist = d; best = k; }
         });
         if (best >= 0) take(best, j);
       }
+      st.sniperFog = !!s?.sniperFog;
       st.pieces = next;
-      for (const o of free) removePiece(o.node, animate);
+      for (const o of free) removePiece(o.node, animate && !(isBishop(o.node.dataset.p) && st.sniperFog));
       for (const j of need) {
         const node = next[j] = makePiece(b[j], j);
         if (animate && !reduced()) node.animate([{opacity: 0}, {opacity: 1}], {duration: 150, delay: 120, fill: 'backwards'});
@@ -341,7 +342,7 @@
       const st = ST[s.kind], t = turnsOf(s);
       if (s.kind === 'power') return {st: 'power', label: CM.cardHelp.powerLabel(s.power)};
       if (s.kind === 'split-link') {
-        const partner = splitPartner(M.s, s.at);
+        const partner = splitPartner(CM.session.boardView(), s.at);
         return {st: 'split', n: s.id, label: CM.t('table.st.split', {n: s.id, sq: square(partner)})};
       }
       if (s.kind === 'shield') return {st, n: String(t), label: CM.t('table.st.shield', {n: t})};
@@ -381,7 +382,7 @@
     }
     // Returns the accessible status words per square index.
     function badges() {
-      const s = M.s, words = {};
+      const s = CM.session.boardView(), words = {};
       if (!s) return words;
       const by = {};
       for (const t of s.status || []) if (t.kind !== 'trap') (by[t.at] = by[t.at] || []).push(stInfo(t));
@@ -413,12 +414,12 @@
     // ---------- highlights ----------
     const HINT = {snare: 'table.sq.hint.snare', convert: 'table.sq.hint.convert', fuse: 'table.sq.hint.fuse', place: 'table.sq.hint.place'};
     function paint() {
-      const s = M.s;
+      const s = CM.session.boardView();
       if (!s) return;
       // Drummer Boy's place phase: the move's squares stay lit and the empty second-rank squares get the card diamond.
       const input = !M.spectator && (!M.humanSeat || myTurn() && (M.phase === 'play' || M.phase === 'place'));
       const placing = input && M.phase === 'place' && M.placing ? M.placing : null;
-      const sel = placing || !input ? -1 : M.selected, lm = placing ? {from: placing.from, to: placing.to} : M.lastMove;
+      const sel = placing || !input ? -1 : M.selected, lm = placing ? {from: placing.from, to: placing.to} : CM.session.moveView();
       const {all, cardOnly} = placing ? {all: [], cardOnly: placing.squares} : input ? CM.session.targets() : {all: [], cardOnly: []};
       const card = input ? CM.session.armed() : null;
       const casting = card === SPLIT_CROWN && myTurn() && M.phase === 'play';
@@ -427,6 +428,10 @@
       if (input && myTurn() && s.mode === 'oblivion' && !casting) {
         if (placing) for (const place of placing.squares) odds.set(place, [oblivionChance(s, {t: 'move', ...placing, card, place})]);
         else if (M.phase === 'play') for (const to of all) odds.set(to, oblivionRouteOdds(s, sel, to, card));
+      }
+      if (input && myTurn() && s.mode === 'oblivion' && M.phase === 'play' &&
+          !odds.has(st.oddsSq) && CM.session.canTry(sel, st.oddsSq)) {
+        odds.set(st.oddsSq, oblivionRouteOdds(s, sel, st.oddsSq, card));
       }
       st.odds = odds;
       if (!odds.has(st.oddsSq)) st.oddsSq = -1;
@@ -446,7 +451,7 @@
         if (opens.some(Boolean)) fightTargets.set(to, opens.every(Boolean) ? 'table.sq.hint.duel' : 'table.sq.hint.duel.maybe');
       }
       const kingAt = s.b.indexOf(s.turn === 'White' ? 'K' : 'k');
-      const check = kingAt >= 0 && threat(s, kingAt, s.turn);
+      const check = s.sniperCheck ?? (kingAt >= 0 && threat(s, kingAt, s.turn));
       const cue = tutorial ? CM.session.tutorialCue() : -1;
       const words = badges(), pk = placing ? placing.kind || 'place' : '';
       st.squares.forEach((b, i) => {
@@ -592,7 +597,7 @@
         mode = rule ? 'card' : 'split'; title = CM.cardName(SPLIT_CROWN); text = st.splitHint;
       } else {
         const card = !M.humanSeat || myTurn() ? CM.session.armed() : null;
-        const power = M.phase === 'play' && !card && M.s ? powerAt(M.s, M.selected) : null;
+        const power = M.phase === 'play' && !card && M.s ? powerAt(CM.session.boardView(), M.selected) : null;
         rule = M.s?.mode === 'oblivion' ? 'oblivion' : ['duel', 'potion', 'dragon', NUCLEAR_BOMB].includes(card) ? card : M.s?.mode === 'duel' ? 'duel' : null;
         if (rule) {
           mode = card === rule ? 'card' : 'world';
@@ -642,6 +647,7 @@
       if (M.phase === 'over') { const r = describe(M.result); t = r.detail ? CM.t('table.status.over', {headline: r.headline, detail: r.detail}) : CM.t('table.status.over.bare', {headline: r.headline}); }
       else if (M.phase === 'resolving' && M.lastMove?.outcome === 'refused') t = CM.t('table.oblivion.refused');
       else if (st.odds?.has(st.oddsSq)) t = CM.t('table.oblivion.confirm', {odds: oddsText(st.odds.get(st.oddsSq))});
+      else if (played === 'sniper') t = CM.t('table.sniper.played');
       else if (played) t = CM.t('table.played.by', {player: CM.playerName(M.lastMove.seat), playedCard: played});
       else if (M.spectator && M.phase === 'duel') t = CM.t('moments.duel.waiting', {waitSeat: M.fight?.chooser});
       else if (M.seat && M.phase === 'resolving') t = CM.t('table.status.wait');
@@ -677,7 +683,8 @@
       selectSquare(i);
     });
     function previewOdds(i) {
-      if (!st.odds?.has(i) || st.oddsSq === i) return false;
+      if (st.oddsSq === i || (!st.odds?.has(i) &&
+          !(M.s?.mode === 'oblivion' && M.phase === 'play' && CM.session.canTry(M.selected, i)))) return false;
       st.oddsSq = i;
       paint();
       return true;
@@ -735,7 +742,7 @@
       const node = st.pieces[d.from];
       if (node && M.phase === 'play') {
         const to = sqAt(e.clientX, e.clientY);
-        const aiming = st.squares[to]?.classList.contains('is-target') && ranged(M.s, d.from, to, CM.session.armed());
+        const aiming = st.squares[to]?.classList.contains('is-target') && ranged(CM.session.boardView(), d.from, to, CM.session.armed());
         node.style.transform = aiming ? '' : `translate(${dx}px, ${dy}px)`;
       }
     });
@@ -767,9 +774,9 @@
       const node = st.pieces[d.from];
       const to = sqAt(e.clientX, e.clientY);
       if (to >= 0 && to !== d.from && M.phase === 'play' && M.selected === d.from &&
-          (CM.session.targets().all.includes(to) || CM.session.mergeTarget() === to)) {
+          (CM.session.targets().all.includes(to) || CM.session.mergeTarget() === to || CM.session.canTry(d.from, to))) {
         // A ranged drop aims from the origin. Restore that square before any preview or effects.
-        if (ranged(M.s, d.from, to, CM.session.armed())) snapHome(node, false);
+        if (ranged(CM.session.boardView(), d.from, to, CM.session.armed())) snapHome(node, false);
         selectSquare(to);
       }
       snapHome(node);
@@ -800,7 +807,7 @@
     }
     function startPreview(d) {
       endPreview(true);
-      if (ranged(M.s, d.from, d.to, CM.session.armed())) return;
+      if (ranged(CM.session.boardView(), d.from, d.to, CM.session.armed())) return;
       const node = st.pieces[d.from], cap = st.pieces[d.to];
       if (!node) return;
       place(node, d.to);
@@ -979,14 +986,14 @@
       const preview = st.preview;
       // When Drummer Boy refills the starting square, the pawn there is a new piece.
       const replacedAtSource = d.piece?.toLowerCase() === 'p' && d.card === 'drummer' && d.outcome !== 'defended' &&
-        M.s.b[d.to] === d.piece && M.lastMove?.effects?.some(e => e.kind === 'place' && e.at === d.from);
+        CM.session.boardView().b[d.to] === d.piece && M.lastMove?.effects?.some(e => e.kind === 'place' && e.at === d.from);
       const restorePreview = preview && (preview.from !== d.from || preview.to !== d.to ||
-        !replacedAtSource && M.s.b[preview.from] === preview.node.dataset.p);
-      const view = CM.fx?.enabled() && CM.fx.prepare(d, st.pieces, !!preview && !restorePreview, cell);
+        !replacedAtSource && CM.session.boardView().b[preview.from] === preview.node.dataset.p);
+      const view = !d.hidden && CM.fx?.enabled() && CM.fx.prepare(d, st.pieces, !!preview && !restorePreview, cell);
       endPreview(restorePreview); ask(false);
       if (d.card && M.s && M.s.mode === 'chaos' && (M.s.laws || []).includes(d.card) && !st.lawBy[d.card]) st.lawBy[d.card] = d.army;
       if (d.card && M.s && M.s.table === 'unhinged' && M.s.lastMove && M.s.lastMove.law) st.lawBy[d.card] = d.army;
-      reconcile(d.outcome === 'refused' ? null : d, !view || view.glide || view.ranged, replacedAtSource);
+      reconcile(d.outcome === 'refused' || d.hidden ? null : d, !d.hidden && (!view || view.glide || view.ranged), replacedAtSource);
       if (view) view.nodes = st.pieces;
       laws(true);
       objective(true);
@@ -1039,9 +1046,10 @@
       counts();
       if (CM.session.playerSeat() && d && d.roll) CM.shell.toast(d.roll.woke && cards[d.roll.woke] ? CM.t('table.toast.roll.wake', {rollSeat: d.seat, die: d.roll.die, wakeCard: d.roll.woke}) : CM.t('table.toast.roll.none', {rollSeat: d.seat, die: d.roll.die}));
     });
-    on('duel', () => { details.close(); endPreview(true); ask(false); paint(); bars(); });
+    on('illegal', () => { if (myTurn()) CM.shell.toast(CM.t('online.err.illegal')); });
+    on('duel', () => { details.close(); endPreview(true); ask(false); reconcile(null, false); paint(); bars(); });
     on('handoff', () => {
-      details.close();
+      details.close(); reconcile(null, false);
       paint(); bars(); status();
       // Under the duel layer the board keeps the mover's view: it shows the result before the curtain flips it.
       if (st.covered && st.coverKind !== 'duel') { adoptView(); paint(); }

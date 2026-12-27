@@ -68,7 +68,7 @@ CM.boardFx = (mount, unmount) => {
     clear();
     const before = pieces.map(n => n?.dataset.p || '');
     const ids = pieces.map(n => Number(n?.querySelector('.st-split')?.textContent) || 0);
-    const effects = CM.match.lastMove?.effects || [];
+    const effects = CM.session.moveView()?.effects || [];
     const ranged = effects.some(e => ['shot', 'burn', 'scorch'].includes(e.kind) && e.at === d.to);
     const shared = ids[d.to] && effects.some(e => e.kind === 'linked-loss' &&
       ids[e.at === d.to ? d.from : e.at] === ids[d.to]);
@@ -214,7 +214,7 @@ CM.boardFx = (mount, unmount) => {
     if (d.action) return crown(d, view);
     const swap = view.before[z] && side(view.before[z]) === side(p);
     const tunnel = d.card === 'tunnel', repel = d.outcome === 'defended';
-    const ashes = captured && !repel && p.toLowerCase() === 'n' && CM.match.s.b[a]?.toLowerCase() === 'p';
+    const ashes = captured && !repel && p.toLowerCase() === 'n' && CM.session.boardView().b[a]?.toLowerCase() === 'p';
     const kind = repel ? 'repel' : swap ? 'understudy' : tunnel ? 'tunnel' : captured ? 'capture' : 'move';
     const duration = {repel: 490, understudy: 360, tunnel: 600, capture: 390, move: 255}[kind];
     if (ashes) ash(a, view, d.card ? 450 : 430);
@@ -287,8 +287,8 @@ CM.boardFx = (mount, unmount) => {
   function crown(d, view) {
     const merge = d.action === 'merge';
     const a = merge ? d.to : d.from, z = merge ? d.from : d.to;
-    const b = merge ? view.before : CM.match.s.b;
-    const queen = piece(merge ? CM.match.s.b[a] : d.piece);
+    const b = merge ? view.before : CM.session.boardView().b;
+    const queen = piece(merge ? CM.session.boardView().b[a] : d.piece);
     scene(merge ? 'merge' : 'split', merge ? 440 : 430, ({draw, delta, hide, reduced}) => {
       const seam = 'M3 -53L-7 -14L6 -18L-6 8L3 3L-4 51';
       const crack = 'M-2 -27L-7 -14L6 -18L-6 8L3 3L-2 36';
@@ -420,7 +420,7 @@ CM.boardFx = (mount, unmount) => {
 
   function transform(e) {
     if (e.kind === 'linked-loss') return sharedLoss(e);
-    const {kind, at: target} = e, b = CM.match.s.b;
+    const {kind, at: target} = e, b = CM.session.boardView().b;
     const z = Array.isArray(target) ? target[0] : target;
     const mover = current?.d.to === z;
     const delay = mover && !current.glide ? (current.d.captured ? 238 : 200) : 0;
@@ -522,7 +522,7 @@ CM.boardFx = (mount, unmount) => {
           const k = ease(t, 0, .23) * (1 - fall(t));
           return [-80 * (1 - h(t)), -65 * (1 - h(t)), -40 * (1 - h(t)), k * (1 + .32 * arc(h(t))), 1, k];
         });
-        draw(z, piece(CM.match.s.b[z]));
+        draw(z, piece(CM.session.boardView().b[z]));
         draw(z, pair(path('M0 0Q25 10 32 -14L18 -16Q10 -4 0 0Z', wine, 2, 'url(#cloth)')) +
           path('M0 -11L8 0L0 11L-8 0Z', ink, 2, gold) + fill('M0 -9L0 0L-6 0Z', cream),
           t => [0, 4 - 40 * (1 - h(t)), 0, .82 * h(t) * (1 - fall(t))]);

@@ -321,6 +321,14 @@
         {pick: 'f3'}, {say: 'help.oblivion.say.1'}, {reply: 'f3-g5', chance: 75, roll: 0}, {say: 'help.oblivion.say.2'},
         {reply: 'h8-g8'}, {reply: 'f3-g5', chance: 75, roll: .25}, {reply: 'g8-h8'},
         {pick: 'g5'}, {say: 'help.oblivion.say.3'}, {reply: 'g5-f3', chance: 100, roll: 0}]}),
+    sniper: H('status', 'help.sniper.why',
+      [['time', 'help.sniper.duration', 'help.sniper.fine.1.text'],
+        ['check', 'help.label.check', 'help.sniper.fine.2.text'],
+        ['warn', 'help.label.danger', 'help.sniper.fine.3.text']],
+      {crop: 'c1:h8', board: 'Kh1 Bc1 qd6 kh8', steps: [
+        {pov: 'Black'}, {say: 'help.sniper.say.1'}, {move: 'c1-f4'}, {say: 'help.sniper.say.2'},
+        {reply: 'd6-e5'}, {reply: 'f4-e5'}, {say: 'help.sniper.say.3'},
+        {reply: 'h8-h7'}, {say: 'help.sniper.say.4'}, {reply: 'h1-g1'}]}),
     bomb: H('board', 'help.bomb.why',
       [['warn', 'help.label.thethrone', 'help.bomb.fine.1.text'],
         ['check', 'help.label.safe', 'help.bomb.fine.2.text'],
@@ -448,6 +456,12 @@
         if (tradeFx.length) {
           results = results.concat(applyEffects({s: n, hands: {}, decks: {}, used: {}}, 'White', tradeFx, random));
           for (const r of results) if (r.kind === 'trade' && (r.a == null || !inCrop(crop, r.a) || !inCrop(crop, r.b))) err('the trade leaves the crop or finds no pair');
+        }
+        if (id === 'sniper') {
+          const visible = sniperView(n, pov);
+          events.push({t: 'snapshot', board: visible.b.slice(), status: visible.status || []});
+          state = n;
+          continue;
         }
         events.push({t: 'move', from: a, to: b, card: card || null, swap, banner: st.banner ? CM.t(st.banner) : null, place: place >= 0 ? nameOf(place) : null,
           placements: placementsList, before: state.b.slice(), mid, after: n.b.slice(), effects: results,
@@ -664,6 +678,9 @@
           }
           cur = ev.status; ctx.badges(cur);
           await ctx.wait(350);
+        } else if (ev.t === 'snapshot') {
+          ctx.clear(); ctx.load(ev.board); cur = ev.status; ctx.badges(cur);
+          await ctx.wait(650);
         } else if (ev.t === 'banner') await ctx.banner(ev.text);
         else if (ev.t === 'clock') { if (ctx.clock) await ctx.clock(); }
         else if (ev.t === 'pov') await ctx.pov(ev.side);
@@ -737,7 +754,10 @@
       if (pick) { b.select(pick.sq); b.marks(pick.targets); }
       if (mv && mv.action !== 'cast') b.path(mv.from, mv.to);
       const splitStep = sim.events.findIndex(e => e.action === 'cast');
-      const afterText = splitStep < 0 ? captions.at(-1) : CM.t('help.split.say.2');
+      const concealStep = sim.events.findIndex(e => e.t === 'snapshot');
+      if (concealStep >= 0) b.pov(sim.pov).catch(() => {});
+      const afterText = concealStep >= 0 ? CM.t('help.sniper.say.2') :
+        splitStep < 0 ? captions.at(-1) : CM.t('help.split.say.2');
       const hs = strip(true), ck = clock(true);
       const a = context(after, {dead: false}, true, {hand: hs, clock: ck && ck.show});
       before.setAttribute('aria-label', CM.t('help.before', {text: captions[0]}));
@@ -749,7 +769,8 @@
       host.querySelector('[data-a]').append(after);
       if (hs) host.querySelector('.ch__stills').after(hs.el);
       if (ck) host.querySelector('.ch__stills').after(ck.el);
-      const shown = splitStep < 0 ? sim.events : sim.events.slice(0, splitStep + 1);
+      const until = Math.max(concealStep, splitStep);
+      const shown = until < 0 ? sim.events : sim.events.slice(0, until + 1);
       perform(a, shown.length).then(() => { a.clear(); const last = shown.findLast(e => e.t === 'move'); if (last) a.last(last.from, last.to); }).catch(() => {});
       return api;
     }

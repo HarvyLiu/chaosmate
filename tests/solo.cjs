@@ -615,3 +615,66 @@ test('silent worker returns a complete fallback; failures, deadline and route ex
   assert.equal((await restarting).committed, false);
   assert.equal(M.history.length, 0);
 });
+
+test('Solo projects Sniper for the planner and retries only against the authority', async () => {
+  const {S, M, begin, board, computer, settle, solo, soloPlanner, bus} = app();
+  const events = [];
+  bus.on('move', move => events.push(move));
+  begin('White', () => .5);
+  const setup = at => board({a8:'k', h1:'K', g8:'r', h6:'p', [at]:'B'}, {
+    turn:'Black', status:[{kind:'concealed',at:sq(at),owner:'White',seat:'White',plies:5}]
+  });
+  setup('g5');
+  const snapshot = plain(S.computerPosition().snapshot);
+  assert.equal(snapshot.state.b[sq('g5')], '');
+  assert.equal(snapshot.state.status, undefined);
+  assert.equal(S.boardView().b[sq('g5')], 'B', 'human caster keeps their bishop on screen');
+  const blocked = move('g8','g3');
+  assert.ok(soloPlanner.accepts(snapshot, blocked));
+  assert.equal(computer(blocked), false);
+  assert.equal(M.history.length, 0);
+  setup('f4');
+  assert.deepEqual(plain(S.computerPosition().snapshot), snapshot);
+  setup('g5');
+  const result = await solo.playTurn({minThink: 0, maxThink: 1000, createWorker: () => ({
+    postMessage() { queueMicrotask(() => this.onmessage({data: {action: blocked, done: true}})); },
+    terminate() {}
+  })});
+  assert.ok(result.committed);
+  assert.equal(M.history.length, 1);
+  assert.notEqual(events[0].to, sq('g3'));
+  assert.ok(settle());
+});
+
+test('Solo human receives a redacted computer Sniper cast', () => {
+  const {S, M, begin, board, computer, settle, bus} = app();
+  const events = [];
+  bus.on('move', event => events.push(event));
+  begin('Black', () => .5);
+  board({a8:'k', h1:'K', c1:'B', g8:'r'});
+  M.hands.White = ['sniper'];
+  assert.ok(computer(move('c1','g5','sniper')));
+  assert.equal(events[0].to, null);
+  assert.equal(S.moveView().from, null);
+  assert.ok(settle());
+  assert.equal(S.boardView().b[sq('g5')], '');
+  assert.equal(S.historyView()[0].hidden, true);
+  assert.equal(M.s.b[sq('g5')], 'B');
+});
+
+test('Standard timeout abandons a speculative promotion to an empty diagonal', () => {
+  const {S, M, settings, begin, board, advance} = app();
+  settings.set({clock:'move', moveSec:15});
+  begin('White', () => 0);
+  board({h8:'k', h1:'K', b7:'P', e6:'b'}, {
+    status:[{kind:'concealed',at:sq('e6'),owner:'Black',seat:'Black',plies:5}]
+  });
+  assert.ok(S.select(sq('b7')));
+  assert.ok(S.select(sq('a8')));
+  assert.equal(M.phase, 'promote');
+  advance(15100);
+  assert.ok(S.tick());
+  assert.equal(M.s.b[sq('a8')], '');
+  assert.equal(M.history.length, 1);
+  assert.equal(M.lastMove.timeout, true);
+});

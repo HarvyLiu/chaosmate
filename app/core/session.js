@@ -51,6 +51,20 @@
   const activeSeat = () => M.s ? controller(M.s, M.s.turn) : null;
   const armyOf = seat => M.s ? SEATS.find(army => controller(M.s, army) === seat) : null;
   const playerSeat = () => M.humanSeat || M.seat;
+  const viewer = () => M.spectator ? null : playerSeat() ||
+    (M.phase === 'resolving' || M.phase === 'over' ? M.lastMove?.seat || activeSeat() :
+      ['duel', 'handoff'].includes(M.phase) ? null : activeSeat());
+  const projections = new WeakMap();
+  function boardView() {
+    const s = M.s, seat = viewer();
+    if (link || !s?.status?.some(x => x.kind === 'concealed')) return s;
+    let bySeat = projections.get(s);
+    if (!bySeat) projections.set(s, bySeat = new Map());
+    if (!bySeat.has(seat)) bySeat.set(seat, sniperView(s, seat));
+    return bySeat.get(seat);
+  }
+  const moveView = () => link ? M.lastMove : sniperMoveView(M.lastMove, viewer());
+  const historyView = () => link ? M.history : M.history.map(move => sniperMoveView(move, viewer()));
   const playerTurn = () => !M.spectator && (!playerSeat() || activeSeat() === playerSeat());
   const settleToken = () => M.humanSeat ? {generation, ply: M.history.length} : null;
   const currentPly = token => !!token && token.generation === generation && token.ply === M.history.length;
@@ -66,8 +80,10 @@
   const openingClockHeld = () => !!M.s && M.clock === 'game' && !M.history.length && !M.lastMove && (!link || !clockBase?.running);
 
   function movable(sq) {
-    return M.phase === 'play' && !!M.s && armed() !== SPLIT_CROWN && side(M.s.b[sq]) === M.s.turn &&
-      (splitPartner(M.s, sq) >= 0 || availableMoves(sq, armed()).length > 0);
+    const s = boardView(), card = armed(), p = s?.b[sq];
+    return M.phase === 'play' && !!s && card !== SPLIT_CROWN && side(p) === s.turn &&
+      (splitPartner(s, sq) >= 0 || availableMoves(sq, card).length > 0 ||
+       s.sniperFog && (!PIECE_OF[card] || PIECE_OF[card].includes(p.toLowerCase())));
   }
   function tutorialMove(from, to, card) {
     if (M.history.length === 0) return from === E2 && to === E4 && !card;
@@ -82,10 +98,11 @@
   }
   function castTargets() {
     if (M.phase !== 'play' || armed() !== SPLIT_CROWN || !playable(SPLIT_CROWN)) return [];
-    return M.selected < 0 ? Array.from(actionBases(M.s, SPLIT_CROWN), action => action.from) : castSquares(M.s, M.selected);
+    const s = boardView();
+    return M.selected < 0 ? Array.from(actionBases(s, SPLIT_CROWN), action => action.from) : castSquares(s, M.selected);
   }
   function availableMoves(from, card) {
-    const all = legal(M.s, from, card);
+    const all = legal(boardView(), from, card);
     if (M.mode !== 'tutorial' || !playerTurn()) return all;
     return all.filter(to => tutorialMove(from, to, card));
   }
@@ -94,13 +111,13 @@
     if (!M.s || from < 0) return {all: [], cardOnly: []};
     const card = armed(), all = availableMoves(from, card);
     if (!card) return {all, cardOnly: []};
-    const ordinary = legal(M.s, from);
+    const ordinary = legal(boardView(), from);
     return {all, cardOnly: all.filter(j => !ordinary.includes(j))};
   }
   function mergeTarget() {
     if (M.phase !== 'play' || !M.s || armed() === SPLIT_CROWN) return -1;
-    const to = splitPartner(M.s, M.selected);
-    return to >= 0 && mergeLegal(M.s, M.selected, to) ? to : -1;
+    const s = boardView(), to = splitPartner(s, M.selected);
+    return to >= 0 && mergeLegal(s, M.selected, to) ? to : -1;
   }
   function shuffled(list) { // same Fisher–Yates as game.js shuffle(), with an injectable RNG
     const a = list.slice();
@@ -139,7 +156,9 @@
       const {from, to, promo = M.promotion?.choices[0]} = M.placing || M.promotion, card = armed() || null;
       const choices = picks(M.s, from, to, promo || undefined, card || undefined);
       action = {t: 'move', from, to, promo, card, place: choices.length ? choices[Math.floor(random() * choices.length)] : null};
-    } else {
+      if (!actionLegal(M.s, action, M.hands[seat], M.used[seat])) action = null;
+    }
+    if (!action) {
       action = randomAction(M.s, random, M.hands[seat].filter(id => playable(id)));
       if (action) M.held = M.hands[seat].indexOf(actionCard(action));
     }
@@ -256,6 +275,18 @@
     return true;
   }
 
+  function canTry(from, to) {
+    const s = boardView(), card = armed();
+    if (!s?.sniperFog || !inBoard(from) || !inBoard(to) || side(s.b[from]) !== s.turn ||
+        card === SPLIT_CROWN || card && (!cardReady(s, card, M.used[activeSeat()]) ||
+          PIECE_OF[card] && !PIECE_OF[card].includes(s.b[from].toLowerCase()))) return false;
+    if (targets(s, from, card).includes(to)) return true;
+    if (!isPawn(s.b[from]) || s.b[to] || from === to) return false;
+    const b = s.b.slice();
+    b[to] = armyPiece('b', enemy(s.turn));
+    return targets({...s, b}, from, card).includes(to);
+  }
+
   function select(sq, choice) {
     if (!playerTurn()) return false;
     if (M.phase !== 'play') return false;
@@ -277,16 +308,16 @@
       emit('merge-choice', {from, to: sq});
       return true;
     }
-    if (ordinary) {
+    if (ordinary || canTry(M.selected, sq)) {
       const from = M.selected;
       if (M.s.b[from].toLowerCase() === 'p' && (sq < 8 || sq > 55)) {
         M.phase = 'promote'; // the clock keeps running while the player picks a piece
-        M.promotion = {from, to: sq, choices: promotionChoices(M.s, from, sq, armed())};
+        M.promotion = {from, to: sq, choices: ordinary ? promotionChoices(boardView(), from, sq, armed()) : PROMOTIONS.slice()};
         emit('promote', {...M.promotion});
       } else proceed(from, sq);
       return true;
     }
-    M.selected = sq !== M.selected && (movable(sq) || splitPartner(M.s, sq) >= 0) ? sq : -1;
+    M.selected = sq !== M.selected && (movable(sq) || splitPartner(boardView(), sq) >= 0) ? sq : -1;
     emit('select', {sq: M.selected});
     return true;
   }
@@ -326,7 +357,7 @@
   // A pick phase follows when engine picks() offers squares: kind 'place' (Drummer Boy's pawn), 'snare' (Snare's hidden
   // square), 'convert' (a charmed queen's neighbour) or 'fuse' (Here Be Dragons: the bishop to lose); every other move goes on.
   function proceed(from, to, promo) {
-    const card = armed(), squares = picks(M.s, from, to, promo || undefined, card || undefined);
+    const card = armed(), squares = picks(boardView(), from, to, promo || undefined, card || undefined);
     if (!squares.length) return attempt(moveIntent(from, to, promo));
     const kind = card === 'drummer' ? 'place' : card === 'snare' ? 'snare' : card === 'dragon' ? 'fuse' : 'convert';
     M.promotion = null;
@@ -366,7 +397,7 @@
   function computerPosition() {
     const token = soloToken();
     if (!computerTurn(token)) return null;
-    const seat = activeSeat(), s = M.s;
+    const seat = activeSeat(), s = sniperView(M.s, seat);
     const status = (s.status || []).filter(x => x.kind !== 'trap' || x.seat === seat).map(x => {
       const {kind, at, owner, seat: ownerSeat, plies, n, id, power} = x;
       return {kind, at, ...(owner != null && {owner}), ...(ownerSeat != null && {seat: ownerSeat}),
@@ -381,7 +412,7 @@
         state: {b: s.b.slice(), turn: s.turn, rights: s.rights, ep: s.ep, mode: s.mode,
           woken: s.woken.slice(), table: s.table, laws: s.laws?.slice(), loanMask: s.loanMask,
           swapped: s.swapped, splitId: s.splitId, losses: s.losses && {...s.losses},
-          ...(s.sealedCenter && {sealedCenter: true}), ...(status.length && {status})},
+          ...(s.sealedCenter && {sealedCenter: true}), ...(Object.hasOwn(s, 'sniperFog') && {sniperFog: s.sniperFog, oblivionGuaranteed: s.oblivionGuaranteed}), ...(status.length && {status})},
         // The previous mover is public and determines whether a control card can be played.
         previousSeat: s.lastMove?.mover ?? null,
         hand: M.hands[seat].slice(), used: {White: M.used.White.slice(), Black: M.used.Black.slice()},
@@ -395,14 +426,19 @@
   function validateAndAttempt(action) {
     const {t, from, to, card = null, promo = null, place = null} = action;
     const intent = t === 'cast' || t === 'merge' ? {t, from, to} : {t, from, to, card, promo, place};
-    const seat = activeSeat(), g = generation, ply = M.history.length;
-    return actionLegal(M.s, intent, M.hands[seat], M.used[seat]) && g === generation &&
-      ply === M.history.length && M.phase === 'play' && seat === activeSeat() && attempt(intent);
+    return M.phase === 'play' && attempt(intent);
   }
   // Only an ordinary move can open a duel. The clock stops before a local action commits.
   function attempt(action) {
     if (link) return onlineAttempt(action);
     if (M.mode === 'tutorial' && playerTurn() && (action.t !== 'move' || !tutorialMove(action.from, action.to, action.card))) return false;
+    const acting = activeSeat();
+    if (!timedOut && !actionLegal(M.s, action, M.hands[acting], M.used[acting])) {
+      M.promotion = null; M.placing = null; M.phase = 'play';
+      emit('select', {sq: M.selected});
+      emit('illegal', {});
+      return false;
+    }
     if (pause()) return false;
     M.promotion = null; M.placing = null;
     const {t, from, to, promo, card, place: at} = action;
@@ -413,8 +449,9 @@
       M.phase = 'duel';
       M.fight = {
         from, to, promo: promo || null, place: at == null ? null : at, card: card || null, army, attacker,
+        privacy: sniperSecrets(M.s, M.s, action, []),
         defender: controller(M.s, enemy(army)), chooser: attacker, round: 1,
-        ...duelStart(M.s, from, to), choices: [], last: null, hit: null, end: null, live: M.mode === 'solo' || duelLive
+        ...duelStart(M.s, from, to), fighters: [M.s.b[from], M.s.b[to]], choices: [], last: null, hit: null, end: null, live: M.mode === 'solo' || duelLive
       };
       emit('duel', duelDetail('choose'));
       return true;
@@ -424,9 +461,9 @@
   }
   function duelDetail(stage, extra) {
     const f = M.fight;
-    return {stage, seat: f.chooser, attacker: f.attacker, defender: f.defender, army: f.army,
-      from: f.from, to: f.to, h: f.h.slice(), max: (f.max || f.h).slice(), round: f.round, last: f.last && f.last.slice(),
-      hit: f.hit ? f.hit.slice() : null, end: f.end || null, ...(f.live ? {live: true} : {}), ...extra};
+    return sniperFightView({stage, seat: f.chooser, privacy: f.privacy, attacker: f.attacker, defender: f.defender, army: f.army,
+      from: f.from, to: f.to, ...(f.privacy && {fighters: f.fighters}), h: f.h.slice(), max: (f.max || f.h).slice(), round: f.round, last: f.last && f.last.slice(),
+      hit: f.hit ? f.hit.slice() : null, end: f.end || null, ...(f.live ? {live: true} : {}), ...extra}, playerSeat());
   }
   // Round rules live in the engine (duelRound, section 6.3): Strike beats Guard, Guard beats Special, Special beats
   // Strike; a double knockout is defended; after DUEL_ROUNDS the higher share of health wins, ties defended.
@@ -513,15 +550,17 @@
     M.selected = M.held = -1; M.promotion = null; M.placing = null; M.fight = null; last = null;
     M.phase = 'resolving';
     const world = card && cards[card][0] === 5 ? card : null, replaced = world ? s0.mode || null : null;
-    M.lastMove = {...record, gain, scorer,
+    const privacy = sniperSecrets(s0, s, s.lastMove.outcome === 'refused' ? {...action, card: null} : action, effects);
+    M.lastMove = {...record, gain, scorer, ...(privacy && {privacy}),
       world, replaced, dealt, roll, bonusMs: s.lastMove.clockBonusMs, effects, timeout: wasTimeout};
     const move = publicMove(record, M.history.length + 1);
-    M.history.push(move);
+    M.history.push(move.bomb && privacy ? {...move, privacy} : move);
     const g = generation;
     dispatching = true;
     try {
-      emit('move', {...move, gain});
-      for (const e of effects) if (g === generation) emitEffect(e);
+      const {effects: visibleEffects, ...visibleMove} = sniperMoveView({...move, gain, effects}, viewer(), privacy);
+      emit('move', visibleMove);
+      for (const e of visibleEffects) if (g === generation) emitEffect(e);
       if (world && g === generation) emit('world', {id: world, replaced});
       if ((dealt || roll) && g === generation) emit('draw', {seat, id: M.humanSeat && seat !== M.humanSeat ? null : drawn, roll});
       if (expiredOffer && g === generation) emit('draw-offer', null);
@@ -545,7 +584,7 @@
     if (M.result) { finishMatch(); return true; }
     if (M.mode === 'solo') return readySoloPly();
     M.phase = 'handoff';
-    emit('handoff', {to: activeSeat(), army: M.s.turn, from: M.lastMove.seat, move: {...M.lastMove}});
+    emit('handoff', {to: activeSeat(), army: M.s.turn, from: M.lastMove.seat, move: sniperMoveView(M.lastMove, activeSeat())});
     return true;
   }
 
@@ -796,7 +835,7 @@
     : CM.t(id === 'potion' ? 'rules.potion.preview' : 'rules.dragon.preview');
   CM.session = {
     start: begin, select, submit, arm, promote, place, reveal, duelChoose, duelEnd, duelMode, resign, offerDraw, respondDraw, tick, quit, settle,
-    activeSeat, armyOf, playable, targets: moveTargets, movable, armed, castTargets, mergeTarget, openingClockHeld, onlineClockSeat,
+    activeSeat, armyOf, playable, boardView, moveView, historyView, canTry, targets: moveTargets, movable, armed, castTargets, mergeTarget, openingClockHeld, onlineClockSeat,
     attach, detach, receive, fromView,
     startSolo, rematchSolo, readySolo, soloToken, soloCurrent, computerTurn, computerPosition, submitComputer, playerSeat,
     startTutorial, tutorialCue, settleToken

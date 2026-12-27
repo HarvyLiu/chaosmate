@@ -42,7 +42,7 @@ async function clickTile(page, id) { await scrollTileIntoView(page, id); const {
 async function desktop() {
   const page = await openCollection({width: 1440, height: 900});
   try {
-    ok(await page.eval('document.querySelectorAll(".cl-tile").length') === 47, '47 tiles');
+    ok(await page.eval('document.querySelectorAll(".cl-tile").length') === 48, '48 tiles');
     ok(await page.eval(() => {
       const treaty = document.querySelector('.cl-tile[data-id=swap]');
       return treaty.classList.contains('is-out') &&
@@ -148,7 +148,7 @@ async function desktop() {
     ok(rare.length === 10 && await page.eval(ids => ids.every(id => cards[id][0] === 1), rare), 'Rare chip narrows the grid: ' + rare.length);
     // Kind chips (cards-v2 section 3): All + six kinds with counts; rarity and kind combine; Movement opens the piece row.
     const kinds = await page.eval('[...document.querySelectorAll("[data-kind]")].map(b => b.textContent.trim())');
-    ok(JSON.stringify(kinds) === JSON.stringify(['All', 'Movement 23', 'Status 7', 'Board 6', 'Hand 3', 'Tempo 3', 'Worlds 5']), 'Kind chips with counts: ' + kinds.join(', '));
+    ok(JSON.stringify(kinds) === JSON.stringify(['All', 'Movement 23', 'Status 8', 'Board 6', 'Hand 3', 'Tempo 3', 'Worlds 5']), 'Kind chips with counts: ' + kinds.join(', '));
     ok(await page.eval('!!document.querySelector(".cl-kinds .glide-thumb")'), 'Kind chips glide');
     await page.click('[data-kind="Hand"]'); await page.wait(400);
     ok(JSON.stringify(await page.eval(visibleTiles)) === '["found"]', 'Rare + Hand shows Lost and Found only');
@@ -165,13 +165,13 @@ async function desktop() {
     await page.click('[data-kind="Worlds"]'); await page.wait(400);
     ok((await page.eval(visibleTiles)).length === 5 && await page.eval('document.querySelector("[data-pieces]").hidden && document.querySelector("[data-piece=\'\']").getAttribute("aria-pressed") === "true"'), 'another kind clears the piece and hides its row');
     await page.click('[data-kind=""]'); await page.wait(400);
-    ok((await page.eval(visibleTiles)).length === 47, 'Kind All shows every card');
+    ok((await page.eval(visibleTiles)).length === 48, 'Kind All shows every card');
     await page.eval('document.querySelector("[data-search]").focus()');
     for (const ch of 'boots') await page.key(ch);
     await page.wait(50);
     ok(JSON.stringify(await page.eval(visibleTiles)) === '["boots"]', 'search narrows to Rain Boots');
     await page.key('Escape'); await page.wait(50);
-    ok((await page.eval(visibleTiles)).length === 47, 'Escape clears the search');
+    ok((await page.eval(visibleTiles)).length === 48, 'Escape clears the search');
     // Jester is the seventh rank and uses the harlequin dot.
     ok(await page.eval('document.querySelectorAll(".cl-chip[data-filter]").length') === 8 && await page.eval('document.querySelectorAll(".cl-quota__item").length') === 7, 'seven rarity chips (plus All) and seven quota items');
     await page.click('[data-filter="6"]'); await page.wait(400);
@@ -279,7 +279,7 @@ async function sizes() {
         ok(await page.eval('!document.querySelector(".cl").classList.contains("is-kind-open")'), '844: Escape closes the popover');
         await page.tap(...Object.values(await page.center('[data-kind-toggle]'))); await page.wait(120);
         await page.tap(...Object.values(await page.center('[data-kind=""]'))); await page.wait(400);
-        ok(!(await page.eval('document.querySelector(".cl").classList.contains("is-kind-open")')) && (await page.eval(visibleTiles)).length === 47, '844: Kind All shows every card and closes the popover');
+        ok(!(await page.eval('document.querySelector(".cl").classList.contains("is-kind-open")')) && (await page.eval(visibleTiles)).length === 48, '844: Kind All shows every card and closes the popover');
         await page.tap(...Object.values(await page.center('[data-filter="-1"]'))); await page.wait(80);
         await page.tap(...Object.values(await page.center('[data-search-toggle]'))); await page.wait(80);
         ok(await page.eval('document.activeElement === document.querySelector("[data-search]") && document.querySelector("[data-search-toggle]").getAttribute("aria-expanded") === "true"'), '844: search icon expands and focuses the field');

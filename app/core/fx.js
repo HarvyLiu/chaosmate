@@ -508,11 +508,11 @@
   function onMove(d) {
     boardFx.move(d);
     if (d.outcome === 'refused') return; // Status effects still arrive on their own events.
-    const M = CM.match, s = M.s, rank = d.card && cards[d.card] ? cards[d.card][0] : -1;
+    const M = CM.match, s = CM.session.boardView(), rank = d.card && cards[d.card] ? cards[d.card][0] : -1;
     const land = reduced() ? 0 : LAND;
     if (d.card && d.card !== NUCLEAR_BOMB) showOpponentCard(d);
     note(d.card ? `cast:${rank}` : 'move');
-    const lm = M.lastMove, rangedHit = !!(lm && lm.from === d.from && lm.to === d.to && (lm.effects || []).some(x => RANGED.has(x.kind) && x.at === d.to));
+    const lm = CM.session.moveView(), rangedHit = !!(lm && lm.from === d.from && lm.to === d.to && (lm.effects || []).some(x => RANGED.has(x.kind) && x.at === d.to));
     const landed = CARD_STATUS[d.card] && d.outcome !== 'defended' && s && (s.status || []).some(x => x.kind === CARD_STATUS[d.card] && x.at === d.to);
     if (rank >= 0 && rank < 5) sound('cast', rank); else sound('move');
     if (rank >= 1 && rank < 5 && d.card !== 'tunnel') trail(d.from, d.to, colour(rank));
@@ -588,7 +588,7 @@
       // Only a sprung snare (public: it kills the piece) gets the VFX v2 spring; a cleared one keeps the quiet ring.
       note('spring');
       later(() => { if (e.result === 'sprung') statusFx('spring', e.at, e); else ring(e.at, rootVar('--st-snare', '#4fb3a9'), {scale: 1.5, dur: 520}); }, land);
-    } else if (e.kind === 'linked-loss' && M.lastMove?.effects?.some(f =>
+    } else if (e.kind === 'linked-loss' && CM.session.moveView()?.effects?.some(f =>
       f.kind === 'pawn-wipe' && f.linked?.some(x => x.at === e.at && x.piece === e.piece))) {
       return; // Starburst draws these pieces with the pawns.
     } else if (e.kind === 'defect' ? Array.isArray(e.at) :
@@ -654,7 +654,7 @@
     recent = {from: d.from, to: d.to};
     play(onMove, d);
     const wipe = d.card === NUCLEAR_BOMB && d.outcome !== 'refused' &&
-      CM.match.lastMove?.effects?.find(e => e.kind === 'pawn-wipe');
+      CM.session.moveView()?.effects?.find(e => e.kind === 'pawn-wipe');
     if (wipe && d.bomb) play(() => {
       // A deferred duel result can be superseded while the fight layer is still open.
       if (CM.match.history.at(-1)?.seq === d.seq) starburst(wipe, d.bomb);

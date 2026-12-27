@@ -1153,3 +1153,59 @@ test('Split Crown merge-only checks stay live, and a Standard flag beats a late 
   assert.equal(late.room.m.s.b[54], 'Q');
   assert.equal(late.room.m.history.length, 2);
 });
+
+test('Sniper rejects a hidden obstruction and protects live views and late history', () => {
+  let {room} = start(BULLET);
+  const at = sq => (8 - Number(sq[1])) * 8 + 'abcdefgh'.indexOf(sq[0]);
+  const s = room.m.s;
+  s.b.fill('');
+  s.rights = '';
+  for (const [sq, p] of Object.entries({h1:'K', a8:'k', c1:'B', g8:'r', h6:'p'})) s.b[at(sq)] = p;
+  room.m.hands.White = ['sniper'];
+  room.watch = 'code';
+  const cast = go(room, 'White', mv(room, at('c1'), at('g5'), 'sniper'), T0 + 1000);
+  room = cast.room;
+  const white = msgsTo(cast.out, 'White', 'update').at(-1), black = msgsTo(cast.out, 'Black', 'update').at(-1);
+  assert.equal(white.view.s.b[at('g5')], 'B');
+  assert.equal(white.events.find(e => e.name === 'move').detail.from, at('c1'));
+  for (const state of [black.view, R.watchWelcome(room, T0 + 1500).view]) {
+    assert.equal(state.s.b[at('g5')], '');
+    assert.equal(state.s.status.length, 0);
+    assert.deepEqual([state.lastMove.from, state.lastMove.to, state.lastMove.card], [null, null, 'sniper']);
+    assert.equal('privacy' in state.lastMove, false);
+  }
+  assert.equal(black.events.find(e => e.name === 'move').detail.to, null);
+  const before = json(room);
+  const rejected = go(room, 'Black', mv(room, at('g8'), at('g3')), T0 + 2000);
+  assert.deepEqual(errorsIn(rejected.out), ['illegal']);
+  assert.deepEqual(rejected.room.m.s, before.m.s);
+  assert.deepEqual(rejected.room.m.hands, before.m.hands);
+  assert.deepEqual(rejected.room.m.history, before.m.history);
+  assert.equal(rejected.room.v, before.v);
+  assert.equal(rejected.room.m.running, 'Black');
+  const capture = go(rejected.room, 'Black', mv(room, at('h6'), at('g5')), T0 + 2500);
+  assert.equal(capture.room.m.s.b[at('g5')], 'p');
+  const watch = R.watchWelcome(capture.room, T0 + 3000);
+  assert.equal(watch.view.history[0].to, null);
+  assert.equal(watch.view.history[1].captured, 'B');
+});
+
+test('Sniper in Trial by Combat masks the pending fight and all duel events', () => {
+  let {room} = start(BULLET);
+  Object.assign(room.m.s, {rights: '', mode: 'duel'});
+  room.m.s.b.fill('');
+  Object.assign(room.m.s.b, {0:'k', 30:'p', 58:'B', 63:'K'});
+  room.m.hands.White = ['sniper'];
+  room.watch = 'code';
+  const opened = go(room, 'White', mv(room, 58, 30, 'sniper'), T0 + 1000);
+  assert.equal(opened.room.m.phase, 'duel');
+  const publicFight = R.watchWelcome(opened.room, T0 + 1100).view.fight;
+  assert.deepEqual([publicFight.from, publicFight.to, publicFight.hidden], [null, null, true]);
+  assert.equal(msgsTo(opened.out, 'White', 'update').at(-1).view.fight.from, 58);
+  const black = msgsTo(opened.out, 'Black', 'update').at(-1);
+  assert.equal(black.view.fight.to, null);
+  assert.equal(black.events[0].detail.from, null);
+  const sealed = go(opened.room, 'White', {t:'duel', v: opened.room.v, pick:0}, T0 + 1200);
+  const round = go(sealed.room, 'Black', {t:'duel', v: sealed.room.v, pick:1}, T0 + 1300);
+  assert.equal(msgsTo(round.out, 'Black', 'update').at(-1).events[0].detail.to, null);
+});

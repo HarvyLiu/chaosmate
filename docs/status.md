@@ -1,11 +1,30 @@
 # Chaosmate status
 
-## Current milestone — Online lobby Ready built locally
+## Current milestone — Sniper built locally
+
+- Built the approved design from `3a836bf` in a fresh Balanced main session with zero subagents. Sniper is a Legendary Status card. Its bishop stays on the authoritative board, and the caster retains the full move through changes of army control. Concealment ticks on completed plies, including refusals. Capture of an enemy queen resets it to two plies. Conversion ends that bishop's concealment when it changes armies.
+- The committed position supplies temporary check and Oblivion safety reveals. The acting seat's projection drives hints, preview and the actual refusal roll. The full board decides legality. Rejected guesses keep the clock running and preserve the card, board and history. A Standard timeout validates an unfinished speculative promotion or placement before it can commit.
+- Pass & Play hides coordinates in the handoff and incoming seat's history. Solo receives a detached view and retries projected moves against the authority. Online redacts board state, move and duel events, effects and reconnect history for each recipient, including spectators. History retains its original privacy after reveal, capture and expiry.
+- Added the Collection artwork and a bilingual demo from the opposing view. Traditional Chinese went through the translation importer. Reviewed the live table, handoff and Collection help in Chrome at 390 px in English and Traditional Chinese.
+- Passed 234 engine, fighter and Solo tests, 131 Worker unit tests, 26 local Worker integration cases, 62 strict i18n checks, 282 bilingual DOM checks and 15 help rules checks. The focused Online browser audit passed 36 checks across caster, opponent and spectator, including reconnect and a guessed pawn capture. Browser regressions passed 137 Solo and Setup checks, 268 Table checks, 104 Collection checks, 187 Title checks and the smoke suite with 363 local and 135 Online flow checks.
+- Release requires the site and matching Worker engine `4f3d4299`. The build boundary is local. Physical-phone playtesting and the deployed lobby check remain open. [Approved visibility rules](design/oblivion-nuclear-bomb-sniper.md#approved-visibility-rules)
+
+## Sniper visibility design approved
+
+- Moved Sniper ahead of the physical-phone playtest. Harvy approved revealing only the checking bishop's current square and the Oblivion safety reveal. Oblivion uses the acting player's visible position for both preview and resolution. A concealed bishop that would check the acting king after a no-move status tick is revealed before the odds are shown.
+- Harvy chose the Balanced main-session workflow with zero subagents. Start the build in a fresh session from the approved rules and checks, including plausible hidden captures, rejected attempts, opponent and spectator views, reconnect, Pass & Play and Solo. The design review traced the no-move tick and checked the scoped diff for whitespace errors. Game verification follows in the build. [Approved Sniper visibility rules](design/oblivion-nuclear-bomb-sniper.md#approved-visibility-rules)
+
+## Online lobby Ready released
+
+- Released the verified tree from `bf903d8` through PR #7. **Engine and strict i18n** passed, and the PR merged into protected `main` as `36add56`. Vercel marked production Ready and all six checked runtime files matched. The existing Worker still serves engine `f4d711b1`. [Merged PR](https://github.com/HarvyLiu/chaosmate/pull/7) · [Vercel deployment](https://vercel.com/noisygamblerh-6796/chaosmate/HqNnwZEx5nSUftxo31zWKsZPuFKs)
+- Verified the production flow at 390 px. An English host created a room with a short deck and a Traditional Chinese guest pressed Ready first. The host completed the deck in Collection, returned to the same room, and pressed Ready. Both clients synced e2–e4, then ended the test match and left. Physical-phone testing remains open. [Production site](https://chaosmate.vercel.app)
+
+## Online lobby Ready built locally
 
 - Reproduced the production host issue in a 390 px Chrome lobby. Creating a room automatically sent the host's deck and marked the host Ready. Edit deck and Ready were then locked.
 - Built the approved lobby flow in Balanced mode in the main session. The host can create a room with an unfinished deck, share the code, and return from Collection to the same lobby. Both players submit their decks by pressing Ready. The room starts after both valid submissions. The lobby puts deck controls and Ready ahead of match details and spectator settings so they stay visible on phones.
 - The full Online browser audit passed 6,605 checks. After reordering the lobby panels, Classic and phone passed 1,005 checks and the final focused phone regression passed 39. The phone audit checks the guest pressing Ready first, the host returning from Collection with a complete deck, and the match starting after the host presses Ready. Reviewed the 390 px Chrome capture. The engine, fighter and Solo suite passed 226, Setup passed 187, strict i18n passed 62 and bilingual DOM passed 278. Smoke passed 18 in each motion mode, with 363 Pass & Play and 135 Online flow checks each.
-- The change is client-side and uses the existing Worker readiness protocol with engine `f4d711b1`. Next is review and site deployment. Physical-phone testing remains open.
+- The change is client-side and uses the existing Worker readiness protocol with engine `f4d711b1`.
 
 ## Nuclear Bomb Starburst released
 
