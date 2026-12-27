@@ -49,21 +49,23 @@ const cards={
  chaos:[5,'Pandemonium','How to win: checkmate. Every move card played from now on becomes a law for both sides.'],
  split:[6,'Split Crown','Split your queen into two random pieces. Place the second in your half. Lose one, lose both.'],
  oblivion:[5,'Oblivion','How to win: checkmate. Pieces may refuse moves into danger. Each loss makes refusal more likely.'],
+ sniper:[4,'Sniper','Move a bishop and conceal it for six plies. Capturing an enemy queen resets concealment to two plies.'],
  bomb:[6,'Nuclear Bomb','Move, then wipe all pawns and seal the center. Survivors gain a permanent move and a timed status.']};
 const SPLIT_CROWN='split';
 const NUCLEAR_BOMB='bomb',CENTER=[27,28,35,36];
 const blocked=(s,at)=>!!s.sealedCenter&&CENTER.includes(at);
 const BOMB_POWERS={n:['relay','echo'],b:['slip','mask'],r:['tiptoe','tower'],q:['orbit'],k:['holiday'],d:['sidestep']};
 // Pandemonium: cards that only generate moves become laws; effect cards, control cards, worlds and Jester cards never do.
-const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&cards[k][0]!==6&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket','tin','cloak','duckling','blunder','snare'].includes(k)));
+const LAWFUL=new Set(Object.keys(cards).filter(k=>cards[k][0]<5&&cards[k][0]!==6&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket','tin','cloak','duckling','blunder','snare','sniper'].includes(k)));
 // Statuses (docs/design/cards-v2.md 2.1-2.7 and 7): s.status lists {kind, at, owner (an army), plies?, n?, seat?}; absent until the
 // first status. Kinds (never a card id, so the server leak audit can tell them apart): shield (Tin Soldier), taunt (Red
 // Cloak), cygnet (Ugly Duckling, n captures), gun (Blunderbuss), charm and follower (Love Potion), sick (Plague Rat), trap
 // (Snare, on a square; seat = who hid it), split-link (a pair's public id). plies counts positions left:
 // each action ticks the old ones, then adds the card's new ones at full count.
 // Piece statuses travel with their piece; a snare stays on its square. Status cards move only the pieces in PIECE_OF.
-const PIECE_OF={tin:'p',cloak:'pnbrqd',duckling:'p',blunder:'k',potion:'q',plague:'pnr'},
+const PIECE_OF={tin:'p',cloak:'pnbrqd',duckling:'p',blunder:'k',potion:'q',plague:'pnr',sniper:'b'},
  PLIES={shield:9,taunt:1,gun:8,charm:8,sick:6},CARD_STATUS={tin:'shield',cloak:'taunt',blunder:'gun',plague:'sick'};
+const isBishop=p=>p==='b'||p==='B';
 const marked=(s,at,kind)=>!!s.status&&s.status.some(x=>x.at===at&&x.kind===kind),flip=p=>p===p.toUpperCase()?p.toLowerCase():p.toUpperCase();
 // Here Be Dragons (docs/design/cards-v2.md 2.9 and 8): a Dragon ('d'/'D') jumps like a knight. Scorch marks are a status
 // {kind:'scorch', at, owner (the army that fired), n} that travels with the Dragon. A ranged move leaves the mover where it
@@ -231,7 +233,7 @@ function resolveMove(s,i,j,p,card,outcome,place){
  else if(card==='chaos'||s.mode==='chaos'&&cards[card]?.[0]===5)n.laws=[]; // a world replacing Pandemonium ends its laws
  else if(s.mode==='chaos'&&LAWFUL.has(card)&&!(s.laws||[]).includes(card))n.laws=[...(s.laws||[]),card];
  const placed=card==='drummer'&&Number.isInteger(place)&&!n.b[place]&&!blocked(n,place);if(placed)n.b[place]=s.turn==='White'?'P':'p';
- if(s.status||PIECE_OF[card]||card==='snare')statusStep(s,n,defended||shot?-1:j,card,captured,place,mover,effects,shot==='shot'?i:undefined);
+ if(s.status||PIECE_OF[card]||card==='snare')statusStep(s,n,defended||shot?-1:j,card,captured,place,mover,effects,shot==='shot'?i:undefined,i);
  if(!defended&&!shot&&n.status&&promotionAt(s,i,j))n.status=n.status.filter(x=>!(x.kind==='shield'&&x.at===j));
  if(fused)effects.push(fused);
  if(shot==='fire'&&n.b[j]){const count=scorch(s,j)+1;effects.push({kind:'scorch',at:j,n:count});
@@ -357,7 +359,7 @@ function snareSquares(n,army,seat){const lo=army==='White'?32:0,out=[];for(let q
 // server reject never tells a seat about a snare it cannot see.
 const seen=s=>{if(!s.status)return s;const me=controller(s,s.turn);return s.status.some(x=>x.kind==='trap'&&x.seat!==me)?{...s,status:s.status.filter(x=>x.kind!=='trap'||x.seat===me)}:s;};
 // Piece statuses have already travelled. Only ordinary landings trigger movement effects.
-function statusStep(s,n,j,card,captured,place,mover,fx,equipAt=j){const army=s.turn,b=n.b;let st=n.status||[],follower=null,grow=false;
+function statusStep(s,n,j,card,captured,place,mover,fx,equipAt=j,from=-1){const army=s.turn,b=n.b;let st=n.status||[],follower=null,grow=false;
  const add=x=>{st=st.filter(y=>!(y.kind===x.kind&&y.at===x.at&&y.seat===x.seat));st.push(x);},mine=at=>!!b[at]&&side(b[at])===army;
  if(mine(j)&&b[j].toLowerCase()==='k'){
   const foe=enemy(army),queen=armyPiece('q',foe);
@@ -383,6 +385,13 @@ function statusStep(s,n,j,card,captured,place,mover,fx,equipAt=j){const army=s.t
    fx.push({kind:'spring',at:j,piece:p,result:held?'held':'sprung',by:sn.seat});
    if(!held){for(const at of [j,...losses.map(e=>e.at)])b[at]='';n.losses=trial.losses;st=trial.status;fx.push(...losses);grow=false;}
   }}
+ // The existing mark travels and ticks with its bishop. A queen capture renews even its last ply.
+ if(mine(j)&&isBishop(b[j])){
+  const mark=s.status?.find(x=>x.kind==='concealed'&&x.at===from);
+  if(card==='sniper'||mark&&captured.toLowerCase()==='q')
+   add({kind:'concealed',at:j,owner:army,seat:mark?.seat??mover,plies:mark&&captured.toLowerCase()==='q'?2:6});
+ }
+ st=st.filter(x=>x.kind!=='concealed'||isBishop(b[x.at])&&side(b[x.at])===x.owner);
  if(CARD_STATUS[card]&&mine(equipAt))add({kind:CARD_STATUS[card],at:equipAt,owner:army,plies:PLIES[CARD_STATUS[card]]});
  if(card==='potion'&&charm&&mine(j))add({kind:'charm',at:j,owner:army,plies:PLIES.charm});
  if(follower!==null&&mine(follower)){const ch=st.find(x=>x.kind==='charm'&&x.at===j);if(ch)add({kind:'follower',at:follower,owner:army,plies:ch.plies});}
@@ -418,13 +427,13 @@ function tradeSafe(n,army,a,b){const t=n.b.slice();t[a]=n.b[b];t[b]=n.b[a];
  return kingSafe({...n,b:t,status:n.sealedCenter?tradeMarks(n.status,a,b):n.status},army);}
 // Whether a card in hand can be played now: a world card needs its id woken and another (or no) world in force, Banners and
 // Treaty follow locked(), and Lost and Found needs a used card to return (used = the seat's used pile).
-function cardReady(s,id,used=[]){return typeof id==='string'&&Object.hasOwn(cards,id)&&(cards[id][0]!==5||(!!s&&(s.woken||[]).includes(id)&&s.mode!==id&&!(id==='hill'&&s.sealedCenter)))&&!(s&&locked(s,id))&&(id!=='found'||used.length>0);}
+function cardReady(s,id,used=[]){return typeof id==='string'&&Object.hasOwn(cards,id)&&(cards[id][0]!==5||(!!s&&(s.woken||[]).includes(id)&&s.mode!==id&&!(id==='hill'&&s.sealedCenter)))&&!(s&&locked(s,id))&&(id!=='found'||used.length>0)&&!(id==='sniper'&&s?.status?.some(x=>x.kind==='concealed'&&side(s.b[x.at])===s.turn));}
 // A move is legal when its won outcome leaves the mover's king safe (a duel that could expose it never opens: duelOpens).
 // Changeling: the move must be legal on its own (a swap never rescues the king) and leave at least one safe pair.
 // Status cards move only their own pieces (PIECE_OF); Blunderbuss's own move never castles; Snare needs a square for its snare.
 // Red Cloak: when a plain move can capture the cloaked piece, every legal move must capture it (cloakForced).
 function legal(s,i,card,promo){const out=plainLegal(s,i,card,promo);if(!out.length||!s.status)return out;const forced=cloakForced(s);return forced.size?out.filter(j=>forced.has(hits(s,i,j,ranged(s,i,j,card)))):out;}
-function plainLegal(s0,i,card,promo){if(card===SPLIT_CROWN||card==='hill'&&s0.sealedCenter||side(s0.b[i])!==s0.turn||locked(s0,card))return [];if(PIECE_OF[card]&&!PIECE_OF[card].includes(s0.b[i].toLowerCase()))return [];if(card==='dragon'&&!fusable(s0,i))return [];
+function plainLegal(s0,i,card,promo){if(card===SPLIT_CROWN||card==='sniper'&&!cardReady(s0,card)||card==='hill'&&s0.sealedCenter||side(s0.b[i])!==s0.turn||locked(s0,card))return [];if(PIECE_OF[card]&&!PIECE_OF[card].includes(s0.b[i].toLowerCase()))return [];if(card==='dragon'&&!fusable(s0,i))return [];
  const s=seen(s0);return targets(s,i,card).filter(j=>{
   if(s.b[j].toLowerCase()==='k')return false;
   if(card==='blunder'&&Math.abs(i-j)===2&&!s.b[j])return false;
@@ -548,11 +557,80 @@ function refuseMove(s){
  return n;
 }
 
-// Both authority and preview use public board information. Any future concealed piece needs
-// to be projected out here before including that feature in the same match as Oblivion.
+// Project only committed positions. Each bishop must independently attack a king to be revealed.
+const concealment=s=>(s.status||[]).filter(x=>x.kind==='concealed'&&isBishop(s.b[x.at]));
+function hiddenBishops(s,seat){
+ const marks=concealment(s).filter(x=>x.seat!==seat);
+ const tick=marks.length&&s.mode==='oblivion'?refuseMove(s):null;
+ return marks.filter(({at})=>{
+  const army=side(s.b[at]),foe=enemy(army);
+  return !targets(s,at,null,true).includes(kingSquare(s,foe))&&
+   !(tick&&foe===s.turn&&tick.b[at]===s.b[at]&&targets(tick,at,null,true).includes(kingSquare(tick,foe)));
+ }).map(x=>x.at);
+}
+function sniperView(s,seat){
+ if(!s||Object.hasOwn(s,'sniperFog'))return s;
+ const marks=concealment(s);
+ if(!marks.some(x=>x.seat!==seat))return s;
+ const at=hiddenBishops(s,seat);
+ const b=s.b.slice();
+ for(const q of at)b[q]='';
+ return {...s,b,status:s.status.filter(x=>x.kind==='trap'||!at.includes(x.at)&&(x.kind!=='concealed'||x.seat===seat)),
+  sniperFog:!!at.length,sniperCheck:!kingSafe(s,s.turn),
+  ...(s.mode==='oblivion'&&{oblivionGuaranteed:!kingSafe(s,s.turn)||!kingSafe(refuseMove(s),s.turn)})};
+}
+// A record keeps its original privacy even if the bishop is later revealed, captured or expires.
+function sniperMoveSeat(s,action){
+ const mark=concealment(s).find(x=>x.at===action.from||
+  x.at===action.to&&(action.t==='merge'||side(s.b[action.to])===s.turn));
+ return mark?.seat??(action.card==='sniper'?controller(s,s.turn):undefined);
+}
+function sniperMask(record,seat){
+ const {privateSeat, privacy, from, to, ...rest}=record;
+ return privateSeat&&seat!==privateSeat?{...rest,from:null,to:null,hidden:true}:{...rest,from,to};
+}
+// Coordinates can also occur in placement, trade and collateral effects.
+function effectSquares(e){
+ return [e.at,e.a,e.b,e.lost,e.pawns?.map(x=>x.at),e.linked?.map(x=>x.at)].flat().filter(Number.isInteger);
+}
+function sniperSecrets(before,after,action,effects){
+ const marks=concealment(before);
+ const next=concealment(after);
+ if(!marks.length&&!next.length&&action.card!=='sniper')return undefined;
+ return Object.fromEntries(['White','Black',null].map(seat=>{
+  const at=new Set([...hiddenBishops(before,seat),...hiddenBishops(after,seat)]);
+  const mover=sniperMoveSeat(before,action);
+  if(mover&&mover!==seat){at.add(action.from);at.add(action.to);}
+  // A swap can move a bishop on its last concealed ply, before the mark can be read in the new state.
+  for(const e of effects)if(e.kind==='trade'){
+   if(at.has(e.a)||at.has(e.b)){at.add(e.a);at.add(e.b);}
+  }
+  return [seat,[...at]];
+ }));
+}
+function sniperFightView(fight,seat){
+ if(!fight)return fight;
+ const {privacy,...view}=fight;
+ if(privacy?.[seat]?.some(at=>at===view.from||at===view.to)){
+  view.from=view.to=null;
+  if(Object.hasOwn(view,'place'))view.place=null;
+  view.hidden=true;
+ }
+ return view;
+}
+function sniperMoveView(move,seat,secrets){
+ if(!move)return move;
+ const at=(secrets||move.privacy)?.[seat]||[];
+ const masked=sniperMask(move,seat);
+ if(masked.bomb)masked.bomb=masked.bomb.filter(x=>!at.includes(x.at));
+ if(masked.effects)masked.effects=masked.effects.filter(e=>!effectSquares(e).some(q=>at.includes(q)));
+ return masked;
+}
 function oblivionChance(s,{t,from,to,card,promo,place}){
  if(s.mode!=='oblivion'||t!=='move'||!s.b[from]||s.b[from].toLowerCase()==='k')return 100;
- const publicState=s.status?{...s,status:s.status.filter(x=>x.kind!=='trap')}:s;
+ const visible=sniperView(s,controller(s,s.turn));
+ if(visible.oblivionGuaranteed??(!kingSafe(s,s.turn)||!kingSafe(refuseMove(s),s.turn)))return 100;
+ const publicState=visible.status?{...visible,status:visible.status.filter(x=>x.kind!=='trap')}:visible;
  if(!kingSafe(publicState,s.turn)||!kingSafe(refuseMove(publicState),s.turn))return 100;
  // No future plague deaths in the estimate. Other statuses still tick and may expire.
  const forecast=publicState.status?{...publicState,status:publicState.status.map(x=>x.kind==='sick'&&x.plies<=2?{...x,plies:3}:x)}:publicState;
@@ -574,6 +652,7 @@ function oblivionOutcome(s,action,random){
  return chance<100&&random()<(100-chance)/100?'refused':null;
 }
 function oblivionRouteOdds(s,from,to,card,promo){
+ s=sniperView(s,controller(s,s.turn));
  const chances=new Set();
  const promos=promo?[promo]:promotionAt(s,from,to)?promotionChoices(s,from,to,card):[null];
  for(const p of promos){
@@ -663,7 +742,7 @@ function* legalActions(s,hand=[],used=[],checkpoints=false){
 // which moves are legal; Changeling only removes moves). Pandemonium is never skipped: playing it clears the laws; nor is any world card while
 // Pandemonium rules with laws in force, since replacing it clears them too.
 // Dragon fusion can survive a plague tick or remove an opposing linked sacrifice.
-const PLAIN=new Set(['watch','post','found','pickpocket','changeling','borrow','swap','duel','race','hill','oblivion','tin','cloak','duckling','snare','plague']);
+const PLAIN=new Set(['watch','post','found','pickpocket','changeling','borrow','swap','duel','race','hill','oblivion','tin','cloak','duckling','snare','plague','sniper']);
 const adds=(s,card)=>(!PLAIN.has(card)||cards[card][0]===5&&s.mode==='chaos'&&!!(s.laws||[]).length)&&!(s.laws||[]).includes(card);
 // Order: 1. Claim the Throne for the side to move (its king held a centre square through the other side's ply
 // and is not in check); 2. Crown Run for the side that just moved; 3. mate or stalemate over the hand.
@@ -724,13 +803,14 @@ function actionRecord(s0,s,action,outcome){
  const {t,from,promo}=action,to=t==='cast'?s.lastMove.split.at:action.to;
  const refused=s.lastMove.outcome==='refused';
  const wipe=s.lastMove.effects.find(e=>e.kind==='pawn-wipe');
- return {from,to,piece:s0.b[from],captured:s.lastMove.captured,card:refused?null:actionCard(action),outcome:refused?'refused':outcome||null,
+ const privateSeat=sniperMoveSeat(s0,refused?{...action,card:null}:action);
+ return {...(privateSeat&&{privateSeat}),from,to,piece:s0.b[from],captured:s.lastMove.captured,card:refused?null:actionCard(action),outcome:refused?'refused':outcome||null,
   promo:t==='move'&&!refused&&outcome!=='defended'&&promotionAt(s0,from,to)?promo||'q':null,
   army:s0.turn,seat:controller(s0,s0.turn),...(t==='move'?{}:{action:t,split:s.lastMove.split}),
   ...(s.lastMove.bomb?{bomb:s.lastMove.bomb}:{}),...(wipe?{wipe:{pawns:wipe.pawns.length,linked:wipe.linked.length}}:{})};
 }
-function publicMove({from,to,piece,captured,card,outcome,promo,army,seat,action,split,bomb,wipe},seq){
- return {seq,from,to,piece,captured,card,outcome,promo,army,seat,...(action?{action,split}:{}),...(bomb?{bomb}:{}),...(wipe?{wipe}:{})};
+function publicMove({from,to,piece,captured,card,outcome,promo,army,seat,action,split,bomb,wipe,privateSeat,hidden},seq){
+ return {seq,from,to,piece,captured,card,outcome,promo,army,seat,...(privateSeat&&{privateSeat}),...(hidden&&{hidden}),...(action?{action,split}:{}),...(bomb?{bomb}:{}),...(wipe?{wipe}:{})};
 }
 // Applies a move's lastMove.effects to seat-owned state m = {s, hands, decks, used, fresh?} for the mover's seat,
 // after the played card is on m.used[seat]. Random choices happen here, never in s. Returns what happened, per

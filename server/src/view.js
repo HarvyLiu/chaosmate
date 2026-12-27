@@ -9,10 +9,11 @@
 //     {s, hand, handCount, deckCount, used, fresh, clocks, running, scores, result, lastMove, format,
 //      names, preset, clock, moveSec, deckSize, world, phase, fight}  (clock 'move' = Standard, docs/design/time-control.md;
 //      in Standard `clocks` are per-move budgets: the running seat's time left, the other seat's next budget)
-//     - s: engine state, public except the other seat's snares (s.status, s.lastMove.effects); hand: only `seat`'s ids; the opponent's hand and both deck
-//       orders never appear; used: both seats' spent cards (public, design 3.5); fight: session.js fields without `choices`, plus `sealed`.
+//     - s: the recipient's board, with Sniper and Snare visibility applied; hand: only the recipient's ids.
+//       Deck orders stay private; used: both seats' spent cards (public, design 3.5).
+//     - fight: public fields and sealed-pick state, with concealed coordinates removed.
 //     - history: included on welcome. Clients append each committed move from live updates.
-//   redact(events, seat)     events for `seat`: move/world/duel/over/start unchanged (copied),
+//   redact(events, seat)     events for `seat`: concealed move, duel and effect coordinates removed;
 //                            draw unchanged for its owner and with id: null for the other seat;
 //                            effect (M3 stage 2) unchanged, except a draw effect for the other seat: a drawn
 //                            card's id becomes null with hidden: true (an empty-deck draw stays id null, no flag);
@@ -21,7 +22,7 @@
 //   lobby(room)              the public lobby object of section 2.
 // Pure functions: no I/O, no clock reads, inputs are never mutated.
 
-import {publicMove} from './gen/engine.js';
+import {publicMove, sniperView, sniperMoveView, sniperFightView, effectSquares} from './gen/engine.js';
 export {publicMove};
 
 const SEATS = ['White', 'Black'];
@@ -34,8 +35,9 @@ const hideEffect = (e, seat) => e && e.kind === 'draw' && e.seat !== seat ? (e.i
 // must not get: the placement (seat = who hid it; raw engine effects carry no seat, so `mover` stands in) and a snare
 // that held (by = the snare's seat). A sprung or cleared snare is public.
 const secret = (e, seat, mover) => !!e && (e.kind === 'trap' && (seat === null || (e.seat || mover) !== seat) || e.kind === 'spring' && e.result === 'held' && (seat === null || e.by !== seat));
-function stateFor(s, seat) {
-  const out = copy(s);
+function stateFor(s, seat, privacy) {
+  const out = copy(sniperView(s, seat));
+  if (out.lastMove) out.lastMove = sniperMoveView(out.lastMove, seat, privacy);
   if (Array.isArray(out.status)) out.status = out.status.filter(x => x.kind !== 'trap' || (seat !== null && x.seat === seat));
   if (out.lastMove && Array.isArray(out.lastMove.effects)) out.lastMove.effects = out.lastMove.effects.filter(e => seat === null ? spectatorEffect(e) : !secret(e, seat, out.lastMove.mover));
   if (seat === null) delete out.woken;
@@ -71,15 +73,15 @@ export function view(room, seat, now, includeHistory = false) {
   if (!m) return null;
   let fight = null;
   if (m.fight) {
-    const {choices, ...rest} = m.fight;
+    const {choices, ...rest} = sniperFightView(m.fight, seat);
     if (seat === null) {
-      const {attacker, defender, army, from, to, h, max, round, chooser, last, hit, end} = rest;
-      fight = {...copy({attacker, defender, army, from, to, h, max, round, chooser, last, hit, end}), sealed: choices.length === 1};
+      const {attacker, defender, army, from, to, h, max, round, chooser, last, hit, end, hidden} = rest;
+      fight = {...copy({attacker, defender, army, from, to, h, max, round, chooser, last, hit, end, hidden}), sealed: choices.length === 1};
     } else fight = {...copy(rest), sealed: choices.length === 1};
     if (seat !== null && fight.card === 'snare' && fight.attacker !== seat) fight.place = null; // a duel before the snare is hidden
   }
   return {
-    s: stateFor(m.s, seat),
+    s: stateFor(m.s, seat, m.lastMove?.privacy),
     ...(seat === null ? {} : {
       hand: m.hands[seat].slice(),
       handCount: {White: m.hands.White.length, Black: m.hands.Black.length},
@@ -92,8 +94,8 @@ export function view(room, seat, now, includeHistory = false) {
     drawOffer: seat !== null && m.drawOffer ? {...m.drawOffer} : null,
     scores: {...m.scores},
     result: m.result,
-    lastMove: seat === null ? spectatorLastMove(m.lastMove) : lastMoveFor(m.lastMove, seat),
-    ...(includeHistory ? {history: copy(m.history || (m.lastMove ? [publicMove(m.lastMove, 1)] : []))} : {}),
+    lastMove: seat === null ? spectatorLastMove(sniperMoveView(m.lastMove, seat)) : lastMoveFor(sniperMoveView(m.lastMove, seat), seat),
+    ...(includeHistory ? {history: copy((m.history || (m.lastMove ? [{...publicMove(m.lastMove, 1), privacy: m.lastMove.privacy}] : [])).map(move => sniperMoveView(move, seat)))} : {}),
     names: Object.fromEntries(SEATS.map(k => [k, room.seats[k].nickname || ''])),
     format: m.format,
     preset: m.preset,
@@ -106,17 +108,19 @@ export function view(room, seat, now, includeHistory = false) {
   };
 }
 
-export function redact(events, seat) {
+export function redact(events, seat, privacy) {
   const out = [];
   for (const e of events || []) {
     if (seat === null && (e.name === 'draw' || e.name === 'draw-offer' ||
       (e.name === 'effect' && !spectatorEffect(e.detail)))) continue;
-    if (PUBLIC.has(e.name)) out.push({name: e.name, detail: copy(e.detail)});
+    if (e.name === 'move') out.push({name: e.name, detail: copy(sniperMoveView(e.detail, seat, privacy))});
+    else if (e.name === 'duel') out.push({name: e.name, detail: copy(sniperFightView(e.detail, seat))});
+    else if (PUBLIC.has(e.name)) out.push({name: e.name, detail: copy(e.detail)});
     else if (e.name === 'draw') {
       const detail = copy(e.detail);
       if (detail.seat !== seat) detail.id = null;
       out.push({name: 'draw', detail});
-    } else if (e.name === 'effect') { if (!secret(e.detail, seat)) out.push({name: 'effect', detail: hideEffect(copy(e.detail), seat)}); }
+    } else if (e.name === 'effect') { if (!secret(e.detail, seat) && !effectSquares(e.detail).some(at => privacy?.[seat]?.includes(at))) out.push({name: 'effect', detail: hideEffect(copy(e.detail), seat)}); }
   }
   return out;
 }

@@ -7,7 +7,7 @@ const {repetitionKey}=new Function(src+';return {repetitionKey}')();
 const {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomAction,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}=new Function(src+';return {cards,start,legal,resolveMove,controller,ending,threat,duelOpens,duelRound,HEALTH,DUEL_ROUNDS,duelStart,applyEffects,locked,placements,cardReady,LAWFUL,randomAction,formats,CLOCKS,MOVE_SECS,DECK_SIZES,SLOT,lawFate,contested,WORLDS,worldNo,DIE_SIDES,dormant,rollWorlds,draw,ranks,swapPairs,picks}')();
 function board(extra){const s=start();s.rights='';s.b.fill('');Object.assign(s.b,{0:'k',63:'K'},extra);return s;}
 function move(s,i,j,card,p,outcome){assert.ok(legal(s,i,card).includes(j),`${card||'chess'}: ${i} → ${j}`);return resolveMove(s,i,j,p,card,outcome);}
-test('47 cards in the visible catalogue',()=>assert.equal(Object.keys(cards).length,47));
+test('48 cards in the visible catalogue',()=>assert.equal(Object.keys(cards).length,48));
 for(const [card,p,i,j,extra] of [
  ['relay','N',35,27],['slip','B',35,36],['vault','R',35,19,{27:'P'}],['ram','P',35,27,{27:'p'}],
  ['echo','N',35,17],['anchor','B',35,51],['escort','P',54,45],['ferryman','N',33,38],
@@ -175,7 +175,7 @@ test('4 drummer: the placed pawn may block a check, and ending() sees that escap
  s=board({63:'',55:'K',48:'r',6:'r',45:'b',37:'n',40:'P'});assert.equal(ending(s),'Black wins · checkmate');assert.equal(ending(s,['boots']),'Black wins · checkmate');assert.equal(ending(s,['drummer']),'');});
 test('4 drummer: the placed pawn may give check',()=>{const s=board({0:'',11:'k',44:'N'});const n=resolveMove(s,44,29,undefined,'drummer',undefined,52);assert.equal(threat(n,11,'Black'),false);
  const t=board({0:'',43:'k',44:'N'});assert.equal(threat(resolveMove(t,44,29,undefined,'drummer',undefined,52),43,'Black'),true);});
-test('4 pandemonium: a world with laws that only move cards become, once each',()=>{assert.deepEqual([...LAWFUL].sort(),Object.keys(cards).filter(k=>cards[k][0]<5&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket','tin','cloak','duckling','blunder','snare'].includes(k)).sort());
+test('4 pandemonium: a world with laws that only move cards become, once each',()=>{assert.deepEqual([...LAWFUL].sort(),Object.keys(cards).filter(k=>cards[k][0]<5&&!['watch','phoenix','borrow','swap','post','found','drummer','pickpocket','tin','cloak','duckling','blunder','snare','sniper'].includes(k)).sort());
  assert.equal(LAWFUL.size,23);
  let s=board({52:'P',51:'P'});s.woken=['chaos'];s=move(s,52,44,'chaos');assert.equal(s.mode,'chaos');assert.deepEqual(s.laws,[]);
  s=move(s,0,1);s=move(s,51,50,'boots');assert.deepEqual(s.laws,['boots']);s=move(s,1,0);s=move(s,50,49,'boots');assert.deepEqual(s.laws,['boots'],'no duplicates');
@@ -1249,4 +1249,88 @@ test('multiple Red Cloaks allow either legal capture on the reply',()=>{
  assert.deepEqual(legal(s,sq('b1')),[sq('c3')]);
  assert.deepEqual(legal(s,sq('g1')),[sq('f3')]);
  assert.deepEqual(legal(s,sq('e1')),[]);
+});
+
+const {sniperView, sniperMoveView, oblivionChance: sniperChance, oblivionOutcome: sniperRoll} =
+ new Function(src+';return {sniperView,sniperMoveView,actionRecord,oblivionChance,oblivionOutcome}')();
+const concealed = (at, owner, plies=6, seat=owner) => ({kind:'concealed',at:sq(at),owner,seat,plies});
+const sniperTurn = (from,to,card=null) => ({t:'move',from:sq(from),to:sq(to),card,promo:null,place:null});
+const sniperBoard = pieces => board(Object.fromEntries(Object.entries(pieces).map(([at,p])=>[sq(at),p])));
+
+test('Sniper counts six completed plies and records permanent recipient privacy',()=>{
+ const s=sniperBoard({c1:'B',b2:'B'}), cast=sniperTurn('c1','f4','sniper');
+ assert.ok(actionLegal(s,cast,['sniper']));
+ let n=resolveAction(s,cast,{outcome:null});
+ const record=actionRecord(s,n,cast,null);
+ assert.deepEqual(n.status,[concealed('f4','White')]);
+ assert.equal(sniperView(n,'White').b[sq('f4')],'B');
+ assert.equal(sniperView(n,'Black').b[sq('f4')],'');
+ assert.equal(sniperView(n,null).b[sq('f4')],'');
+ assert.equal(cardReady({...n,turn:'White'},'sniper'),false);
+ assert.equal(sniperView({...n,loanMask:1},'Black').b[sq('f4')],'','a seat change does not disclose the caster’s bishop');
+ for (const [i,[from,to]] of [['a8','a7'],['h1','g1'],['a7','a8'],['h1','g1'],['a8','a7'],['g1','h1']].entries()) {
+  n=resolveAction(n,sniperTurn(from,to),{outcome:i===1?'refused':null});
+  assert.equal(n.status[0]?.plies, i===5?undefined:5-i);
+ }
+ assert.equal(sniperView(n,'Black').b[sq('f4')],'B');
+ for (const seat of ['Black',null]) {
+  const masked=sniperMoveView(record,seat);
+  assert.deepEqual([masked.from,masked.to,masked.hidden,masked.card],[null,null,true,'sniper']);
+ }
+});
+
+test('a queen capture renews concealment to exactly two plies even on the last ply',()=>{
+ for(const plies of [1,5]){
+  const s=sniperBoard({f4:'B',e5:'q'});
+  s.status=[concealed('f4','White',plies)];
+  const action=sniperTurn('f4','e5'), n=resolveAction(s,action,{outcome:null});
+  assert.ok(actionLegal(s,action));
+  assert.deepEqual(n.status,[concealed('e5','White',2)]);
+  const record=actionRecord(s,n,action,null);
+  assert.equal(sniperMoveView(record,'Black').captured,'q');
+  assert.equal(sniperMoveView(record,'Black').to,null);
+ }
+});
+
+test('only the checking concealed bishop reveals and then hides after the reply',()=>{
+ const s=sniperBoard({a8:'',h8:'k',f4:'B',a7:'b',e5:'q'});
+ s.status=[concealed('f4','White'),concealed('a7','Black')];
+ const n=resolveAction(s,sniperTurn('f4','e5'),{outcome:null});
+ assert.equal(sniperView(n,null).b[sq('e5')],'B');
+ assert.equal(sniperView(n,null).b[sq('a7')],'');
+ const reply=sniperTurn('h8','h7');
+ assert.ok(actionLegal(n,reply));
+ assert.equal(sniperView(resolveAction(n,reply,{outcome:null}),null).b[sq('e5')],'');
+});
+
+test('Oblivion keeps hints and the refusal roll independent of unseen blockers and attackers',()=>{
+ const action=sniperTurn('f3','g5');
+ for (const pawn of ['', 'p']) {
+  const a=sniperBoard({f3:'N',h6:pawn,e7:'b'}), b=sniperBoard({f3:'N',h6:pawn,a6:'b'});
+  a.status=[concealed('e7','Black')]; b.status=[concealed('a6','Black')];
+  for (const s of [a,b]) {s.mode='oblivion'; s.losses={White:3};}
+  assert.deepEqual(sniperView(a,'White'),sniperView(b,'White'));
+  for (const s of [a,b]) {
+   assert.ok(actionLegal(s,action));
+   assert.equal(sniperChance(s,action),pawn?75:100);
+   assert.equal(sniperChance(sniperView(s,'White'),action),pawn?75:100);
+   assert.equal(sniperRoll(s,action,()=>.24),pawn?'refused':null);
+  }
+ }
+});
+
+test('Oblivion reveals the bishop that would check after a no-move status tick',()=>{
+ const s=sniperBoard({d2:'N',g2:'P',b7:'b',a6:'b'});
+ s.status=[concealed('b7','Black'),{kind:'sick',at:sq('g2'),owner:'Black',plies:1}];
+ s.mode='oblivion';
+ const action=sniperTurn('d2','e4'), visible=sniperView(s,'White');
+ assert.ok(actionLegal(s,action));
+ assert.equal(visible.b[sq('b7')],'b');
+ assert.equal(visible.sniperCheck,false);
+ assert.equal(sniperChance(visible,action),100);
+ assert.equal(sniperRoll(s,action,()=>0),null);
+ const classic={...s,mode:null,turn:'Black'};
+ assert.equal(sniperView(classic,'White').b[sq('b7')],'');
+ const discovered=resolveAction(classic,sniperTurn('a8','a7'),{outcome:null});
+ assert.equal(sniperView(discovered,null).b[sq('b7')],'b','the settled status death opened the line');
 });

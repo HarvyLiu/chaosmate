@@ -137,10 +137,10 @@
       li.dataset.seat = move.seat;
       const n = Math.ceil(move.seq / 2) + (move.army === 'White' ? '.' : '\u2026');
       const from = square(move.from), to = square(move.to);
-      let text = (LETTER[p] || '') + from + (move.captured && move.outcome !== 'defended' ? '\u00d7' : '\u2013') +
+      let text = move.hidden ? '??' : (LETTER[p] || '') + from + (move.captured && move.outcome !== 'defended' ? '\u00d7' : '\u2013') +
         to + (move.promo ? '=' + move.promo.toUpperCase() : '');
-      if (move.action === 'cast' && move.split) text = CM.t('table.split.history.cast', {from, to, firstPiece: move.split.first, secondPiece: move.split.second});
-      if (move.action === 'merge') text = CM.t('table.split.history.merge', {from, to, queenPiece: 'q'});
+      if (!move.hidden && move.action === 'cast' && move.split) text = CM.t('table.split.history.cast', {from, to, firstPiece: move.split.first, secondPiece: move.split.second});
+      if (!move.hidden && move.action === 'merge') text = CM.t('table.split.history.merge', {from, to, queenPiece: 'q'});
       const mover = h('bdi', 'mv__by', CM.playerName(move.seat));
       mover.classList.toggle('visually-hidden', !source && move.seat === move.army && !move.card);
       li.append(h('span', 'mv__n', n), h('span', 'mv__dot'), h('span', 'mv__t', text), mover);
@@ -151,12 +151,12 @@
     }
     function lastCard() {
       const other = enemy(perspective());
-      return M.history.findLast(row => row.card && row.seat === other);
+      return CM.session.historyView().findLast(row => row.card && row.seat === other);
     }
     const playedText = row => CM.t('table.played.by', {player: CM.playerName(row.seat), playedCard: row.card});
 
     function fillMoves(list, source) {
-      const rows = source ? M.history.slice().reverse() : M.history.slice(-6);
+      const history = CM.session.historyView(), rows = source ? history.slice().reverse() : history.slice(-6);
       if (rows.length) delete list.dataset.empty;
       else list.dataset.empty = CM.t('table.moves.empty');
       list.replaceChildren(...rows.map((move, i) => {
@@ -224,7 +224,7 @@
         summary.replaceChildren(...(row ? [h('p', '', playedText(row)), cardAction(row, state)] : []));
         if (row) summary.querySelector('button').dataset.entry += '-summary';
         fillMoves(list, state);
-      } else fillEffects(list, state, effects(M.s));
+      } else fillEffects(list, state, effects(CM.session.boardView()));
       const same = selection && [...list.parentElement.querySelectorAll('[data-entry]')].find(el => el.dataset.entry === selection);
       if (same) same.focus({preventScroll: true});
       state.handle.element.querySelector('.cm-dialog__body').scrollTop = scroll;
@@ -267,14 +267,14 @@
           delete playedFace.dataset.id;
         }
       }
-      const history = M.history, newMoves = JSON.stringify([history.at(-1), history.length, lang, M.names, perspective()]);
+      const history = CM.session.historyView(), newMoves = JSON.stringify([history.slice(-6), history.length, lang, M.names, perspective()]);
       const wipe = history.findLast(move => move.wipe)?.wipe;
       const outcome = q('[data-bomb-outcome]');
       outcome.hidden = !wipe;
       const losses = outcome.querySelector('[data-bomb-losses]');
       const summary = wipe ? bombSummary(wipe) : '';
       if (losses.textContent !== summary) losses.textContent = summary;
-      const entries = effects(M.s), newEffects = JSON.stringify([entries, lang, wipe]);
+      const entries = effects(CM.session.boardView()), newEffects = JSON.stringify([entries, lang, wipe]);
       if (movesKey !== newMoves) fillMoves(rail, null);
       if (effectsKey !== newEffects) {
         fillEffects(effectRail, null, entries);

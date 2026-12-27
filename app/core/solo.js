@@ -127,7 +127,19 @@
     request.promise = job.promise.then(result => {
       if (pending !== request) return {...result, committed: false};
       pending = null;
-      const committed = !!result.action && CM.session.submitComputer(token, result.action);
+      let committed = !!result.action && CM.session.submitComputer(token, result.action);
+      if (!committed && snapshot.state.sniperFog) {
+        // Retry from the same seat-visible position when the authority rejects a hidden obstruction.
+        const rejected = JSON.stringify(result.action);
+        const s = CM.soloPlanner.engineState(snapshot);
+        for (const action of legalActions(s, snapshot.hand, snapshot.used[snapshot.seat])) {
+          if (!CM.session.computerTurn(token)) break;
+          if (JSON.stringify(action) !== rejected && CM.session.submitComputer(token, action)) {
+            committed = true;
+            break;
+          }
+        }
+      }
       return {...result, committed};
     });
     return request.promise;

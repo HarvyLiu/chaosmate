@@ -78,6 +78,11 @@ const DECKS = {
     White: ['boots', 'boots', 'watch', 'retreat', 'leap', 'lance', 'ram', 'compass', 'mask', 'split'],
     Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'anchor', 'escort', 'ferryman', 'mirror']
   },
+  sniper: {
+    settings: {preset: 'Standard'},
+    White: ['boots', 'boots', 'watch', 'retreat', 'leap', 'lance', 'ram', 'compass', 'mask', 'sniper'],
+    Black: ['tiptoe', 'tiptoe', 'relay', 'slip', 'feint', 'vault', 'anchor', 'escort', 'ferryman', 'mirror']
+  },
   bomb: {
     settings: {preset: 'Standard'},
     White: ['boots', 'boots', 'watch', 'retreat', 'leap', 'lance', 'ram', 'compass', 'mask', 'bomb'],
@@ -97,6 +102,7 @@ const SEEDS = {
   post: findSeed(DECKS.post.White, DECKS.post.Black, r => r.w[r.w.length - 1] === 'post'),
   split: findSeed(DECKS.split.White, DECKS.split.Black, r => r.w[r.w.length - 1] === 'split'),
   dragon: findSeed(DECKS.dragon.White, DECKS.dragon.Black, r => r.w.at(-1) === 'dragon'),
+  sniper: findSeed(DECKS.sniper.White, DECKS.sniper.Black, r => r.w.at(-1) === 'sniper'),
   bomb: findSeed(DECKS.bomb.White, DECKS.bomb.Black, r => r.w.at(-1) === 'bomb')
 };
 const sq = name => 'abcdefgh'.indexOf(name[0]) + 8 * (8 - Number(name[1]));
@@ -277,7 +283,7 @@ async function readyPlayer(page, touch = false) {
 }
 
 // Page 1 creates, page 2 joins, and both submit their decks.
-async function startMatch(p1, p2, scenario, seed) {
+async function startMatch(p1, p2, scenario, seed, watch = false) {
   const code = await createRoom(p1, scenario);
   ok(/^[A-HJ-NP-Z]{4,6}$/.test(code), `room code read from the DOM: ${code}`);
   await p1.waitFor('CM.online.state().lobby !== null', 5000);
@@ -285,6 +291,10 @@ async function startMatch(p1, p2, scenario, seed) {
     await p1.eval(seed => window.__socks[window.__socks.length - 1].send(JSON.stringify({t: 'debug', seed})), seed);
     await waitFrame(p1, f => f.t === 'debug' && f.ok === true);
     passed++; // the debug frame was accepted (TEST_HOOKS, loopback)
+  }
+  if (watch) {
+    await press(p1, '[data-watch-mode="code"]');
+    await p1.waitFor('CM.online.state().lobby?.watch === "code"');
   }
   await readyPlayer(p1);
   await p1.waitFor('CM.online.state().lobby?.seats.White.ready');
@@ -864,6 +874,52 @@ async function splitCrown() {
   } finally { await closePlayer(p1); await closePlayer(p2); }
 }
 
+async function sniper() {
+  const white = await openPlayer('White'), black = await openPlayer('Black');
+  const guest = await openPlayer('watch', {width: 390, height: 844, mobile: true, touch: true, lang: 'zh-TW'});
+  const destination = sq('c4'), origin = sq('f1');
+  try {
+    const code = await startMatch(white, black, 'sniper', SEEDS.sniper, true);
+    await toSetupOnline(guest, true);
+    await press(guest, '[data-watch]', true);
+    await guest.waitFor('CM.shell.current() === "online" && !document.querySelector("[data-panel=join]").hidden');
+    await guest.send('Input.insertText', {text: code});
+    await press(guest, '.online [data-join]', true);
+    await guest.waitFor('CM.shell.current() === "table" && CM.match.spectator');
+    await play(white, 'e2', 'e4');
+    await play(black, 'd7', 'd5');
+    await play(white, 'f1', 'c4', {card: 'sniper'});
+    for (const p of [white, black, guest]) await p.waitFor('CM.match.history.length === 3 && CM.match.phase === "play"');
+    ok(await white.eval(to => CM.match.s.b[to] === 'B' && CM.match.lastMove.to === to, destination), 'caster sees the bishop and move');
+    for (const p of [black, guest]) {
+      ok(await p.eval((from, to) => {
+        const a = document.querySelector('[data-sq="' + from + '"]'), b = document.querySelector('[data-sq="' + to + '"]');
+        return !CM.match.s.b[to] && !CM.match.s.status.some(x => x.at === to) &&
+          CM.match.lastMove.from === null && CM.match.lastMove.to === null &&
+          !a.classList.contains('is-last') && !b.classList.contains('is-last') &&
+          b.getAttribute('aria-label') === CM.t('table.sq.empty', {sq: 'c4'}) && document.querySelector('.mv__t') &&
+          [...document.querySelectorAll('.mv__t')].at(-1).textContent === '??';
+      }, origin, destination), p.name + ' receives a redacted board, history and accessible grid');
+    }
+    await guest.screenshot(path.join(shots, 'sniper-watch-390-zh.png'));
+    await black.send('Page.reload');
+    await black.waitFor('window.CM?.shell?.current() === "title"', 10000);
+    await installHooks(black);
+    await press(black, '.title [data-return]');
+    await black.waitFor('CM.shell.current() === "table" && CM.match.history.length === 3 && CM.match.phase === "play"', 10000);
+    ok(await black.eval(to => !CM.match.s.b[to] && CM.match.history[2].hidden, destination), 'reconnect preserves concealment and history');
+    await boardFree(black);
+    await black.click('[data-sq="' + sq('d5') + '"]');
+    ok(await black.eval(to => !CM.session.targets().all.includes(to), destination), 'the concealed target has no capture hint');
+    await black.click('[data-sq="' + destination + '"]');
+    await guest.waitFor('CM.match.history.length === 4 && CM.match.phase === "play"');
+    ok(await guest.eval(to => CM.match.s.b[to] === 'p' && CM.match.history[2].hidden, destination), 'a guessed capture succeeds without upgrading history');
+    ok([...problems(white), ...problems(black), ...problems(guest)].length === 0, 'Sniper pages have no errors');
+    await white.eval('CM.online.leave()');
+    await black.eval('CM.online.leave()');
+  } finally { await closePlayer(white); await closePlayer(black); await closePlayer(guest); }
+}
+
 async function bomb() {
   const white = await openPlayer('White'), black = await openPlayer('Black', {reducedMotion: true});
   try {
@@ -1075,7 +1131,7 @@ async function randomSpectator() {
     await startWrangler();
     // Optional scenario names on the command line run only those (e.g. \`node tests/audit/online.cjs post\`).
     const only = process.argv.slice(2);
-    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone], ['split', splitCrown], ['dragon', dragon], ['bomb', bomb], ['spectator', spectator], ['random', randomSpectator]]) {
+    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone], ['split', splitCrown], ['dragon', dragon], ['bomb', bomb], ['sniper', sniper], ['spectator', spectator], ['random', randomSpectator]]) {
       if (only.length && !only.includes(name)) continue;
       try { await fn(); console.log(`ok   ${name} (passed so far ${passed})`); } catch (e) { console.error(`FAIL ${name}: ${e.message}`); throw e; }
     }

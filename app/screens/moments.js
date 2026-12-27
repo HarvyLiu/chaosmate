@@ -128,7 +128,9 @@
 
   // ---------------------------------------------------------------- handoff curtain
   function summary(m) {
-    if (!m || m.from == null) return '';
+    if (!m) return '';
+    if (m.hidden) return m.card === 'sniper' ? CM.t('table.sniper.played') + CM.t('table.sep') + '??' : '??';
+    if (m.from == null) return '';
     if (m.outcome === 'refused') return CM.t('moments.oblivion.summary', {moverSeat: m.seat, from: square(m.from), to: square(m.to)});
     const viaArmy = !!(m.army && m.army !== m.seat);
     return CM.t('moments.summary' + (viaArmy ? '.army' : '') + (m.card ? '.card' : ''), {moverSeat: m.seat, moverArmy: m.army, from: square(m.from), to: square(m.to), playedCard: m.card});
@@ -450,8 +452,8 @@
   }
   function openDuel(d) {
     const s = CM.match.s;
-    const att = (s && s.b[d.from]) || (d.army === 'White' ? 'P' : 'p');
-    const def = (s && s.b[d.to]) || (d.army === 'White' ? 'p' : 'P');
+    const att = d.fighters?.[0] || (s && s.b[d.from]) || (d.army === 'White' ? 'P' : 'p');
+    const def = d.fighters?.[1] || (s && s.b[d.to]) || (d.army === 'White' ? 'p' : 'P');
     const live = !!d.live && !online();
     const body = h('div', `mo-duel__content fl${live ? ' is-live' : ' is-picks'}${live && touchPads() ? ' fl-touch' : ''}`); // i18n-ok: CSS class names
     // HUD
@@ -736,7 +738,7 @@
   // The duel's result sentence (time: it ended on the clock or after the last round).
   function duelLine(d, time, max) {
     const won = d.outcome === 'capture won', pct = i => Math.round(100 * Math.max(0, d.h[i]) / max[i]);
-    const p = {attackerSeat: d.attacker, defenderSeat: d.defender, sq: square(d.to), aPct: pct(0), dPct: pct(1)};
+    const p = {attackerSeat: d.attacker, defenderSeat: d.defender, sq: d.hidden ? '??' : square(d.to), aPct: pct(0), dPct: pct(1)};
     return CM.t(time ? (won ? 'moments.duel.time.won' : 'moments.duel.time.held') : (won ? 'moments.duel.won' : 'moments.duel.held'), p);
   }
   // Act one round out: fighters close in, the sim plays both picks, then the event's numbers stand.

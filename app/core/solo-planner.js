@@ -279,5 +279,5 @@ globalThis.CM = globalThis.CM || {};
     };
   }
 
-  CM.soloPlanner = {plan, accepts};
+  CM.soloPlanner = {plan, accepts, engineState};
 })();
