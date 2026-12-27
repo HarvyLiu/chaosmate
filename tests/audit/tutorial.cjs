@@ -18,7 +18,7 @@ const closed = '!document.querySelector("dialog[open]")';
 let passed = 0;
 function check(value, note) { assert.ok(value, note); passed++; }
 
-async function play(page, {name, touch, landing, reply, lifecycle}) {
+async function play(page, {name, url: entry, touch, landing, reply, lifecycle}) {
   const wait = expr => page.waitFor(expr, 5000);
   const snap = stage => page.screenshot(path.join(shots, `tutorial-${name}-${stage}.png`));
   async function press(selector) {
@@ -49,7 +49,7 @@ async function play(page, {name, touch, landing, reply, lifecycle}) {
     return Object.fromEntries(Object.entries(localStorage));
   });
   async function unchanged() {
-    assert.deepEqual(await page.eval(() => Object.fromEntries(Object.entries(localStorage))), storage);
+    assert.deepEqual(await page.eval(() => Object.fromEntries(Object.entries(localStorage))), {...storage, 'cm.tutorial.seen': '1'});
     passed++;
   }
   async function launch(fromKeyboard = false) {
@@ -97,6 +97,7 @@ async function play(page, {name, touch, landing, reply, lifecycle}) {
     await snap(stage);
   }
 
+  check(await page.eval(() => document.querySelector('[data-howto]').classList.contains('is-first-visit')), 'How to Play is emphasized on the first visit');
   await launch(!touch);
   check(await page.eval(s => document.querySelector(s).matches('.is-lesson-cue[tabindex="0"]'), squareButton('e2')), 'source cue is the board tab stop');
   await layout('opening');
@@ -159,7 +160,10 @@ async function play(page, {name, touch, landing, reply, lifecycle}) {
   'spending the card leads to a live bishop check on e1');
   await sq('e1'); await sq('d2');
   check(await page.eval(() => CM.match.history.length === 4 && !kingSafe(CM.match.s, 'White')), 'a move that leaves White in check cannot commit');
+  check(await page.eval(() => !document.querySelector('#lesson-hint').hidden), 'a wrong square opens the current hint');
   const boardTop = await page.eval(() => document.querySelector('[data-board]').getBoundingClientRect().top);
+  await press('[data-lesson-hint]');
+  check(await page.eval(() => document.querySelector('#lesson-hint').hidden), 'the hint button can hide the hint');
   await press('[data-lesson-hint]');
   check(await page.eval(() => !document.querySelector('#lesson-hint').hidden), 'the optional hint is revealed');
   check(await page.eval(top => document.querySelector('[data-board]').getBoundingClientRect().top === top, boardTop), 'opening the hint preserves the board position');
@@ -222,7 +226,7 @@ async function play(page, {name, touch, landing, reply, lifecycle}) {
   }
   await unchanged();
   const errors = page.errors();
-  if (name === 'desktop-en') {
+  if (entry.startsWith('file:')) {
     // A normal file launch cannot fetch sources for Online's engine hash. Local features use the loaded scripts.
     const hashSource = /file:\/\/\/[^'"]*\/(?:game\.js|app\/core\/decks\.js)/;
     errors.log = errors.log.filter(line => !(hashSource.test(line) && /blocked by CORS policy|net::ERR_FAILED/.test(line)));

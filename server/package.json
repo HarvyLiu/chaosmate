@@ -6,6 +6,7 @@
     "gen": "node scripts/gen-engine.mjs",
     "dev": "npm run gen && wrangler dev",
     "test": "npm run gen && node --test \"test/*.test.mjs\"",
+    "test:pr": "npm run gen && node --test --test-skip-pattern \"seeded random games agree ply by ply|end check equals ending\\(\\) with the full hand on every position of seeded games\" \"test/*.test.mjs\"",
     "test:int": "npm run gen && node test/room.int.mjs"
   },
   "devDependencies": {

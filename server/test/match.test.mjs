@@ -402,6 +402,17 @@ test('expiry: idle lobby, unfinished Classic opening, and completed match', () =
   assert.equal(R.alarm(room, {now: T0 + 1000 + 15 * MIN}).room, null);
 });
 
+test('hosts can turn watching off between matches', () => {
+  let {room} = start();
+  room.watch = 'code';
+  const ended = go(room, 'Black', {t:'resign'}, T0 + 1000).room;
+  assert.deepEqual(errorsIn(go(ended, 'Black', {t:'watchVisibility', visibility:'off'}, T0 + 1001).out), ['bad_request']);
+  const changed = go(ended, 'White', {t:'watchVisibility', visibility:'off'}, T0 + 1002);
+  assert.equal(changed.room.watch, 'off');
+  assert.ok(changed.out.some(o => o.closeWatchers));
+  assert.equal(R.watchWelcome(changed.room, T0 + 1003), null);
+});
+
 test('rematch: both ready after over, colours swap, public history resets, v continues', () => {
   const decks = plainDecks(SETTINGS);
   let {room} = start();

@@ -1033,6 +1033,28 @@
     const wait = h('p', 'mo-over__wait');
     wait.setAttribute('role', 'status');
     body.append(wait);
+    const room = CM.online.state();
+    let updateWatch = null;
+    if (room.lobby?.host === CM.match.seat) {
+      const group = h('div', 'setup__seg setup__seg--kind online__visibility');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', CM.t('online.watch.visibility'));
+      const choices = ['off','code','public'].map(id => {
+        const control = button('btn btn--quiet', CM.t('online.watch.' + id), () => CM.online.setWatchVisibility(id));
+        group.append(control);
+        return {id,control};
+      });
+      body.append(h('p', 'mo-over__wait', CM.t('online.watch.rematch')), group);
+      const sync = () => {
+        const state = CM.online.state();
+        for (const {id,control} of choices) {
+          control.disabled = state.state !== 'lobby';
+          control.setAttribute('aria-pressed', String(id === state.lobby?.watch));
+        }
+      };
+      sync();
+      updateWatch = CM.bus.on('net', sync);
+    }
     const handle = openDialog({title: v.headline, body, dismissible: false, className: 'mo-over-dialog', actions: [
       {label: CM.t('moments.menu.leave.room'), kind: 'quiet', onClick: () => { leaveRoom(); }},
       {label: CM.t('moments.over.rematch'), kind: 'primary', onClick: ev => {
@@ -1051,6 +1073,7 @@
     const title = handle.element.querySelector('.cm-dialog__title');
     const how = body.querySelector('.mo-over__how');
     if (title && how) how.before(title);
+    if (updateWatch) handle.closed.then(updateWatch);
   }
 
   // ---------------------------------------------------------------- online: leaving, connection states

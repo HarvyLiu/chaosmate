@@ -1,6 +1,20 @@
 # Chaosmate status
 
-## Current milestone — Audit fixes built locally
+## Current milestone — Audit follow-ups built locally
+
+- #10 scopes failed-join budgets by address key. The Worker checks create and join limits before parsing the body. Address keys isolate the Gate storage and the existing authenticated reconnect path still applies to the affected address.
+- #11 caps pending player handshakes and spectators from one address. The host can change visibility between matches, ending existing spectator sessions. Public rooms withhold nicknames from every spectator, and the lobby explains what By code shares. The Online client keeps the last valid board if a snapshot is malformed. Connection credential storage and rotation still require a design that preserves the existing return-to-room flow.
+- #12 highlights How to Play until seen, opens a step-specific hint after invalid tutorial input, and explains Setup at completion. Traditional Chinese went through the translation importer. Production verification checks the public Worker engine version against the site and release tree. The measured 304 KB transfer size supports keeping the offline no-build page.
+- Profiled the full suite. The two slowest Worker tests took 19.1 and 6.5 seconds. PR checks keep the other 131 Worker tests, and the complete suite still runs locally, nightly, and on demand.
+- Verified 369 combined engine, fighter, Solo and Worker tests, 26 Worker integration cases, 1,087 Online browser checks, 94 bilingual screen checks, 62 strict i18n checks, 187 Title checks, 129 Tutorial checks and smoke. Reviewed the English and Traditional Chinese tutorial layouts at 390 px. The client engine hash remains `ddb05dd8`. [Audit issues](https://github.com/HarvyLiu/chaosmate/issues)
+
+## Audit fixes released
+
+- Released the verified tree from `8852fea` through PR #14. Protected `main` merged at `6971b89`. The required GitHub check passed, including the new cancellation and Linux Worker unit steps. Eleven production files matched the release tree. The share preview image matched its source. [Merged PR](https://github.com/HarvyLiu/chaosmate/pull/14)
+- Activated Cloudflare Worker version `a3c17a3e-4cc9-400b-92d8-aa37e2500e70` at 100% after the alias served the matching engine `ddb05dd8`. Two production connections readied decks containing Sniper and synced e2–e4. Black reconnected and recovered the move history. The test match ended and the clients left. [Production site](https://chaosmate.vercel.app)
+- Physical-phone playtesting and the remaining audit items below are open.
+
+## Audit fixes built locally
 
 - Reviewed the four open GitHub issues and draft PR #8 in the Balanced main session with zero subagents. The cancel-race fix is adapted to the current Online client, with request and connection timeouts, engine readiness before socket hello, a reconnect on missed hello, and a refresh for the current room's resume entry. Reconnect also normalizes the history rows the same way as live updates. A reservation already accepted by the server before cancellation follows the existing room expiry.
 - #9 now scopes deferred intents to the match that queued them. #10 restores Pass & Play placement clocks and resign, bounds a never-completed Classic opening by the existing four-hour room cap, and recovers a Solo turn from failed planning or rejected submission where a seat-visible alternative is legal. An active Classic match can continue past the cap.

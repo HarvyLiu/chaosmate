@@ -13,11 +13,11 @@
 //
 // RPC for the Worker: claim({code, settings, hash, nickname}) -> {ok}; join({hash, nickname}) -> {ok, seat, settings} |
 // {ok: false, error: 'not_found'}; seated({hash}) -> bool (a live room has a seat with this token hash;
-// asked only for an upgrade past the global failed-join budget); fetch(upgrade request) -> 101 (answering
+// asked only for an upgrade past an address's failed-join budget); fetch(upgrade request) -> 101 (answering
 // subprotocol 'cm1' when offered), or 404 when there is no live room.
 import {DurableObject} from 'cloudflare:workers';
 import * as M from './match.js';
-import {parseFrame, takeFrame, CLOSE, protocolHeaders, parseNickname} from './protocol.js';
+import {parseFrame, takeFrame, CLOSE, protocolHeaders, parseNickname, offeredProtocols} from './protocol.js';
 import {hashToken, newToken, TOKEN_RE} from './codes.js';
 import {isLoopback, publicWatchStub, WATCH_LEASE} from './gate.js';
 import {ENGINE_HASH} from './gen/engine.js';
@@ -26,6 +26,7 @@ const STALE_MS = 45000; // liveness: last auto-response (or frame) older than th
 const OPEN = 1;
 const MAX_SPECTATORS = 16;
 const WATCH_TAG = 'spectator';
+const MAX_WATCH_PER_ADDRESS = 4, MAX_PENDING_HELLOS = 8;
 const MESSAGES = {
   bad_request: 'That is not possible right now.',
   bad_token: 'That seat token is not valid.',
@@ -133,8 +134,9 @@ export class Room extends DurableObject {
       if (o.spectators) {
         let byCodeText, randomText;
         for (const ws of this.ctx.getWebSockets(WATCH_TAG)) {
-          if (ws.readyState !== OPEN) continue;
-          const id = attOf(ws).watchId;
+          const watcher = attOf(ws);
+          if (ws.readyState !== OPEN || watcher.revoked) continue;
+          const id = watcher.watchId;
           if (startUpdate(o) && id && id !== next?.watchId) {
             this.reply(ws, {t: 'closed', reason: 'gone'});
             this.close(ws, CLOSE.gone, 'gone');
@@ -142,7 +144,7 @@ export class Room extends DurableObject {
             randomText ??= JSON.stringify(M.randomWatchMessage(o.msg));
             this.send(ws, randomText);
           } else {
-            byCodeText ??= JSON.stringify(o.msg);
+            byCodeText ??= JSON.stringify(next?.watch === 'public' ? M.randomWatchMessage(o.msg) : o.msg);
             this.send(ws, byCodeText);
           }
         }
@@ -162,6 +164,13 @@ export class Room extends DurableObject {
           }
         }
         for (const ws of list) if (!attOf(ws).spectator) this.close(ws, o.code, o.reason);
+      } else if (o.closeWatchers) {
+        for (const ws of this.ctx.getWebSockets(WATCH_TAG)) {
+          if (ws.readyState !== OPEN) continue;
+          ws.serializeAttachment({...attOf(ws), revoked:true});
+          this.reply(ws, {t: 'closed', reason: 'gone'});
+          this.close(ws, CLOSE.gone, 'gone');
+        }
       } else if (o.closeSid) {
         for (const ws of this.sockets()) if (attOf(ws).sid === o.closeSid) this.close(ws, o.code, o.reason);
       }
@@ -231,6 +240,12 @@ export class Room extends DurableObject {
     if (/\/watch\/?$/.test(path)) return this.watch(request, now);
     if (this.room && !M.isLive(this.room, now)) await this.apply(M.alarm(this.room, {now}));
     if (!this.room) return new Response('room gone', {status: 404});
+    const pending = () => Object.values(this.room?.sockets || {}).filter(deadline => deadline > now).length;
+    if (pending() >= MAX_PENDING_HELLOS) {
+      const token = offeredProtocols(request.headers.get('Sec-WebSocket-Protocol')).token;
+      const hash = token ? await hashToken(token) : null;
+      if (!hash || !M.seatOf(this.room, hash) || pending() >= MAX_PENDING_HELLOS + 2) return new Response(null, {status: 429});
+    }
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
     const sid = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
@@ -243,16 +258,23 @@ export class Room extends DurableObject {
   watch(request, now, watchId = null) {
     const welcome = M.watchWelcome(this.room, now, watchId);
     if (!welcome) return new Response(null, {status: 404});
-    let active = 0;
+    const key = request.headers.get('X-Chaosmate-Watch-Key');
+    let active = 0, sameAddress = 0;
     for (const ws of this.ctx.getWebSockets(WATCH_TAG)) {
       if (ws.readyState !== OPEN) continue;
-      const last = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() || attOf(ws).seen;
-      if (now - last > STALE_MS) this.close(ws, 1001, 'timeout'); else active++;
+      const watcher = attOf(ws);
+      if (watcher.revoked) continue;
+      const last = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() || watcher.seen;
+      if (now - last > STALE_MS) this.close(ws, 1001, 'timeout');
+      else {
+        active++;
+        if (watcher.key === key) sameAddress++;
+      }
     }
-    if (active >= MAX_SPECTATORS) return new Response(null, {status: 429});
+    if (active >= MAX_SPECTATORS || sameAddress >= MAX_WATCH_PER_ADDRESS) return new Response(null, {status: 429});
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [WATCH_TAG]);
-    server.serializeAttachment({spectator: true, watchId, seen: now});
+    server.serializeAttachment({spectator: true, watchId, key, seen: now});
     this.reply(server, welcome);
     return new Response(null, {status: 101, webSocket: client, headers: protocolHeaders(request.headers.get('Sec-WebSocket-Protocol'))});
   }

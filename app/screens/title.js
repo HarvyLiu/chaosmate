@@ -142,7 +142,13 @@
         });
         cleanup.push(CM.bus.on('net', n => { if (n && n.state === 'closed' && (n.error || n.reason) && ret && CM.shell.current() === 'title') dropReturn(); }));
       }
-      on(el.querySelector('[data-howto]'), 'click', howToPlay);
+      const help = el.querySelector('[data-howto]');
+      try { help.classList.toggle('is-first-visit', localStorage.getItem('cm.tutorial.seen') !== '1'); } catch {}
+      on(help, 'click', () => {
+        try { localStorage.setItem('cm.tutorial.seen', '1'); } catch {}
+        help.classList.remove('is-first-visit');
+        howToPlay();
+      });
       on(nav, 'keydown', e => {
         const i = menu.indexOf(document.activeElement);
         if (i < 0) return;

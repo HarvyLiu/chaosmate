@@ -1,11 +1,11 @@
-// Rate limits (docs/design/online.md section 3.3): one singleton Gate Durable Object, called by the
+// Rate limits (docs/design/online.md section 3.3): one Gate Durable Object per address key, called by the
 // Worker before any Room is touched. Per-IP keys are HMAC-SHA-256(GATE_KEY, ip) with IPv6 cut to its
 // /64, so no raw IP is stored. Sliding windows live in memory with a storage copy per key.
 //
 // Worker side:  key = await ipKey(request.headers.get('CF-Connecting-IP'), env.GATE_KEY)
-//               gate = gateStub(env)
+//               gate = gateStub(env, key)
 //               await gate.check(key, 'join' | 'create' | 'upgrade') -> {ok: true} | {ok: false, retryAfter[, budget]}
-//               await gate.failedJoin()   after a join or an upgrade answered 404 (global budget,
+//               await gate.failedJoin()   after a join or an upgrade answered 404 (per-address budget,
 //                                         checked for both joins and upgrades; `budget: true` marks an
 //                                         upgrade refused only by it, see check())
 // No IP header -> one shared key (`wrangler dev` sets the header locally: see docs/status.md).
@@ -18,13 +18,13 @@ export const LIMITS = Object.freeze({
   upgrade: [[30, MIN]],
   publicWatch: [[30, MIN]]
 });
-export const FAILED = Object.freeze([30, 10 * MIN]); // global failed joins per 10 min
+export const FAILED = Object.freeze([30, 10 * MIN]); // failed joins per address per 10 min
 const KEEP = HOUR; // longest window
 const SWEEP = HOUR;
 const FAIL_KEY = 'fail';
 export const SHARED = 'shared';
 
-export const gateStub = env => env.GATE.get(env.GATE.idFromName('gate'));
+export const gateStub = (env, key) => env.GATE.get(env.GATE.idFromName('rate:' + key));
 export const publicWatchStub = env => env.GATE.get(env.GATE.idFromName('public-watch'));
 export const WATCH_LEASE = 2 * MIN;
 const WATCH_PREFIX = 'watch:';
@@ -113,7 +113,7 @@ export class Gate extends DurableObject {
   }
 
   // kind: 'join' | 'create' | 'upgrade'. Only requests within their per-IP window are recorded.
-  // Past the global failed-join budget a join is refused outright. An upgrade (which to an unknown code
+  // Past this address's failed-join budget a join is refused outright. An upgrade (which to an unknown code
   // also answers "is it live") is first counted in its per-IP window, then answered
   // {ok: false, retryAfter, budget: true}: the Worker lets it through only when the Room confirms the
   // seat token offered as a subprotocol, so a seated player can still reconnect.
