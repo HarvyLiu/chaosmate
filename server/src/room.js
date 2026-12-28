@@ -17,12 +17,13 @@
 // subprotocol 'cm1' when offered), or 404 when there is no live room.
 import {DurableObject} from 'cloudflare:workers';
 import * as M from './match.js';
-import {parseFrame, takeFrame, CLOSE, protocolHeaders, parseNickname, offeredProtocols} from './protocol.js';
+import {parseFrame, takeFrame, CLOSE, protocolHeaders, parseNickname, offeredProtocols, settingsKey} from './protocol.js';
 import {hashToken, newToken, TOKEN_RE} from './codes.js';
-import {isLoopback, publicWatchStub, WATCH_LEASE} from './gate.js';
+import {isLoopback, publicWatchStub, randomRoomStub, WATCH_LEASE} from './gate.js';
 import {ENGINE_HASH} from './gen/engine.js';
 
 const STALE_MS = 45000; // liveness: last auto-response (or frame) older than this closes the socket
+const RANDOM_SWEEP = 30000;
 const OPEN = 1;
 const MAX_SPECTATORS = 16;
 const WATCH_TAG = 'spectator';
@@ -80,14 +81,22 @@ export class Room extends DurableObject {
   // ---- persistence and output ----
   // r = {room, out}. Persists (or deletes) before anything is sent. `prev` is the room before the change.
   async apply(r, prev = this.room) {
-    const room = r.room, previousId = prev?.watchId;
+    const room = r.room, previousId = prev?.watchId, previousLease = prev?.randomLease;
+    const now = Date.now();
+    const randomWaiting = this.randomWaiting(room, now);
+    if (randomWaiting && this.liveHost(room, now)) {
+      if (!previousLease || previousLease.until <= now) room.randomLease = {id: newToken(), until: now + WATCH_LEASE};
+      else if (previousLease.until - now <= WATCH_LEASE / 2) room.randomLease = {...previousLease, until: now + WATCH_LEASE};
+    } else if (room?.randomLease) delete room.randomLease;
+    const lease = room?.randomLease;
     if (M.publicWatchActive(room)) {
       if (!room.watchId || room.matches !== prev?.matches) room.watchId = newToken();
     } else if (room?.watchId) delete room.watchId;
     this.room = room || null;
     if (room) {
       await this.ctx.storage.put(this.rng == null ? {room} : {room, rng: this.rng});
-      const at = M.nextAlarm(room);
+      const deadline = M.nextAlarm(room);
+      const at = randomWaiting ? Math.min(deadline, now + RANDOM_SWEEP, (lease?.until ?? Infinity) - WATCH_LEASE / 2) : deadline;
       if (at !== this.alarmAt) {
         if (at == null) await this.ctx.storage.deleteAlarm();
         else await this.ctx.storage.setAlarm(at);
@@ -100,23 +109,53 @@ export class Room extends DurableObject {
       if (this.hooks) console.log(`CMSTORE ${prev.code} deleted keys=${(await this.ctx.storage.list()).size} alarm=${await this.ctx.storage.getAlarm()}`);
     }
     this.dispatch(r.out || [], prev, this.room);
-    this.syncPublicWatch(previousId, this.room?.watchId);
+    this.syncPublicWatch(previousId, room?.watchId);
+    if (previousLease || lease) {
+      const directory = randomRoomStub(this.env, settingsKey((room || prev).settings));
+      if (previousLease && previousLease.id !== lease?.id) {
+        this.ctx.waitUntil(directory.retireLease(previousLease.id).catch(() => console.warn('random room retirement failed')));
+      }
+      if (lease && lease !== previousLease && lease.until !== previousLease?.until) {
+        this.ctx.waitUntil(directory.publishLease(lease.id, this.ctx.id.toString(), lease.until).catch(() => console.warn('random room publication failed')));
+      }
+    }
   }
 
   syncPublicWatch(previousId, id) {
     if (!previousId && !id) return;
     const directory = publicWatchStub(this.env);
     if (previousId && previousId !== id) {
-      this.ctx.waitUntil(directory.retirePublicWatch(previousId).catch(() => console.warn('public watch retirement failed')));
+      this.ctx.waitUntil(directory.retireLease(previousId).catch(() => console.warn('public watch retirement failed')));
     }
     if (!id) { this.publicLease = null; return; }
     const now = Date.now();
     if (this.publicLease?.id === id && this.publicLease.until - now > WATCH_LEASE / 2) return;
     const lease = this.publicLease = {id, until: now + WATCH_LEASE};
-    this.ctx.waitUntil(directory.publishPublicWatch(id, this.ctx.id.toString(), lease.until).catch(() => {
+    this.ctx.waitUntil(directory.publishLease(id, this.ctx.id.toString(), lease.until).catch(() => {
       if (this.publicLease === lease) this.publicLease = null;
       console.warn('public watch publication failed');
     }));
+  }
+
+  randomWaiting(room, now) {
+    return M.isLive(room, now) && room.randomOpponents === true && room.matches === 0 &&
+      room.state === 'waiting' && room.seats.White.creator && room.seats.White.connected && !room.seats.Black.hash;
+  }
+
+  get staleMs() {
+    return this.hooks && Number(this.env.LIVE_STALE_MS) > 0 ? Number(this.env.LIVE_STALE_MS) : STALE_MS;
+  }
+
+  socketStale(ws, att, now) {
+    const ts = this.ctx.getWebSocketAutoResponseTimestamp(ws);
+    return now - Math.max(ts ? ts.getTime() : 0, att.seen || 0) > this.staleMs;
+  }
+
+  liveHost(room, now) {
+    return this.sockets().some(ws => {
+      const att = attOf(ws);
+      return att.hash === room.seats.White.hash && !this.socketStale(ws, att, now);
+    });
   }
 
   sockets() { return this.ctx.getWebSockets().filter(ws => ws.readyState === OPEN); }
@@ -212,14 +251,19 @@ export class Room extends DurableObject {
     return {ok: true};
   }
 
-  async join({hash, nickname}) {
+  async join({hash, nickname, random}) {
     const name = parseNickname(nickname);
     if (name === null) return {ok: false, error: 'bad_nickname'};
     const now = Date.now();
     if (!this.room) return {ok: false, error: 'not_found'};
-    const r = M.join(this.room, {hash, now, nickname: name});
+    const room = this.room;
+    if (random && (!this.randomWaiting(room, now) || !room.randomLease || room.randomLease.until <= now ||
+      room.randomLease.id !== random.id || settingsKey(room.settings) !== random.matchKey || !this.liveHost(room, now))) {
+      return {ok: false, error: 'not_found'};
+    }
+    const r = M.join(room, {hash, now, nickname: name});
     await this.apply(r);
-    return r.error ? {ok: false, error: r.error} : {ok: true, seat: r.seat, settings: r.settings};
+    return r.error ? {ok: false, error: r.error} : {ok: true, code: room.code, seat: r.seat, settings: r.settings};
   }
 
   async seated({hash}) {
@@ -373,14 +417,12 @@ export class Room extends DurableObject {
     let rules = null, chunked = '';
     try {
       if (!this.room) { await this.ctx.storage.deleteAll(); return; }
-      if (this.room.state === 'playing') {
-        const stale = this.hooks && Number(this.env.LIVE_STALE_MS) > 0 ? Number(this.env.LIVE_STALE_MS) : STALE_MS;
+      const playing = this.room.state === 'playing';
+      if (playing || this.randomWaiting(this.room, now)) {
         for (const ws of this.sockets()) {
           const att = attOf(ws);
-          if (!att.hash && !att.spectator) continue;
-          const ts = this.ctx.getWebSocketAutoResponseTimestamp(ws);
-          const last = Math.max(ts ? ts.getTime() : 0, att.seen || 0);
-          if (now - last > stale) {
+          if (playing ? !att.hash && !att.spectator : att.hash !== this.room.seats.White.hash) continue;
+          if (this.socketStale(ws, att, now)) {
             this.close(ws, 1001, 'timeout');
             await this.lost(ws);
             if (!this.room) return;

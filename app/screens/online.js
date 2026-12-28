@@ -32,6 +32,7 @@
     friend_left: 'online.err.friend_left',
     gone: 'online.err.gone',
     watch_unavailable: 'online.watch.unavailable',
+    no_waiting_rooms: 'online.random-join.none',
     no_public_matches: 'online.watch.none',
     public_match_ended: 'online.watch.ended'
   };
@@ -92,6 +93,7 @@
               '<input class="online__field" id="online-code" data-code type="text" maxlength="8" autocapitalize="characters" autocomplete="off" inputmode="text" spellcheck="false" autocorrect="off" aria-describedby="online-code-error">' +
               '<p class="online__error" id="online-code-error" data-code-error aria-live="polite"></p>' +
               nicknameField('join') +
+              '<p class="online__note" id="random-join-name-note" hidden>' + CM.esc(CM.t('online.random-join.nickname')) + '</p>' +
               '<p class="online__error" id="nickname-error-join" data-join-error aria-live="polite"></p>' +
               '<div class="online__actions">' +
                 '<button type="button" class="btn btn--quiet" data-cancel>' + CM.esc(CM.t('online.cancel')) + '</button>' +
@@ -138,6 +140,10 @@
             '<ul class="online__players" data-players></ul>' +
             '<p class="online__expiry tabular" data-expiry></p>' +
           '</div>' +
+          '<section class="panel online__panel" data-random-opponents hidden>' +
+            '<button type="button" class="btn btn--quiet" data-allow-random aria-pressed="false" aria-describedby="random-opponents-note">' + CM.esc(CM.t('online.random-join.allow')) + '</button>' +
+            '<p class="online__note" id="random-opponents-note">' + CM.esc(CM.t('online.random-join.allow-note')) + '</p>' +
+          '</section>' +
           '<section class="panel online__panel" data-visibility hidden>' +
             `<h2 class="online__label" id="online-visibility-label">${CM.esc(CM.t('online.watch.visibility'))}</h2>` +
             '<div class="setup__seg setup__seg--kind online__visibility" role="group" aria-labelledby="online-visibility-label">' +
@@ -209,15 +215,21 @@
     if (creating) setText(q(S, '[data-create-error]'), S.nameError);
     setHidden(q(S, '[data-panel="share"]'), !sharing);
     setHidden(q(S, '[data-panel="lobby"]'), !inRoom);
-    setText(q(S, '[data-title]'), S.random ? CM.t('online.watch.random') : joining ? CM.t(S.watching ? 'online.watch.title' : 'online.title.join') : inRoom ? CM.t(S.created ? (r.code ? 'online.title.your-room-code' : 'online.title.your-room') : (r.code ? 'online.title.room-code' : 'online.title.room'), {code: r.code}) : CM.t(S.created ? 'online.title.your-room' : 'online.title.online'));
+    setText(q(S, '[data-title]'), S.random ? CM.t('online.watch.random') : S.randomJoin && !inRoom ? CM.t('online.random-join.title') : joining ? CM.t(S.watching ? 'online.watch.title' : 'online.title.join') : inRoom ? CM.t(S.created ? (r.code ? 'online.title.your-room-code' : 'online.title.your-room') : (r.code ? 'online.title.room-code' : 'online.title.room'), {code: r.code}) : CM.t(S.created ? 'online.title.your-room' : 'online.title.online'));
     q(S, '[data-back]').setAttribute('aria-label', inRoom ? CM.t('online.leave') : CM.t('online.back'));
 
     if (note) {
       setText(q(S, '[data-note-text]'), S.note);
-      setHidden(q(S, '[data-retry]'), S.view !== 'failed' || (!S.created && !S.random));
+      setHidden(q(S, '[data-retry]'), S.view !== 'failed' || (!S.created && !S.random && !S.randomJoin));
       setHidden(q(S, '[data-leave-note]'), S.view === 'making');
+      setText(q(S, '[data-leave-note]'), CM.t(S.randomJoin ? 'online.random-join.back' : 'online.back'));
     }
     if (joining) {
+      setHidden(q(S, '[for="online-code"]'), S.randomJoin);
+      setHidden(q(S, '[data-code]'), S.randomJoin);
+      setHidden(q(S, '[data-code-error]'), S.randomJoin);
+      setHidden(q(S, '#random-join-name-note'), !S.randomJoin);
+      q(S, '[data-nickname="join"]').setAttribute('aria-describedby', S.randomJoin ? 'nickname-error-join random-join-name-note' : 'nickname-error-join');
       setHidden(q(S, '[for="nickname-join"]'), S.watching);
       setHidden(q(S, '[data-nickname="join"]'), S.watching);
       setHidden(q(S, '[data-join-error]'), S.watching);
@@ -228,7 +240,7 @@
       if (S.error) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
       input.disabled = S.busy;
       q(S, '[data-join]').disabled = S.busy;
-      setText(q(S, '[data-join]'), S.watching ? CM.t(S.busy ? 'online.status.connecting' : 'online.watch.start') : CM.t(S.busy ? 'online.joining' : 'online.join'));
+      setText(q(S, '[data-join]'), S.watching ? CM.t(S.busy ? 'online.status.connecting' : 'online.watch.start') : CM.t(S.busy ? (S.randomJoin ? 'online.random-join.searching' : 'online.joining') : (S.randomJoin ? 'online.random-join.search' : 'online.join')));
     }
     if (sharing && r.code) {
       const code = q(S, '[data-share-code]');
@@ -243,6 +255,12 @@
         b.setAttribute('aria-pressed', String(b.dataset.watchMode === selectedVisibility));
         b.disabled = r.state !== 'lobby' || !!S.visibilityPending;
       });
+      const allow = r.lobby?.randomOpponents;
+      setHidden(q(S, '[data-random-opponents]'), typeof allow !== 'boolean' || r.lobby.host !== seat);
+      if (S.randomPending === allow || r.error || r.state !== 'lobby') S.randomPending = null;
+      const toggle = q(S, '[data-allow-random]');
+      toggle.setAttribute('aria-pressed', String(allow === true));
+      toggle.disabled = r.state !== 'lobby' || S.randomPending != null;
       const chips = summaryChips(), box = q(S, '[data-summary]');
       if (box.dataset.sig !== chips.join('|')) {
         box.dataset.sig = chips.join('|');
@@ -318,16 +336,20 @@
     if (S.busy) return;
     const screen = S;
     const input = q(S, '[data-code]'), code = normalize(input.value);
-    if (!validCode(code)) { S.error = copy('bad_code'); render(); input.focus(); return; }
+    if (!S.randomJoin && !validCode(code)) { S.error = copy('bad_code'); render(); input.focus(); return; }
     if (S.watching) { doWatch(code); return; }
     const name = readName('join');
     if (name === null) return;
+    if (S.randomJoin) S.view = 'join';
     S.busy = true; S.error = ''; render();
-    const res = await CM.online.join(code, name);
+    const res = await (S.randomJoin ? CM.online.joinRandom(S.settings, name) : CM.online.join(code, name));
     if (S !== screen || S.leaving || res.error?.code === 'cancelled') return;
     S.busy = false;
     if (res.ok) { S.view = 'room'; S.created = false; S.error = ''; render(); const rb = q(S, '[data-ready]'); if (!rb.disabled) rb.focus({preventScroll: true}); return; }
-    S.error = copy(res.error.code, res.error.retryAfter); render(); input.focus();
+    if (S.randomJoin) {
+      S.view = 'failed'; S.note = copy(res.error.code, res.error.retryAfter); render();
+      q(S, '[data-retry]').focus({preventScroll: true});
+    } else { S.error = copy(res.error.code, res.error.retryAfter); render(); input.focus(); }
   }
   function doWatch(code, resume = false) {
     S.busy = true; S.error = ''; render();
@@ -414,10 +436,10 @@
   CM.screens.online = {
     copy,
     mount(root, params) {
-      const mode = params && ['create', 'join', 'lobby', 'watch', 'random'].includes(params.mode) ? params.mode : 'join';
+      const mode = params && ['create', 'join', 'lobby', 'watch', 'random', 'random-join'].includes(params.mode) ? params.mode : 'join';
       const el = build();
       root.append(el);
-      S = {el, watching: mode === 'watch' || mode === 'random', random: mode === 'random', visibilityPending: null, view: 'note', created: false, note: '', error: '', nameError: '', busy: false, pending: false, leaving: false, went: false, offs: [], timer: 0};
+      S = {el, watching: mode === 'watch' || mode === 'random', random: mode === 'random', randomJoin: mode === 'random-join', settings: CM.settings.values(), randomPending: null, visibilityPending: null, view: 'note', created: false, note: '', error: '', nameError: '', busy: false, pending: false, leaving: false, went: false, offs: [], timer: 0};
       const on = (node, type, fn) => { node.addEventListener(type, fn); S.offs.push(() => node.removeEventListener(type, fn)); };
       const cur = room();
 
@@ -425,7 +447,7 @@
       el.querySelectorAll('[data-cancel]').forEach(b => on(b, 'click', () => leaveRoom()));
       on(q(S, '[data-leave-note]'), 'click', () => leaveRoom());
       on(q(S, '[data-leave]'), 'click', () => askLeave());
-      on(q(S, '[data-retry]'), 'click', () => S.random ? doRandom() : doCreate());
+      on(q(S, '[data-retry]'), 'click', () => S.random ? doRandom() : S.randomJoin ? doJoin() : doCreate());
       on(q(S, '[data-copy]'), 'click', () => copyCode());
       on(q(S, '[data-newcode]'), 'click', () => newCode());
       on(q(S, '[data-newcode-lobby]'), 'click', () => newCode());
@@ -433,6 +455,10 @@
         if (b.getAttribute('aria-pressed') === 'true') return;
         if (CM.online.setWatchVisibility(b.dataset.watchMode)) { S.visibilityPending = b.dataset.watchMode; render(); }
       }));
+      on(q(S, '[data-allow-random]'), 'click', () => {
+        const allow = room().lobby?.randomOpponents === false;
+        if (CM.online.setRandomOpponents(allow)) { S.randomPending = allow; render(); }
+      });
       on(q(S, '[data-form]'), 'submit', e => { e.preventDefault(); doJoin(); });
       on(q(S, '[data-create-form]'), 'submit', e => { e.preventDefault(); doCreate(); });
       el.querySelectorAll('[data-nickname]').forEach(field => on(field, 'input', () => { S.nameError = ''; render(); }));
@@ -463,10 +489,10 @@
         S.view = 'create'; S.created = true; render();
       } else if (mode === 'random') {
         doRandom(params.watchId);
-      } else if (mode === 'join' || mode === 'watch') {
+      } else if (mode === 'join' || mode === 'watch' || mode === 'random-join') {
         S.view = 'join'; render();
         if (mode === 'watch' && validCode(params.code)) { input.value = params.code; doWatch(params.code, true); }
-        else input.focus({preventScroll: true});
+        else (S.randomJoin ? q(S, '[data-nickname="join"]') : input).focus({preventScroll: true});
       } else {
         S.view = 'closed'; S.note = CM.t('online.no-room'); render();
       }

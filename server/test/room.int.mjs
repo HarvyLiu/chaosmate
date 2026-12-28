@@ -1019,6 +1019,121 @@ it('failed joins are scoped to the requesting address', async () => {
   assert.equal((await post(`/api/rooms/${open.code}/join`, {p: 1})).status, 200, 'fresh address can still join');
 });
 
+const findRandom = (settings, overrides = {}, opts) =>
+  post('/api/rooms/random/join', {p: 1, engine: ENGINE_HASH, settings, nickname: 'Guest', ...overrides}, opts);
+
+async function setRandom(host, allow) {
+  host.send({t: 'randomOpponents', allow});
+  return (await host.next(m => m.t === 'lobby' && m.lobby.randomOpponents === allow)).lobby;
+}
+
+async function acceptRandom(settings) {
+  for (let i = 0; i < 12; i++) {
+    const result = await findRandom(settings);
+    if (result.status === 200) return result.body;
+    assert.equal(result.body?.code, 'no_waiting_rooms');
+    await sleep(75);
+  }
+  assert.fail('expected an eligible room to publish its lease');
+}
+
+async function randomHost(settings, opts) {
+  const room = await createRoom(settings);
+  const host = connect(room.code, {token: room.token, ip: room.ip, ...opts});
+  assert.equal((await host.t('welcome')).lobby.randomOpponents, false);
+  return {...room, host};
+}
+
+async function assertNoRandom(settings) {
+  const miss = await findRandom(settings);
+  assert.equal(miss.status, 404);
+  assert.equal(miss.body.code, 'no_waiting_rooms');
+  assert.deepEqual(Object.keys(miss.body).sort(), ['code', 'message']);
+}
+
+it('random join requires host opt-in, live creator, compatible settings and client', async () => {
+  const settings = {clock: 'move', moveSec: 15, deckSize: 6, preset: 'Chaos', world: 'random'};
+  const {code, token, ip, host} = await randomHost(settings);
+  await assertNoRandom(settings);
+  assert.equal((await setRandom(host, true)).watch, 'off');
+  for (const mismatch of [{moveSec: 30}, {deckSize: 10}, {world: 'hill'}, {preset: 'Standard'}]) {
+    await assertNoRandom({...settings, ...mismatch});
+  }
+  assert.equal((await findRandom(settings, {p: 2})).status, 426);
+  assert.equal((await findRandom(settings, {engine: '00000000'})).body.code, 'outdated');
+
+  const first = await acceptRandom(settings);
+  assert.equal(first.code, code);
+  assert.equal(first.seat, 'Black');
+  assert.deepEqual(first.settings, settings);
+  const guest = connect(code, {token: first.token, ip: nextIp()});
+  assert.equal((await guest.t('welcome')).lobby.seats.Black.nickname, 'Guest');
+  guest.send({t: 'randomOpponents', allow: false});
+  await guest.rejected('bad_request');
+  assert.equal((await setRandom(host, false)).seats.Black.taken, true, 'opt-out preserves a reservation');
+  guest.send({t: 'leave'});
+  await host.next(m => m.t === 'lobby' && !m.lobby.seats.Black.taken);
+  await assertNoRandom(settings);
+
+  await setRandom(host, true);
+  const witnessSeat = await acceptRandom(settings);
+  const witness = connect(code, {token: witnessSeat.token, ip: nextIp()});
+  await witness.t('welcome');
+  host.close();
+  await witness.next(m => m.t === 'lobby' && !m.lobby.seats.White.connected);
+  witness.send({t: 'leave'});
+  await witness.closedWith(1000);
+  await assertNoRandom(settings);
+  const resumed = connect(code, {token, ip});
+  assert.equal((await resumed.t('welcome')).lobby.randomOpponents, true);
+  const second = await acceptRandom(settings);
+  assert.equal(second.code, code);
+  assert.notEqual(second.token, first.token);
+
+  await resumed.debug({shift: 31000});
+  const released = await acceptRandom(settings);
+  assert.equal(released.code, code, 'missed hello releases Black and publishes a fresh lease');
+  await resumed.debug({shift: 4 * 60 * MIN + 1});
+  await assertNoRandom(settings);
+});
+
+it('random and code searches race for the same seat with bounded fallback', async () => {
+  const settings = {clock: 'game', format: 'Rapid', preset: 'Unhinged'};
+  const reserveWithCode = code => post(`/api/rooms/${code}/join`, {p: 1});
+  const {code, host} = await randomHost(settings);
+  await setRandom(host, true);
+  const contested = await Promise.all([findRandom(settings), findRandom(settings), reserveWithCode(code)]);
+  assert.equal(contested.filter(r => r.status === 200).length, 1);
+  assert.equal(contested.filter(r => r.status === 404).length, 2);
+  await assertNoRandom(settings);
+
+  const first = await randomHost(settings), second = await randomHost(settings);
+  await Promise.all([setRandom(first.host, true), setRandom(second.host, true)]);
+  // Publication crosses from each Room to the directory asynchronously.
+  await sleep(200);
+  const concurrent = await Promise.all([findRandom(settings), findRandom(settings)]);
+  assert.deepEqual(concurrent.map(r => r.body.code).sort(), [first.code, second.code].sort());
+  assert.ok(concurrent.every(r => r.status === 200 && r.body.seat === 'Black'));
+});
+
+it('random search refuses stale host sockets and uses a separate address limit', async () => {
+  const settings = {clock: 'game', format: 'Bullet', preset: 'Standard'};
+  const {host} = await randomHost(settings, {ping: false});
+  await setRandom(host, true);
+  await sleep(LIVE_STALE_MS + 200);
+  assert.equal(host.ws.readyState, WebSocket.OPEN, 'admission rejects staleness before the alarm closes the socket');
+  const ip = nextIp();
+  for (let i = 0; i < 10; i++) assert.equal((await findRandom(settings, {}, {ip})).body.code, 'no_waiting_rooms');
+  const limited = await findRandom(settings, {}, {ip});
+  assert.equal(limited.status, 429);
+  assert.ok(limited.body.retryAfter > 0);
+  for (let i = 0; i < 20; i++) {
+    assert.equal(await rawUpgrade('/api/rooms/ZZZZ/ws?p=1', {Origin: ORIGIN, 'CF-Connecting-IP': ip}), 101);
+  }
+  const open = await createRoom(settings);
+  assert.equal((await post(`/api/rooms/${open.code}/join`, {p: 1}, {ip})).status, 200);
+});
+
 // ---- runner ----
 let failed = 0;
 try {

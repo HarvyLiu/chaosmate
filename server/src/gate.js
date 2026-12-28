@@ -16,7 +16,8 @@ export const LIMITS = Object.freeze({
   join: [[10, MIN], [60, HOUR]],
   create: [[10, HOUR]],
   upgrade: [[30, MIN]],
-  publicWatch: [[30, MIN]]
+  publicWatch: [[30, MIN]],
+  randomJoin: [[10, MIN], [60, HOUR]]
 });
 export const FAILED = Object.freeze([30, 10 * MIN]); // failed joins per address per 10 min
 const KEEP = HOUR; // longest window
@@ -26,6 +27,7 @@ export const SHARED = 'shared';
 
 export const gateStub = (env, key) => env.GATE.get(env.GATE.idFromName('rate:' + key));
 export const publicWatchStub = env => env.GATE.get(env.GATE.idFromName('public-watch'));
+export const randomRoomStub = (env, key) => env.GATE.get(env.GATE.idFromName('random-room:' + key));
 export const WATCH_LEASE = 2 * MIN;
 const WATCH_PREFIX = 'watch:';
 
@@ -141,22 +143,22 @@ export class Gate extends DurableObject {
     return {ok: true};
   }
 
-  async savePublicWatch(id, entry) {
+  async saveLease(id, entry) {
     this.publicMatches.set(id, entry);
     await this.ctx.storage.put(WATCH_PREFIX + id, entry);
     const alarm = await this.ctx.storage.getAlarm();
     if (alarm == null || alarm > entry.until) await this.ctx.storage.setAlarm(entry.until);
   }
 
-  async publishPublicWatch(id, room, until) {
+  async publishLease(id, room, until) {
     const current = this.publicMatches.get(id);
     if (until <= Date.now() || current?.retired || current?.until >= until) return;
-    await this.savePublicWatch(id, {room, until});
+    await this.saveLease(id, {room, until});
   }
 
-  async retirePublicWatch(id) {
+  async retireLease(id) {
     // A tombstone outlives any outstanding renewal of this match's lease.
-    if (!this.publicMatches.get(id)?.retired) await this.savePublicWatch(id, {retired: true, until: Date.now() + WATCH_LEASE});
+    if (!this.publicMatches.get(id)?.retired) await this.saveLease(id, {retired: true, until: Date.now() + WATCH_LEASE});
   }
 
   publicWatchRoom(id) {
@@ -164,7 +166,7 @@ export class Gate extends DurableObject {
     return entry?.until > Date.now() && !entry.retired ? entry.room : null;
   }
 
-  publicWatchSample(limit) {
+  sampleLeases(limit) {
     const now = Date.now(), candidates = [];
     for (const [id, entry] of this.publicMatches) {
       if (!entry.retired && entry.until > now) candidates.push({id, room: entry.room});

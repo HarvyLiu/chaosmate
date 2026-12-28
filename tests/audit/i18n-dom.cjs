@@ -81,7 +81,7 @@ async function run(size, lang) {
     const check = async (name, selector = '#screen', shot = false) => {
       await page.waitFor('document.querySelector(' + JSON.stringify(selector) + ')');
       for (const problem of await page.eval(scan, selector, chinese, roomCode)) failures.add(tag + ' ' + name + ' ' + problem);
-      if (shots && size.mobile && shot && (chinese || name === 'menu' || name.startsWith('draw-'))) {
+      if (shots && size.mobile && shot && (chinese || name === 'menu' || name.startsWith('draw-') || name.startsWith('random-room-'))) {
         await page.wait(420);
         await page.screenshot(path.join(shots, size.width + '-' + (chinese ? '' : 'en-') + name + '.png'));
       }
@@ -277,17 +277,20 @@ async function run(size, lang) {
       CM.online.state = () => ({state: 'closed'});
       CM.online.create = () => new Promise(resolve => { window.finishCreate = resolve; });
       CM.online.join = async () => ({ok: false, error: {code: 'gone'}});
+      CM.online.joinRandom = async () => ({ok: false, error: {code: 'no_waiting_rooms'}});
     });
     await go('online', {mode: 'create'});
     await check('create', '#screen', true);
     await click('[data-create]');
     await page.eval(code => {
-      window.room = {state: 'lobby', code, seat: 'White', lobby: {seats: {White: {taken: true}}}};
+      window.room = {state: 'lobby', code, seat: 'White', lobby: {host: 'White', randomOpponents: false, seats: {White: {taken: true}}}};
       CM.online.state = () => window.room;
       window.finishCreate({ok: true});
     }, roomCode);
     await page.waitFor('document.querySelector("[data-share-code]").textContent === ' + JSON.stringify(roomCode));
     await check('share-code', '#screen', true);
+    await page.eval(() => document.querySelector('[data-allow-random]').scrollIntoView({block: 'center'}));
+    await check('random-room-opt-in', '[data-random-opponents]', true);
     await page.eval(() => {
       window.room.lobby.seats.Black = {taken: true, ready: true};
       CM.bus.emit('net', {state: 'lobby'});
@@ -303,6 +306,11 @@ async function run(size, lang) {
     }, roomCode);
     await page.waitFor('document.querySelector("[data-code-error]").textContent.length > 0');
     await check('join-error', '#screen', true);
+    await go('online', {mode: 'random-join'});
+    await check('random-room-nickname', '#screen', true);
+    await click('.online [data-join]');
+    await page.waitFor('document.querySelector("[data-note-text]").textContent === CM.t("online.random-join.none")');
+    await check('random-room-empty', '#screen', true);
     assert.deepEqual(page.errors().exceptions, []);
   });
   console.log(tag + ' scanned');

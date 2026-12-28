@@ -2,6 +2,7 @@
 // Gate checks, then the Room Durable Object. Endpoints:
 //   POST /api/rooms                 {p, settings, nickname?} -> 201 {code, seat: 'White', token}
 //   POST /api/rooms/:code/join      {p, nickname?} -> 200 {code, seat, token, settings}
+//   POST /api/rooms/random/join    {p, engine, settings, nickname?} -> 200 {code, seat, token, settings}
 //   GET  /api/rooms/:code/ws?p=1    Upgrade       -> 101 (then `hello` within 10 s); subprotocols
 //                                   ['cm1', 'tok.<token>'] offered, 'cm1' answered (protocol.js)
 //   GET  /api/rooms/:code/watch?p=1&engine=<hash>  Upgrade as a read-only spectator (no seat token).
@@ -9,9 +10,9 @@
 // HTTP errors are JSON {code, message[, retryAfter]}. On the socket path a wrong `p` and an unknown
 // or closed room are answered by a socket that sends `error` and closes 4001 / 4004, because a
 // browser cannot read the status of a refused upgrade.
-import {P, CLOSE, validSettings, parseNickname, offeredProtocols, protocolHeaders} from './protocol.js';
+import {P, CLOSE, validSettings, parseNickname, offeredProtocols, protocolHeaders, settingsKey} from './protocol.js';
 import {newCode, newToken, hashToken, parseCode, TOKEN_RE} from './codes.js';
-import {gateStub, ipKey, publicWatchStub} from './gate.js';
+import {gateStub, ipKey, publicWatchStub, randomRoomStub} from './gate.js';
 import {ENGINE_HASH} from './gen/engine.js';
 
 export {Room} from './room.js';
@@ -32,6 +33,7 @@ const COPY = {
   server: 'Server error',
   outdated: 'A new version is out. Reload to watch.',
   watch_unavailable: 'This match is unavailable to watch.',
+  no_waiting_rooms: 'No waiting rooms match your settings.',
   no_public_matches: 'No public matches are active right now.',
   public_match_ended: 'This public match is no longer available.',
   origin: 'This page may not use the server.'
@@ -145,6 +147,31 @@ async function join(request, env, origin, key, rawCode) {
   return json(200, {code: parsed.code, seat: r.seat, token, settings: r.settings}, origin);
 }
 
+async function joinRandom(request, env, origin, key) {
+  const stop = await limited(env, key, 'randomJoin', origin);
+  if (stop) return stop;
+  const body = await readBody(request);
+  if (body === TOO_BIG) return fail(413, 'bad_request', origin);
+  if (!body) return fail(400, 'bad_request', origin);
+  if (body.p !== P) return fail(426, 'protocol', origin);
+  if (body.engine !== ENGINE_HASH) return fail(409, 'outdated', origin, {message: 'A new version is out. Reload to play.'});
+  const settings = validSettings(body.settings);
+  if (!settings) return fail(400, 'bad_settings', origin);
+  const nickname = parseNickname(body.nickname);
+  if (nickname === null) return fail(400, 'bad_nickname', origin);
+
+  const matchKey = settingsKey(settings);
+  const {candidates} = await randomRoomStub(env, matchKey).sampleLeases(DISCOVERY_TRIES);
+  if (candidates.length) {
+    const token = newToken(), hash = await hashToken(token);
+    for (const {id, room} of candidates) {
+      const r = await env.ROOM.get(env.ROOM.idFromString(room)).join({hash, nickname, random: {id, matchKey}});
+      if (r.ok) return json(200, {code: r.code, seat: r.seat, token, settings: r.settings}, origin);
+    }
+  }
+  return fail(404, 'no_waiting_rooms', origin);
+}
+
 async function upgrade(request, env, origin, key, rawCode, url) {
   if (request.headers.get('Upgrade') !== 'websocket') return fail(426, 'bad_request', null);
   const parsed = parseCode(rawCode);
@@ -188,7 +215,7 @@ async function upgradePublicWatch(request, env, key, destination, url) {
   }
   const directory = publicWatchStub(env), random = destination === 'random';
   let candidates, more = false;
-  if (random) ({candidates, more} = await directory.publicWatchSample(DISCOVERY_TRIES));
+  if (random) ({candidates, more} = await directory.sampleLeases(DISCOVERY_TRIES));
   else {
     const room = await directory.publicWatchRoom(destination);
     candidates = room ? [{id: destination, room}] : [];
@@ -198,7 +225,7 @@ async function upgradePublicWatch(request, env, key, destination, url) {
     url.pathname = `/api/watch/${id}`;
     const result = await env.ROOM.get(env.ROOM.idFromString(room)).fetch(watchRequest(url, request, key));
     if (result.status === 101) return result;
-    if (result.status === 404) await directory.retirePublicWatch(id);
+    if (result.status === 404) await directory.retireLease(id);
     else if (result.status === 429) full = true;
     else throw new Error('Unexpected public watch upgrade response');
   }
@@ -231,6 +258,7 @@ async function route(request, env) {
     return publicWatch ? upgradePublicWatch(request, env, key, publicWatch, url) : upgrade(request, env, origin, key, rawCode, url);
   }
   if (request.method !== 'POST') return fail(405, 'bad_request', origin);
+  if (action === 'join' && rawCode === 'random') return joinRandom(request, env, origin, key);
   return action === 'join' ? join(request, env, origin, key, rawCode) : create(request, env, origin, key);
 }
 

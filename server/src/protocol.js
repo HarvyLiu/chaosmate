@@ -94,6 +94,7 @@ const SCHEMA = {
   respondDraw: {id: x => [Number.isSafeInteger(x) && x > 0, x], accept: x => [typeof x === 'boolean', x]},
   resign: {},
   leave: {},
+  randomOpponents: {allow: x => [typeof x === 'boolean', x]},
   watchVisibility: {visibility: x => [WATCH_VISIBILITIES.includes(x), x]},
   debug: debugField // Accepted by schema only; the room rejects it unless TEST_HOOKS and loopback.
 };
@@ -138,6 +139,9 @@ export function validSettings(x) {
   if (typeof world !== 'string' || !WORLDS.includes(world)) return null;
   return {...time, preset, world};
 }
+
+// Use only validated, canonical settings for a matchmaking directory name.
+export const settingsKey = settings => JSON.stringify(validSettings(settings));
 
 // A ready deck: exactly the format's size and valid under the room's settings (decks.js rules).
 export function validDeck(deck, settings) {
