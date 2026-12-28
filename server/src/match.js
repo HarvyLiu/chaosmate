@@ -553,6 +553,11 @@ export function intent(input, {seat, msg, now, random, chunk: size = CHUNK}) {
 
 function handle(room, seat, msg, now, random, chunk) {
   switch (msg.t) {
+    case 'randomOpponents': {
+      if (room.matches !== 0 || !room.seats[seat].creator || typeof msg.allow !== 'boolean') return fail(room, seat, 'bad_request', now);
+      room.randomOpponents = msg.allow;
+      return {room, out: lobbyOut(room)};
+    }
     case 'watchVisibility': {
       if (room.state === 'playing' || !room.seats[seat].creator || !WATCH_VISIBILITIES.includes(msg.visibility)) return fail(room, seat, 'bad_request', now);
       const changed = room.watch !== msg.visibility;

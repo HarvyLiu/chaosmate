@@ -4,7 +4,7 @@ import {readFileSync, existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {
   P, ERR, CLOSE, MAX_FRAME_BYTES, MAX_DECK, FORMATS, PRESETS, CHAOS,
-  parseFrame, parseNickname, validSettings, validDeck, takeFrame, SUBPROTOCOL, offeredProtocols, protocolHeaders
+  parseFrame, parseNickname, validSettings, settingsKey, validDeck, takeFrame, SUBPROTOCOL, offeredProtocols, protocolHeaders
 } from '../src/protocol.js';
 import {cards, makeDecks} from '../src/gen/engine.js';
 
@@ -183,6 +183,23 @@ test('validSettings: normalises like settings.js clean() but rejects bad values'
 });
 
 // Time control (docs/design/time-control.md): Standard needs a budget and a deck size from the engine lists.
+test('random room search uses the same canonical settings as create', () => {
+  for (const format of ['Bullet', 'Blitz', 'Rapid']) {
+    const classic = {clock: 'game', format, preset: 'Chaos', world: 'random'};
+    assert.equal(settingsKey(classic), settingsKey({world: 'random', preset: 'Chaos', format, moveSec: 15}));
+    for (const mismatch of [{format: format === 'Rapid' ? 'Blitz' : 'Rapid'}, {world: 'hill'}, {preset: 'Standard'}]) {
+      assert.notEqual(settingsKey(classic), settingsKey({...classic, ...mismatch}));
+    }
+  }
+  const standard = {clock: 'move', moveSec: 15, deckSize: 6, preset: 'Standard'};
+  assert.equal(settingsKey(standard), settingsKey({...standard, format: 'Rapid', world: 'random'}));
+  assert.notEqual(settingsKey(standard), settingsKey({...standard, moveSec: 30}));
+  assert.notEqual(settingsKey(standard), settingsKey({...standard, deckSize: 10}));
+  for (const allow of [true, false]) assert.deepEqual(parseFrame(JSON.stringify({t: 'randomOpponents', allow})),
+    {ok: true, msg: {t: 'randomOpponents', allow}});
+  for (const allow of [null, 1, 'true', undefined]) assert.equal(parseFrame(JSON.stringify({t: 'randomOpponents', allow})).ok, false);
+});
+
 test('validSettings: Standard and Classic time control', () => {
   for (const moveSec of [15, 30, 45, 60, 90]) for (const deckSize of [6, 10, 15, 20, 25]) {
     assert.deepEqual(validSettings({clock: 'move', moveSec, deckSize, format: 'Rapid', preset: 'Standard'}),

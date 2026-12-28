@@ -1,6 +1,25 @@
 # Chaosmate status
 
-## Current milestone — Audit follow-ups built locally
+## Current milestone — Random room join built locally
+
+- Built the approved design from `df98f0a` in the Balanced main session with zero subagents. Online Setup can search for an existing room with the same settings. Hosts can opt in from their first lobby. Search seats a guest as Black and uses the existing deck and Ready flow. An empty search offers Retry and Back to Setup. The lobby now uses opponent wording for both ways of joining. [Approved design and build brief](design/online-random-join.md)
+- The Worker keeps two-minute leases in separate directories keyed by canonical settings. Before reserving Black through the shared code-join path, the Room rechecks the lease, opt-in, empty seat, and host socket. Search has a separate address limit and checks the protocol and engine before reserving. Opt-out keeps any reservation already accepted.
+- Passed 236 engine, fighter and Solo tests, 134 Worker unit tests, all 29 local Wrangler integration cases and the Worker CPU gate. Chrome passed 1,143 Online checks across Classic, phone, both spectator flows, and random join. The cancellation regression passed 48 checks, strict i18n passed 62, and the bilingual DOM audit passed 294 screen and card checks. The final wording also passed the focused 106-screen audit. Reviewed English and Traditional Chinese captures at 390 px in Chrome.
+- Next is release approval and production verification of both the site and Worker. The production baseline is PR #19 at `7efddc5`. The local engine matches production at `ddb05dd8`. Resume-token storage and rotation remain under #11. Phone-width verification used Chrome emulation.
+
+## Random room join design approved
+
+- Harvy approved joining an existing opt-in Online room as Black with the same match settings. Players use the existing lobby, deck, and Ready flow. The search returns an empty result when no matching room is free. The Room resolves simultaneous code and random reservations. [Approved design and build brief](design/online-random-join.md)
+- The design review traced Setup, the Online client, the Room seat reservation and Ready flow, and the public spectator directory. The checkout was on `codex/watch-by-code` at `d704fcb`. Existing ideas, Claude, and token-review edits are outside the design. No runtime checks were run in this stage.
+- The design handed off to a fresh build session from the production baseline at PR #19, commit `7efddc5`, and engine `ddb05dd8`.
+
+## Audit follow-ups released
+
+- Merged the verified follow-up tree from `2a9d145` through PR #19 at `7efddc5`. The required check passed in 48 seconds. Nine live runtime files matched the verified tree. [Merged PR](https://github.com/HarvyLiu/chaosmate/pull/19)
+- Activated Cloudflare Worker `b4962401-00ab-4fbd-9a0d-e174d2db45f8` at 100%. The production verifier matched the site and Worker at engine `ddb05dd8`. A private match synced e2–e4 on both players and a code spectator. After the result, the host disabled watching, the spectator disconnected, and a new watcher was refused. [Production site](https://chaosmate.vercel.app) · [Production verification workflow](https://github.com/HarvyLiu/chaosmate/actions/runs/52152297012)
+- The remaining original audit design item is browser resume-token storage and server rotation under #11. Issues #15 through #18 are a separate improvement backlog.
+
+## Audit follow-ups built locally
 
 - #10 scopes failed-join budgets by address key. The Worker checks create and join limits before parsing the body. Address keys isolate the Gate storage and the existing authenticated reconnect path still applies to the affected address.
 - #11 caps pending player handshakes and spectators from one address. The host can change visibility between matches, ending existing spectator sessions. Public rooms withhold nicknames from every spectator, and the lobby explains what By code shares. The Online client keeps the last valid board if a snapshot is malformed. Connection credential storage and rotation still require a design that preserves the existing return-to-room flow.

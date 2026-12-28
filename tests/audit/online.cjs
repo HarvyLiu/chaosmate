@@ -1125,13 +1125,105 @@ async function randomSpectator() {
   } finally { await closePlayer(guest); await closePlayer(host); await closePlayer(player); }
 }
 
+async function randomJoin() {
+  let host, guest;
+  const opt = {width: 390, height: 844, mobile: true, touch: true, deviceScaleFactor: 2};
+  const screenshot = async (page, name, selector) => {
+    if (selector) await page.eval(s => document.querySelector(s).scrollIntoView({block: 'center'}), selector);
+    await idle(page);
+    ok(await page.eval(() => innerWidth === 390 && document.documentElement.scrollWidth <= innerWidth + 1), name + ' fits 390 px');
+    await page.screenshot(path.join(shots, 'b5-random-join-' + name + '-390.png'));
+  };
+  try {
+    host = await openPlayer('random host', opt);
+    guest = await openPlayer('random guest', {...opt, lang: 'zh-TW'});
+    const code = await createRoom(host, 'classic', true);
+    await host.waitFor('CM.online.state().state === "lobby"');
+    await screenshot(host, 'host-off-en', '[data-allow-random]');
+    ok(await host.eval(() => document.querySelector('[data-allow-random]').getAttribute('aria-pressed') === 'false'), 'random admission starts off');
+
+    await toSetupOnline(guest, true);
+    await guest.eval(() => CM.settings.set({clock: 'game', format: 'Blitz', preset: 'Standard'}));
+    const original = await guest.eval('CM.settings.values()');
+    await setDeck(guest, 'Black', DECKS.classic.Black);
+    await screenshot(guest, 'setup-zh', '[data-join-random]');
+    await guest.eval(() => {
+      const realFetch = window.fetch;
+      window.fetch = (url, options) => {
+        if (new URL(url, location.href).pathname !== '/api/rooms/random/join') return realFetch(url, options);
+        // Return a late success even after AbortSignal fires.
+        return new Promise(resolve => { window.finishRandomSearch = data => {
+          window.fetch = realFetch;
+          resolve(Response.json(data));
+        }; });
+      };
+    });
+    await press(guest, '[data-join-random]', true);
+    await guest.waitFor('CM.shell.current() === "online" && !document.querySelector("[data-panel=join]").hidden');
+    await press(guest, '.online [data-join]', true);
+    await guest.waitFor('typeof window.finishRandomSearch === "function"');
+    await press(guest, '[data-panel=join] [data-cancel]', true);
+    await guest.waitFor('CM.shell.current() === "setup"');
+    await guest.eval((roomCode, settings) => window.finishRandomSearch({code: roomCode, seat: 'Black', token: 'unused', settings}), code, original);
+    await idle(guest);
+    ok(await guest.eval(() => CM.shell.current() === 'setup' && CM.online.state().state === 'closed' &&
+      CM.online.stored() === null && window.__socks.length === 0), 'Cancel keeps Setup open after a late successful search response');
+
+    for (const first of [true, false]) {
+      await press(guest, '[data-join-random]', true);
+      await guest.waitFor('CM.shell.current() === "online" && !document.querySelector("[data-panel=join]").hidden');
+      ok(await guest.eval(() => document.querySelector('[data-code]').hidden && !document.querySelector('#random-join-name-note').hidden),
+        'random search asks for an optional nickname and shows its privacy note');
+      await guest.eval(() => { document.querySelector('[data-nickname=join]').value = 'Guest'; });
+      if (first) await screenshot(guest, 'nickname-zh');
+      await press(guest, '.online [data-join]', true);
+      await guest.waitFor('document.querySelector("[data-note-text]")?.textContent === CM.t("online.random-join.none")');
+      ok(await guest.eval(() => document.activeElement === document.querySelector('[data-retry]') &&
+        document.querySelector('[data-leave-note]').textContent === CM.t('online.random-join.back')), 'empty result focuses Retry and offers Back to Setup');
+      if (first) {
+        await screenshot(guest, 'empty-zh');
+        await press(guest, '[data-leave-note]', true);
+        await guest.waitFor('CM.shell.current() === "setup"');
+        ok(await guest.eval(values => JSON.stringify(CM.settings.values()) === JSON.stringify(values), original), 'back from empty search preserves Setup');
+      }
+    }
+    await press(host, '[data-allow-random]', true);
+    await host.waitFor('document.querySelector("[data-allow-random]").getAttribute("aria-pressed") === "true"');
+    await screenshot(host, 'host-on-en', '[data-allow-random]');
+    await press(guest, '[data-retry]', true);
+    await guest.waitFor('CM.online.state().state === "lobby" && CM.online.state().lobby?.seats.Black.connected');
+    ok(await guest.eval(c => {
+      const r = CM.online.state();
+      return r.code === c && r.seat === 'Black' && r.lobby.seats.Black.nickname === 'Guest' &&
+        !r.lobby.seats.Black.ready && document.querySelector('[data-random-opponents]').hidden &&
+        document.querySelector('[data-slot] [data-count]').textContent === String(CM.decks.get('Black').length);
+    }, code), 'retry uses the existing Black lobby, nickname and local draft');
+    await screenshot(guest, 'lobby-zh');
+    await press(guest, '.online [data-edit]', true);
+    await guest.waitFor('CM.shell.current() === "collection"');
+    await press(guest, '.cl [data-back]', true);
+    await guest.waitFor('CM.shell.current() === "online" && !document.querySelector("[data-ready]").disabled');
+    ok(await guest.eval(c => CM.online.state().code === c, code), 'editing the deck returns Black to the same room');
+    await readyPlayer(guest, true);
+    await host.waitFor('CM.online.state().lobby.seats.Black.ready');
+    ok(await host.eval('CM.online.state().state === "lobby" && !CM.online.state().lobby.seats.White.ready'), 'Black Ready alone keeps both players in the lobby');
+    await readyPlayer(host, true);
+    for (const p of [host, guest]) await p.waitFor('CM.shell.current() === "table" && CM.match.phase === "play"');
+    await play(host, 'e2', 'e4');
+    await guest.waitFor('CM.match.history.length === 1');
+    await guest.eval('CM.online.leave()');
+    ok(await guest.eval(values => JSON.stringify(CM.settings.values()) === JSON.stringify(values), original), 'leaving restores the guest’s Setup settings');
+    await host.eval('CM.online.leave()');
+  } finally { await closePlayer(guest); await closePlayer(host); }
+}
+
 (async () => {
   fs.mkdirSync(shots, {recursive: true});
   try {
     await startWrangler();
     // Optional scenario names on the command line run only those (e.g. \`node tests/audit/online.cjs post\`).
     const only = process.argv.slice(2);
-    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone], ['split', splitCrown], ['dragon', dragon], ['bomb', bomb], ['sniper', sniper], ['spectator', spectator], ['random', randomSpectator]]) {
+    for (const [name, fn] of [['classic', classic], ['duel', duel], ['post', post], ['reduced', reduced], ['phone', phone], ['split', splitCrown], ['dragon', dragon], ['bomb', bomb], ['sniper', sniper], ['spectator', spectator], ['random', randomSpectator], ['random-join', randomJoin]]) {
       if (only.length && !only.includes(name)) continue;
       try { await fn(); console.log(`ok   ${name} (passed so far ${passed})`); } catch (e) { console.error(`FAIL ${name}: ${e.message}`); throw e; }
     }

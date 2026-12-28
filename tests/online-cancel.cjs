@@ -106,6 +106,27 @@ async function main() {
     ok(h.online.state().state === 'closed', 'state stays closed after late join reply'); // st.code keeps the attempted code, as after any leave()
   }
 
+  // Random search waits for the engine and uses the same attempt guard as code join.
+  {
+    let filesReady;
+    const h = harness(new Promise(resolve => { filesReady = resolve; }));
+    const pending = h.online.joinRandom(undefined, 'Harvy');
+    h.online.leave();
+    filesReady();
+    ok((await pending).error.code === 'cancelled' && h.calls.length === 0, 'cancel during engine read sends no search');
+
+    const retry = h.online.joinRandom(undefined, 'Harvy');
+    await tick();
+    const call = h.calls[0], body = JSON.parse(call.init.body);
+    ok(call.url.endsWith('/api/rooms/random/join') && body.engine === h.online.engine(), 'random request includes the local engine');
+    ok(body.settings.format === 'Blitz' && body.nickname === 'Harvy', 'random request carries settings and nickname');
+    h.online.leave();
+    ok(call.init.signal.aborted, 'cancel aborts an in-flight search');
+    h.reply(0, joined('KXRT'));
+    ok((await retry).error.code === 'cancelled', 'late random reservation reply is ignored');
+    ok(!h.store.has('cm.online') && h.sockets.length === 0, 'late random reply neither opens a socket nor stores a room');
+  }
+
   // 3. Normal create and join still succeed (and a real leave still quits).
   {
     const h = harness();

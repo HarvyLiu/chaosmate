@@ -22,7 +22,7 @@ window.CM = window.CM || {};
   const SEATS = ['White', 'Black'];
   const STATUS = {400: 'bad_request', 404: 'not_found', 426: 'protocol', 429: 'rate_limited'};
   const CODES = ['bad_request', 'protocol', 'bad_settings', 'bad_nickname', 'bad_code', 'not_found', 'rate_limited', 'bad_token',
-    'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server', 'outdated', 'watch_unavailable', 'no_public_matches', 'public_match_ended'];
+    'not_your_turn', 'illegal', 'stale', 'bad_deck', 'server', 'outdated', 'watch_unavailable', 'no_public_matches', 'public_match_ended', 'no_waiting_rooms'];
   const st = {state: 'closed', code: null, seat: null, lobby: null, error: null, reason: null, spectator: false};
   let sock = null, token = null, server = null, retry = 0, retryTimer = null, pingTimer = null, pongTimer = null;
   let pingAt = 0, rtt = null, own = null, roomSettings = null, welcomed = false;
@@ -145,14 +145,33 @@ window.CM = window.CM || {};
       set({state: 'closed', error});
       return {ok: false, error};
     }
+    return joinGuest(code, nickname);
+  }
+
+  function joinRandom(settings, nickname) {
+    return joinGuest(null, nickname, settings || CM.settings.values());
+  }
+
+  async function joinGuest(code, nickname, settings) {
+    if (busy()) return {ok: false, error: failure('bad_request', 'Already in a room')};
     const attempt = pendingRequest = new AbortController();
     server = CM.config.server();
     set({state: 'connecting', code, seat: null, lobby: null, error: null, reason: null});
-    const {data, error} = await request(`/api/rooms/${code}/join`, {nickname}, attempt);
+    let result;
+    if (settings) {
+      const hash = await engineReady;
+      if (pendingRequest !== attempt) return {ok: false, error: {code: 'cancelled'}};
+      result = hash ? await request('/api/rooms/random/join', {engine: hash, settings, nickname}, attempt)
+        : {error: failure('server', 'Cannot read engine version')};
+    } else {
+      result = await request(`/api/rooms/${code}/join`, {nickname}, attempt);
+    }
+    const {data, error} = result;
     if (pendingRequest !== attempt) return {ok: false, error: {code: 'cancelled'}};
     pendingRequest = null;
     if (error) { set({state: 'closed', error}); return {ok: false, error}; }
-    if (typeof data.token !== 'string' || !SEATS.includes(data.seat)) return fail(failure('server', 'Bad reply'));
+    if (typeof data.token !== 'string' || !SEATS.includes(data.seat) ||
+      (settings && (data.seat !== 'Black' || !CODE.test(data.code || '') || !data.settings))) return fail(failure('server', 'Bad reply'));
     adopt(data.settings);
     token = data.token; st.code = typeof data.code === 'string' ? data.code : code; st.seat = data.seat;
     write();
@@ -400,6 +419,10 @@ window.CM = window.CM || {};
     return st.seat != null && welcomed && send({t: 'watchVisibility', visibility});
   }
 
+  function setRandomOpponents(allow) {
+    return st.seat != null && welcomed && send({t: 'randomOpponents', allow});
+  }
+
   function ready(deck) {
     if (!st.code || !token || !welcomed) return false;
     const list = Array.isArray(deck) ? deck.slice() : CM.decks.get(nextSeat());
@@ -433,5 +456,5 @@ window.CM = window.CM || {};
   })();
   addEventListener('online', () => { if (st.state === 'reconnecting') { retry = 0; open(); } });
 
-  CM.online = {create, join, watch, watchRandom, storedWatch, setWatchVisibility, ready, resume, leave, state, stored, engineHash, engine: () => engine, engineReady: () => engineReady};
+  CM.online = {create, join, joinRandom, watch, watchRandom, storedWatch, setWatchVisibility, setRandomOpponents, ready, resume, leave, state, stored, engineHash, engine: () => engine, engineReady: () => engineReady};
 })();
